@@ -724,3 +724,11 @@ Spec'in telefon maddeleri node'da koşulamaz; insan incelemesi bekliyor (DONE i�
 - Kitty'ye geçince kendi gift'i — mantık test (1) per-skin independent'ta yeşil; cihaz bekliyor.
 - İlk run'dan önce satın alma banked purchase'ı korur — mantık test (5)'te yeşil; cihaz bekliyor.
 - Resume'da duplicate sticker yok — charge/result dedup test (11)'de yeşil; **sticker render görev 6** (bu koşuda implement edilmedi).
+
+## Kontrol düzeltmeleri 2026-11-14
+
+- **BLOCKER** — `src/missions.js:121`: kayıtlı üç farklı/bilinen görev kendi hedefleriyle doğrulanır; açık set yeni karıştırmadan bağımsız korunur, mevcut sayısal doğrulamalar sürer. `tools/test-skills.mjs:3783`: ff62388 seti (`decoy 1/1 done`, `sense 3/4`, `swing 1/2`) yükleme → pause ile persist → reload boyunca aynen korunur; bozuk/tekrarlı kimlik, hedef ve ilerleme reddi de assert edilir.
+- **MAJOR** — `src/ui-onboarding.js:126`: boş kuyruk erken döner, dolu kuyruk yerinde sıkıştırılır; sıralama ve güvenlik predicate'leri yeniden kullanılır (`:16`, `:218`). `tools/test-skills.mjs:3264` kuyruk kimliğini; `:3770` tükenmiş rehberde 600 frame boyunca aynı diziyi, sıfır `filter` çağrısını ve boş aktif durumu doğrular.
+- **MINOR** — `src/ui-onboarding-copy.js:13`: çift dokunma metni önce hazır kahraman gücünü, aksi halde çekirdekle zırhı anlatır. `tools/test-skills.mjs:3177` ikisini ve önceliği assert eder. Eylem yönlendirmesi değişmedi.
+
+Yedi kontrol kapısı ve dokunulan dört JS dosyasında `node --check` geçti; skills sonucu `OK 1696554 checks`. Mevcut assert silinmedi/zayıflatılmadı. Skills harness'ının mevcut `MaxListenersExceededWarning` uyarısı sürüyor. Canlı tarayıcı/telefon ölçümü yapılmadı; HUD ve rehberin save başına bir kez gösterilme davranışı değişmedi.

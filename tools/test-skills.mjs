@@ -3174,6 +3174,7 @@ await import('./test-audio.mjs');
 {
   const { createOnboarding, giftEligible, GIFT_SKINS, SEEN_KEY } = await import('../src/ui-onboarding.js');
   const { CATALOGUE } = await import('../src/ui-onboarding-copy.js');
+  ok(CATALOGUE['control.double'].text.includes('Kahraman gücün hazırsa onu, değilse çekirdekle zırhı'), 'double tap teaches hero power first, otherwise armour with a core');
   const mem = (raw) => { const m = new Map(raw === undefined ? [] : [[SEEN_KEY, raw]]); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, getItemRaw: (k) => m.get(k) }; };
   const RUN = { visible: true, running: true, intro: false, halted: false };
   const tick = (ob, ms, state = RUN) => ob.update(ms, state);
@@ -3257,8 +3258,11 @@ await import('./test-audio.mjs');
   const ob8c = createOnboarding({ storage: mem() });
   ob8c.update(0, { visible: false, running: true, intro: false, halted: false });
   ob8c.enqueue({ id: 'girder', expires: -1 });
+  const pending8c = ob8c.pending;
   ob8c.update(16, RUN);
   eq(ob8c.active, null, 'expired rowWarn never replays');
+  eq(ob8c.pending, pending8c, 'nonempty queue is compacted in place');
+  eq(ob8c.pending.length, 0, 'compaction removes expired entries');
 
   // (9) non-visible / paused / intro / halted dt adds 0 and resets seen hold
   const ob9 = createOnboarding({ storage: mem() });
@@ -3762,6 +3766,56 @@ eq(10 * 96 + 9 * 8 + 22 - 520, 534, 'ten upgrades deliberately scroll');
   const blocked = createOnboarding({storage:{getItem(){throw Error('blocked');},setItem(){throw Error('blocked');}},guidanceOnly:true});
   blocked.update(0,run); blocked.enqueue({id:'control.lane'}); blocked.update(16,run); blocked.reset();
   eq(blocked.enqueue({id:'control.lane'}),false,'blocked storage keeps in-page guidance dedup');
+
+  const exhausted = createOnboarding({storage:{getItem:()=>json({guidance:Object.fromEntries(GUIDANCE_IDS.map(id=>[id,1]))})},guidanceOnly:true});
+  for (const id of GUIDANCE_IDS) eq(exhausted.enqueue({id}),false,id+' already exhausted');
+  const pending = exhausted.pending, filter = Array.prototype.filter;
+  let filterCalls = 0;
+  Array.prototype.filter = function (...args) { filterCalls++; return filter.apply(this,args); };
+  try {
+    for (let frame = 0; frame < 600; frame++) exhausted.update(1000/60,run);
+    eq(exhausted.pending,pending,'600 exhausted-guidance frames keep the same queue array');
+    eq(filterCalls,0,'600 exhausted-guidance frames never call filter');
+    eq(exhausted.active,null,'exhausted guidance stays idle');
+  } finally { Array.prototype.filter = filter; }
+}
+
+// ff62388 saves retain their open set even after the mission pool expands.
+{
+  const source = (await readFile(new URL('../src/missions.js', import.meta.url), 'utf8'))
+    .replace(/^import .*$/gm, '').replace(/export /g, '');
+  const oldSave = { set: 1, level: 0, items: [
+    { id: 'decoy', goal: 1, progress: 1, done: true },
+    { id: 'sense', goal: 4, progress: 3, done: false },
+    { id: 'swing', goal: 2, progress: 1, done: false },
+  ] };
+  let saved = json(oldSave);
+  const storage = { getItem: () => saved, setItem: (key, value) => { eq(key, KEY, 'mission persist uses the existing save key'); saved = value; } };
+  const reload = () => runInNewContext(source + '\n({ missions, events });', {
+    localStorage: storage, createRng, events: new EventTarget(), emit() {}, game: { mult: {}, addSystem() {} },
+  });
+  ok(json(oldSave.items) !== json(ms.makeSet(1)), 'old fixture differs from the expanded selection');
+  const loaded = reload();
+  eq(json(loaded.missions), json(oldSave), 'old completed and partial missions survive load unchanged');
+  loaded.events.dispatchEvent(new Event('pause'));
+  eq(saved, json(oldSave), 'persist keeps the old open set unchanged');
+  eq(json(reload().missions), json(oldSave), 'reload keeps the old open set unchanged');
+
+  const valid = { set: 3, level: 2, items: ms.makeSet(3) };
+  for (const corrupt of [
+    s => { s.items.pop(); },
+    s => { s.items[1] = { ...s.items[0] }; },
+    s => { s.items[0].id = 'unknown'; },
+    s => { s.items[0].goal++; },
+    s => { s.items[0].goal = String(s.items[0].goal); },
+  ]) {
+    const bad = JSON.parse(json(valid)); corrupt(bad); saved = json(bad);
+    eq(json(reload().missions), json(valid), 'invalid mission records still regenerate at the earned set/level');
+  }
+  for (const progress of [-1, 'NaN', 'Infinity']) {
+    const bad = JSON.parse(json(valid)); bad.items[0].progress = progress; saved = json(bad);
+    eq(json(reload().missions), json({ set: 1, level: 0, items: ms.makeSet(1) }), 'invalid mission progress is still rejected');
+  }
 }
 
 console.log(`OK ${checks} checks`);

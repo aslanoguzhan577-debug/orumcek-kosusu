@@ -10,7 +10,7 @@ export const CATALOGUE = {
   'control.jump': { icon: 'arrow', priority: 3, firstTime: true, text: 'HOP! / Yukarı kaydır, engeli aş.' },
   'control.slide': { icon: 'arrow', priority: 3, firstTime: true, text: 'VIZZT! / Aşağı kaydır, altından kay.' },
   'control.web': { icon: 'web', priority: 3, firstTime: true, text: 'THWIP! / Havada yine yukarı: bir şarjla ağ at!' },
-  'control.double': { icon: 'spider', priority: 3, firstTime: true, text: 'ÇİFT DOKUN! / Çekirdeğin varsa zırhı çağır.' },
+  'control.double': { icon: 'spider', priority: 3, firstTime: true, text: 'ÇİFT DOKUN! / Kahraman gücün hazırsa onu, değilse çekirdekle zırhı çağırır.' },
   'control.pause': { icon: 'pause', priority: 3, firstTime: true, text: 'BİR NEFES! / Sağ üstteki II ile duraklat.' },
   'pickup.web': { icon: 'web', priority: 3, firstTime: true, text: 'KARTUŞ! / Ağ ve kahraman şarjların doldu.' },
   'pickup.iron': { icon: 'ironSpider', priority: 3, firstTime: true, text: 'ZIRH ÇEKİRDEĞİ! / Zırh düğmesine dokun, korun.' },

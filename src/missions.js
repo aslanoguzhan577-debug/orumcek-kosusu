@@ -112,27 +112,26 @@ function defaults() {
   return { set: 1, level: 0, items: makeSet(1) };
 }
 
-// null = broken save (bad numbers). A stale set (the pool changed) keeps set + level, new missions.
+// null = broken save (bad numbers). Invalid mission records keep set + level, new missions.
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (!Number.isInteger(s.set) || s.set < 1) return null;
     if (!Number.isInteger(s.level) || s.level < 0 || s.level > s.set - 1) return null;
-    const fresh = makeSet(s.set);
-    const stale = { set: s.set, level: Math.min(s.level, MAX_BASE - 1), items: fresh };
-    if (!Array.isArray(s.items) || s.items.length !== PER_SET) return stale;
+    const stale = () => ({ set: s.set, level: Math.min(s.level, MAX_BASE - 1), items: makeSet(s.set) });
+    if (!Array.isArray(s.items) || s.items.length !== PER_SET) return stale();
     const items = [];
     for (let i = 0; i < PER_SET; i++) {
-      const want = fresh[i];
       const got = s.items[i];
-      if (!got || got.id !== want.id || got.goal !== want.goal) return stale;
+      const def = got && BY_ID.get(got.id);
+      if (!def || items.some((it) => it.id === got.id) || got.goal !== goalFor(def, s.set)) return stale();
       const progress = Number(got.progress);
       if (!Number.isFinite(progress) || progress < 0) return null;
       items.push({
-        id: want.id,
-        goal: want.goal,
-        progress: Math.floor(Math.min(want.goal, progress)),
-        done: Boolean(got.done) || progress >= want.goal,
+        id: got.id,
+        goal: got.goal,
+        progress: Math.floor(Math.min(got.goal, progress)),
+        done: Boolean(got.done) || progress >= got.goal,
       });
     }
     return { set: s.set, level: Math.min(s.level, MAX_BASE - 1), items };

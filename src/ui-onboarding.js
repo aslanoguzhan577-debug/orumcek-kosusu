@@ -13,6 +13,8 @@ export const TIMING = { ENTRY, HOLD, EXIT, GAP }; // the task 6 shell animates o
 export const helpPageIndex = index => Math.max(0, Math.min(3, index));
 export const helpSwipeStep = (dx, dy) => Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.4 ? (dx < 0 ? 1 : -1) : 0;
 const SEEN_MS = 1000, ROW_MS = 2400, REFILL_MS = 6000, MAX_PENDING = 8, MAX_ORDINARY = 4;
+const isSafety = (item) => item.priority === 0;
+const byPriority = (a, b) => a.priority - b.priority || a.seq - b.seq;
 
 // Gift eligibility for task 3: only the eight special heroes, once per claimed skin.
 export function giftEligible(skin, claimed) {
@@ -122,9 +124,15 @@ export function createOnboarding({ storage, guidanceOnly = false }) {
     return true;
   }
   function selectNext() {
-    ob.pending = ob.pending.filter(valid);
     if (!ob.pending.length) { ob.active = null; return; }
-    ob.pending.sort((a, b) => a.priority - b.priority || a.seq - b.seq);
+    let kept = 0;
+    for (let i = 0; i < ob.pending.length; i++) {
+      const item = ob.pending[i];
+      if (valid(item)) ob.pending[kept++] = item;
+    }
+    ob.pending.length = kept;
+    if (!ob.pending.length) { ob.active = null; return; }
+    ob.pending.sort(byPriority);
     const it = ob.pending.shift();
     it.elapsed = 0; it.seenHold = 0; it.marked = false;
     ob.active = it;
@@ -207,7 +215,7 @@ export function createOnboarding({ storage, guidanceOnly = false }) {
     ob.clock += dt;
     // an effect that ended (special over, power timer out) is never explained as still active
     if (ob.active && !valid(ob.active)) ob.active = null;
-    if (ob.pending.some((p) => p.priority === 0) && (!ob.active || ob.active.priority !== 0)) { requeueActive(); selectNext(); }
+    if (ob.pending.some(isSafety) && (!ob.active || ob.active.priority !== 0)) { requeueActive(); selectNext(); }
     if (!ob.active) selectNext();
     if (!ob.active) return;
     const a = ob.active;
