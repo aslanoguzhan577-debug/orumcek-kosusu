@@ -18,6 +18,8 @@ globalThis.localStorage = {
 };
 
 let checks = 0;
+let cityResourceBound;
+let eventArtResourceBound;
 const eq = (a, b, msg) => { checks++; assert.equal(a, b, msg); };
 const ok = (c, msg) => { checks++; assert.ok(c, msg); };
 const json = (v) => JSON.stringify(v);
@@ -529,6 +531,28 @@ const msOld = await import('../src/missions.js?stale');
 eq(msOld.missions.set, 3, 'a stale save (pool changed) keeps its set');
 eq(msOld.missions.level, 2, 'a stale save keeps its level = the earned multiplier');
 eq(json(msOld.missions.items), json(ms.makeSet(3)), 'a stale save gets that set\'s fresh missions');
+
+// D.6: typed listeners count only their mission and preserve earned set/level.
+{
+  const ids = ['gapJump', 'gateSlide', 'girderPass', 'venomDodge', 'goblinDodge', 'eventClean'];
+  for (const id of ids) {
+    const def = ms.MISSION_POOL.find((d) => d.id === id);
+    ok(def && !def.onerun, `${id} accumulates across runs`);
+    for (let set = 1; set <= 80; set++) ok(ms.goalFor(def, set) <= def.max, `${id} goal capped at set ${set}`);
+  }
+  const saved = { ...ms.missions };
+  ms.missions.items = ids.map((id) => ({ id, goal: 100, progress: 0, done: false }));
+  emit('rowPass', { type: 'gap', position: { x: 0, y: 1, z: 0 } });
+  eq(json(ms.missions.items.map((i) => i.progress)), '[1,0,0,0,0,0]', 'gap rowPass bumps only gapJump');
+  emit('rowPass', { type: 'gate' }); emit('rowPass', { type: 'girder' }); emit('rowPass', { type: 'low' });
+  emit('eventDodge', { kind: 'venom' }); emit('eventDodge', { kind: 'goblin' }); emit('eventDodge', { kind: 'unknown' });
+  eq(json(ms.missions.items.map((i) => i.progress)), '[1,1,1,1,1,0]', 'rows and dodges have typed mission listeners');
+  emit('eventEnd', { clean: false }); emit('eventEnd', { clean: true, aborted: true }); emit('eventEnd', { aborted: true });
+  eq(ms.missions.items[5].progress, 0, 'unclean or aborted event cannot count as clean');
+  emit('eventEnd', { clean: true, aborted: false }); eq(ms.missions.items[5].progress, 1, 'completed clean event counts');
+  game.restart(); eq(json(ms.missions.items.map((i) => i.progress)), '[1,1,1,1,1,1]', 'six new missions survive restart');
+  Object.assign(ms.missions, saved);
+}
 
 // ---------- Bugle Manşeti çarpanı ve Örümcek Yayı sıçrayışı (game.js okur) ----------
 game.state.bugleTime = 0;
@@ -1628,7 +1652,7 @@ const { runInNewContext } = await import('node:vm');
   for (const d of [0,4300,10500]) { wetClock.update(d); eq(track.emissive.hex,0x123456,'dry/reset restores original track emission'); eq(track.emissiveIntensity,0.07,'dry/reset restores original track intensity'); }
 }
 const citySource = await readFile(new URL('../src/city.js', import.meta.url), 'utf8');
-ok(citySource.includes('dispose() {\n      dayCycle.update(0);'), 'city disposal restores the dry track and shared day state');
+ok(/dispose\(\) \{\r?\n      dayCycle\.update\(0\);/.test(citySource), 'city disposal restores the dry track and shared day state');
 eq(await readFile(new URL('../src/bugle-logic.js', import.meta.url), 'utf8'), await readFile(new URL('../tasarim/proto/11-3-mansetler.js', import.meta.url), 'utf8'), 'Bugle catalogue including import self-check copied unchanged');
 {
   const text = [], frames = [];
@@ -2284,6 +2308,7 @@ for (const material of Object.values(sharedFacade.facades)) {
   ok(extensionCalls <= 14 && extensionTextureBytes <= 4000000, `Chinatown calls/textures fit its share; triangles reported, cuts depend on whole stage: ${json({ extensionCalls, extensionTriangles })}`);
   ok(cityCallBound+extensionCalls+7 <= CONFIG.city.budget.calls && triangleBound <= CONFIG.city.budget.triangles && stageTextureBytes <= CONFIG.city.budget.textureBytes, 'conservative completed-stage resource accounting fits owner ceiling');
   console.log('Chinatown computed bounds:', json({ buildingMax, extensionCalls, extensionTriangles, extensionTextureBytes, stageCalls: cityCallBound+extensionCalls+7, stageTriangles: triangleBound, stageTextureBytes }));
+  cityResourceBound = { calls: cityCallBound + extensionCalls + 7, triangles: triangleBound, textureBytes: stageTextureBytes };
   // Walk actual seeded facade ownership through 403 loops, with full life/weather/spark capacities reserved.
   const pieceTriangles=(p)=>(p?.plain?.triangles||0)+(p?.glow?.triangles||0)+(p?.tunnel?.triangles||0);
   let worstPoint={gun:0,calls:0,triangles:0}, worstCalls={gun:0,calls:0};
@@ -2499,6 +2524,261 @@ for (const open of [0, 2]) for (const tau of [-0.2, 1.2, 2.2]) {
   eq(recipeArt.kinds.girderBeam.instances[0].angle, girderOffset(tau, open) / (CONFIG.obstacles.girder.pivotY - 1.2), 'beam swings around its high pivot');
 }
 
+// M4-M6 builders run unchanged against recording geometry/canvas objects; this is not GPU QA.
+{
+  let constructions = 0;
+  class ArtVector {
+    constructor(x = 0, y = 0, z = 0) { constructions++; this.set(x, y, z); }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    setScalar(s) { return this.set(s, s, s); }
+    lerpVectors(a, b, u) { return this.set(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u); }
+  }
+  class ArtGeometry {
+    constructor(...args) {
+      constructions++; this.args = args; this.ops = []; this.triangles = 2;
+      this.attributes = { uv: { count: 18, values: [], setXY(i, u, v) { this.values[i] = [u, v]; } } };
+    }
+    rotateX(...v) { this.ops.push(['rx', ...v]); return this; }
+    rotateZ(...v) { this.ops.push(['rz', ...v]); return this; }
+    translate(...v) { this.ops.push(['translate', ...v]); return this; }
+    scale(...v) { this.ops.push(['scale', ...v]); return this; }
+  }
+  class ArtMesh {
+    constructor(geometry, material, capacity = 0) {
+      constructions++; this.geometry = geometry; this.material = material; this.capacity = capacity;
+      this.children = []; this.userData = {}; this.position = new ArtVector(); this.scale = new ArtVector(1, 1, 1); this.matrices = [];
+      this.instanceMatrix = { setUsage(u) { this.usage = u; } };
+    }
+    add(...children) { this.children.push(...children); }
+    setMatrixAt(i, m) { this.matrices[i] = { position: [...m.position], scale: [...m.scale], rotation: m.rotation && [...m.rotation] }; }
+  }
+  class ArtMatrix extends RecipeMatrix {
+    compose(p, q, s) { this.position = [p.x, p.y, p.z]; this.scale = [s.x, s.y, s.z]; this.rotation = [q.x, q.y, q.z]; return this; }
+  }
+  class ArtMaterial {
+    constructor(options) { constructions++; Object.assign(this, options); this.color = { value: options.color, set(v) { this.value = v; } }; }
+  }
+  const textures = [], tubes = [];
+  const api = runInNewContext((await readFile(new URL('../src/event-art.js', import.meta.url), 'utf8'))
+    .replace(/^import .*$/gm, '').replaceAll('export ', '') + '\n({ createLaneWarnings, createTendrils, createBombs, createBombMarkers, createBombColumns });', {
+      laneX, THREE: {
+        Vector3: ArtVector, Matrix4: ArtMatrix, Mesh: ArtMesh, InstancedMesh: ArtMesh,
+        Group: class extends ArtMesh { constructor() { super(); } }, MeshBasicMaterial: ArtMaterial,
+        PlaneGeometry: class extends ArtGeometry { constructor(w, h, a = 1, b = 1) { super(w, h, a, b); this.triangles = 2 * a * b; } },
+        SphereGeometry: class extends ArtGeometry { constructor(r, w, h) { super(r, w, h); this.triangles = 2 * w * (h - 1); } },
+        ConeGeometry: class extends ArtGeometry { constructor(r, h, n) { super(r, h, n); this.triangles = 2 * n; } },
+        CylinderGeometry: class extends ArtGeometry { constructor(...args) { super(...args); this.triangles = 2 * args[3]; } },
+        Euler: class extends ArtVector {}, Quaternion: class extends ArtVector { setFromEuler(e) { return this.set(e.x, e.y, e.z); } },
+        CatmullRomCurve3: class {
+          constructor(ctrl, closed, type) { this.ctrl = ctrl; eq(closed, false, 'open tendril curve'); eq(type, 'centripetal', 'centripetal tendril'); }
+          getPoint(f, out) { return out.lerpVectors(this.ctrl[0], this.ctrl[4], f); }
+        }, RepeatWrapping: 'repeat', DynamicDrawUsage: 'dynamic', AdditiveBlending: 'add', DoubleSide: 'double',
+      },
+      TubeShape: class {
+        constructor(n, radial) { eq(n, 16, '16 tendril samples'); eq(radial, 8, '8 radial segments'); this.geometry = { triangles: (n - 1) * radial * 2 + radial }; tubes.push(this); }
+        set(points, radii, tip) { this.points = points; this.radii = radii; eq(tip, 0.9, 'exact rounded tendril tip'); }
+      },
+      toonMaterial: (color, opts) => new ArtMaterial({ color, ...opts }),
+      addOutline(mesh, thickness, color) { const outline = new ArtMesh(mesh.geometry, { thickness, color }); outline.userData.isOutline = true; mesh.add(outline); },
+      mergeGeos: (parts) => ({ parts, triangles: parts.reduce((n, p) => n + p.triangles, 0) }),
+      canvasTexture(w, h, draw) {
+        const commands = [], g = new Proxy({}, { get(o, name) { return o[name] ?? ((...args) => commands.push([name, ...args, o.fillStyle, o.strokeStyle])); } });
+        draw(g); const texture = { w, h, commands, offset: { y: 0 }, repeat: { set(x, y) { this.x = x; this.y = y; } } };
+        textures.push(texture); return texture;
+      },
+    });
+  const warnings = api.createLaneWarnings(), tendrils = api.createTendrils(4);
+  const bombs = api.createBombs(8), markers = api.createBombMarkers(8), columns = api.createBombColumns(8);
+  eq(json(textures.map(({ w, h }) => [w, h])), json([[128, 512], [256, 128], [256, 256]]), 'M4/M6 exact atlas dimensions');
+  eq(warnings.root.children.length, 6, 'exact six warning meshes'); eq(new Set(warnings.root.children.map((m) => m.material)).size, 6, 'six independent warning materials');
+  eq(tendrils.length, 4, 'four tendrils'); eq(new Set(tendrils.map((t) => t.mesh.material)).size, 1, 'one shared tendril material');
+  eq(tendrils[0].mesh.material.gloss.threshold, 0.972, 'exact Venom gloss');
+  ok(tendrils.every((t) => !t.mesh.visible), 'load-time tube priming returns hidden');
+  ok(bombs.geometry.parts[1].attributes.uv.values.every(([u, v]) => u === 0.98 && v === 0.02), 'every stem UV uses green texel');
+  eq(bombs.geometry.triangles, 304, 'full body plus stem triangle count');
+  ok(textures[1].commands.some((c) => c[0] === 'fillRect' && c[1] === 244 && c[2] === 120 && c[5] === '#3da12e'), 'green atlas corner painted');
+  ok(textures[2].commands.some((c) => c[0] === 'setLineDash' && json(c[1]) === '[28,22]'), 'exact dashed target ring');
+  eq(columns.mesh.material.opacity, 0.35, 'exact column opacity'); eq(columns.mesh.material.blending, 'add', 'additive column');
+  for (const pool of [bombs, markers, columns]) { eq(pool.mesh.capacity, 8, 'fixed eight-instance art pool'); eq(pool.mesh.count, 0, 'pool starts empty'); eq(pool.mesh.frustumCulled, false, 'curved instances never CPU culled'); }
+  const before = constructions;
+  warnings.show(0, 0.5, 2); warnings.show(2, 1, 2);
+  eq(warnings.root.children.filter((m) => m.visible).length, 4, 'two red lanes cost four calls');
+  eq(warnings.root.children[1].scale.z, 0.5, 'fill grows along z'); eq(warnings.root.children[5].scale.z, 1, 'fill ends at player');
+  warnings.flash(2); warnings.update(0.059); ok(warnings.root.children[4].visible, 'flash lasts 0.06 s');
+  warnings.update(0.002); eq(warnings.root.children[4].visible, false, 'flash expires');
+  ok(Math.abs(textures[0].offset.y - 0.061 * 1.5) < 1e-9, 'warning texture flows by dt');
+  tendrils[0].pose('rear', 'slam', 2, 1, 3, 0, 1.5, 5, 1);
+  eq(tubes[0].points[15].x, laneX(2), 'slam tip stays on red lane'); ok(Math.abs(tubes[0].points[15].y - 0.2) < 1e-12, 'slam tip deck height'); eq(tubes[0].points[15].z, -9, 'full nine metre slam');
+  ok(Math.abs(tubes[0].radii[0] - 0.26 * 1.2) < 1e-7 && Math.abs(tubes[0].radii[15] - 0.09 * 1.2) < 1e-7, 'slam radius taper and thickening');
+  bombs.set(0, 2.2, 0.3, -20, 0, 1); bombs.count(1); eq(bombs.mesh.children[0].count, 1, 'outline count follows bomb count');
+  eq(json(bombs.mesh.matrices[0].rotation), '[0,0,0]', 'deck bomb face keeps authored orientation');
+  markers.set(0, 2.2, -20, 2); columns.set(0, 2.2, -20, 2);
+  eq(json(markers.mesh.matrices[0].position), '[2.2,0.085,-20]', 'ring sits on the lane');
+  eq(columns.mesh.matrices[0].scale[1], 1, 'column breathes only horizontally');
+  bombs.count(0); eq(bombs.mesh.children[0].count, 0, 'outline also releases all instances');
+  eq(constructions, before, 'art updates construct no vector, geometry, material or mesh');
+  const venomTriangles = 4 * tubes[0].geometry.triangles * 2 + 2 * (20 + 18);
+  const goblinTriangles = 8 * (bombs.geometry.triangles * 2 + 2 + 20);
+  const textureBytes = Math.ceil(textures.reduce((n, t) => n + t.w * t.h * 4 * 4 / 3, 0));
+  const bound = { calls: cityResourceBound.calls + 12, triangles: cityResourceBound.triangles + Math.max(venomTriangles, goblinTriangles), textureBytes: cityResourceBound.textureBytes + textureBytes };
+  ok(bound.calls <= CONFIG.city.budget.calls && bound.triangles <= CONFIG.city.budget.triangles && bound.textureBytes <= CONFIG.city.budget.textureBytes, 'conservative events + city fit owner budget');
+  ok(textureBytes < 1500000, 'all new event maps including mipmaps below 1.5 MB');
+  console.log('11.5 tasks 8-10 computed bound:', json({ ...bound, eventCalls: { venom: 12, goblin: 4 }, venomTriangles, goblinTriangles, newTextureBytes: textureBytes }));
+  eventArtResourceBound = { venomTriangles, goblinTriangles, textureBytes };
+}
+
+// M7 recipe and animation checks; geometry counts are computed, not GPU measurements.
+let goblinResourceBound;
+{
+  let built = 0;
+  class Vec {
+    constructor(x = 0, y = 0, z = 0) { built++; this.set(x, y, z); }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    fromBufferAttribute() { return this.set(0, 1, 0); }
+  }
+  class Geo {
+    constructor(triangles = 0) { built++; this.triangles = triangles; this.attributes = { position: { count: 1, setXYZ() {} } }; }
+    setAttribute(k, a) { this.attributes[k] = a; return this; }
+    rotateX() { return this; } rotateY() { return this; } rotateZ() { return this; }
+    translate() { return this; } scale() { return this; } toNonIndexed() { return this; }
+  }
+  class Node {
+    constructor(geometry, material) { built++; this.geometry = geometry; this.material = material; this.children = []; this.position = new Vec(); this.rotation = new Vec(); this.scale = new Vec(1, 1, 1); this.visible = true; }
+    add(c) { this.children.push(c); }
+  }
+  const tubes = [], textures = [], outlines = [], wings = [];
+  const toonSource = await readFile(new URL('../src/models/toon.js', import.meta.url), 'utf8');
+  const PoseBlend = runInNewContext(toonSource.slice(toonSource.indexOf('export class PoseBlend')).replace('export ', '') + '\nPoseBlend;');
+  const factory = runInNewContext((await readFile(new URL('../src/models/goblin.js', import.meta.url), 'utf8')).replace(/^import .*$/gm, '').replace('export ', '') + '\ncreateGoblin;', {
+    THREE: {
+      Vector3: Vec, Group: Node, Object3D: Node, Mesh: Node,
+      Color: class { constructor(hex) { this.r = (hex >> 16) / 255; this.g = ((hex >> 8) & 255) / 255; this.b = (hex & 255) / 255; } },
+      BufferAttribute: class { constructor(array, size) { this.array = array; this.itemSize = size; } },
+      SphereGeometry: class extends Geo { constructor(r, w, h, a, b, c, d) { super(w * (2 * h - (d ? 1 : 2))); } },
+      CapsuleGeometry: class extends Geo { constructor(r, len, cap, radial) { super(2 * radial * (4 * cap + 1)); } },
+      ConeGeometry: class extends Geo { constructor(r, h, n) { super(2 * n); } },
+      CylinderGeometry: class extends Geo { constructor(a, b, h, n) { super(4 * n); } },
+      Shape: class { constructor() { this.points = []; wings.push(this); } moveTo(x, y) { this.points.push([x, y]); } lineTo(x, y) { this.points.push([x, y]); } closePath() {} },
+      ExtrudeGeometry: class extends Geo { constructor(s, o) { super(4 * s.points.length - 4); eq(o.depth, 0.05, 'M7 wing thickness'); eq(o.bevelEnabled, false, 'unbevelled wings'); } },
+      MeshBasicMaterial: class { constructor(o) { built++; Object.assign(this, o); } },
+    },
+    mergeGeometries: (parts) => { const g = new Geo(parts.reduce((n, p) => n + p.triangles, 0)); g.parts = parts; return g; },
+    toonMaterial: (color, o) => { built++; return { color, ...o }; },
+    addOutline(m, thickness, color) { outlines.push({ thickness, color }); const n = new Node(m.geometry, { outline: true }); m.add(n); },
+    smoothNormals: (g) => g, roundCube: (p) => p, boxify: (g) => g,
+    smoothLathe: (p, o) => new Geo(2 * o.segments * o.samples),
+    facePatch(r, a, b, c, d, offset, o) { eq(r, 1, 'M7 unit face patch'); eq(offset, 0.006, 'M7 face offset'); return new Geo(2 * o.segX * o.segY); },
+    TubeShape: class { constructor(n, radial) { eq(n, 8, 'eight hood-tail samples'); eq(radial, 6, 'six tail sides'); this.geometry = new Geo(2 * (n - 1) * radial + radial); tubes.push(this); } set(p, r, tip) { this.points = p; this.radii = r; eq(tip, 0.9, 'M7 tail tip'); } },
+    PoseBlend,
+    canvasTexture(w, h, draw) {
+      const commands = [], g = new Proxy({}, { get(o, k) { return o[k] ?? ((...a) => commands.push([k, ...a])); } }); draw(g);
+      const tex = { w, h, commands }; textures.push(tex); return tex;
+    },
+  });
+  const bomb = { geometry: new Geo(304), material: {} }, model = factory(bomb);
+  const rig = model.root.children[0], pelvis = rig.children[2], spine = pelvis.children[2];
+  const armR = spine.children[2], head = spine.children[3], heldBomb = model.hand.children[0];
+  eq(model.root.visible, false, 'Goblin built hidden'); eq(model.textures[0], textures[0], 'face texture exposed to warm-up');
+  eq(json([textures[0].w, textures[0].h]), '[512,384]', 'M7 exact face atlas');
+  eq(textures[0].commands.filter((c) => c[0] === 'clip').length, 1, 'grin clips nine tooth separators');
+  eq(wings.length, 2, 'two complete bat wings'); eq(wings[0].points.length, 8, 'eight wing vertices');
+  eq(outlines.length, 9, 'eight outlined body meshes plus held bomb');
+  eq(heldBomb.geometry, bomb.geometry, 'held bomb reuses pooled bomb geometry'); eq(heldBomb.material, bomb.material, 'held bomb reuses pooled material');
+  eq(rig.children[0].geometry.parts.length, 8, 'body, nose, two wings, two thrusters, two stirrups');
+  eq(spine.children[0].geometry.parts.length, 10, 'tunic, six hem scallops, belt, satchel and flap');
+  eq(head.children[0].geometry.parts.length, 5, 'skull, two ears, hood and peak');
+  const before = built;
+  model.setState('throw'); eq(heldBomb.visible, false, 'throw hides held bomb'); model.update(0.15); ok(Math.abs(armR.rotation.x - 0.7) < 1e-12, 'full throw pose');
+  model.setState('throw'); model.update(0.2); eq(heldBomb.visible, false, 'repeated throw restarts'); model.update(0.15); eq(heldBomb.visible, true, 'throw returns to fly after 0.35 s');
+  model.setState('laugh'); model.update(0.12); eq(head.rotation.x, 0.8, 'laugh head tilt'); model.update(0.68); eq(heldBomb.visible, true, 'laugh returns to fly');
+  model.setState('hit'); model.update(1); eq(heldBomb.visible, false, 'hit holds until reset'); eq(armR.rotation.x, 2.8, 'hit flings arm');
+  ok(Math.abs(tubes[0].points[7].z - 0.92) < 1e-12, 'full 0.62 m hood tail'); ok(Math.abs(tubes[0].radii[7] - 0.02) < 1e-7, 'tail tapers to exact radius');
+  eq(built, before, 'M7 animation constructs no objects or render resources');
+  let calls = 1, triangles = 2;
+  const visit = (n) => { if (n.geometry) { calls++; triangles += n.geometry.triangles; } for (const c of n.children) visit(c); }; visit(model.root);
+  eq(calls, 21, 'full Goblin with held bomb and shadow costs 21 calls');
+  goblinResourceBound = { calls, triangles, textureBytes: 512 * 384 * 4 * 4 / 3 };
+  console.log('M7 computed resources:', json(goblinResourceBound));
+}
+
+// M8 executes the production handlers with recording spawners and the same FX clock.
+{
+  const source = await readFile(new URL('../src/fx.js', import.meta.url), 'utf8');
+  const core = await readFile(new URL('../src/vfxCore.js', import.meta.url), 'utf8');
+  const callbacks = {}, calls = [];
+  const record = (key) => (...args) => calls.push([key, ...args]);
+  const goblin = { root: { position: { x: 0, y: 4, z: -13 }, visible: true } };
+  const ctx = { on: (name, fn) => { ok(!callbacks[name], `one M8 ${name} handler`); callbacks[name] = fn; },
+    simTime: 0, player: () => ({ x: 2.2, y: 0.4 }), game: { chaser: { x: 1, gap: 2 }, roadEvents: { art: { goblin } } }, laneX,
+    ...Object.fromEntries(['showText', 'chunkBurst', 'eventPuff', 'eventSparks', 'groundRing', 'shake', 'sticker', 'hitStop', 'impactFrame', 'flash', 'burst', 'edgeLines'].map((k) => [k, record(k)])),
+  };
+  const clock = runInNewContext(source.slice(source.indexOf('  // M8:'), source.indexOf("  on('coin'")) + '\n({ advance(dt) { simTime += dt; updateEventFx(); } });', ctx);
+  callbacks.rowPass({ type: 'gap' }); eq(json(calls.pop()), '["showText","hop",2.2,2.5,-1,0.22]', 'gap HOP at exact position');
+  callbacks.rowPass({ type: 'gate' }); eq(calls.pop()[2].n, 5, 'gate emits five sparks');
+  callbacks.rowPass({ type: 'girder' }); clock.advance(0.24); eq(calls.at(-1)[1], 0.8, 'girder lines last 0.25 FX seconds'); clock.advance(0.01); eq(calls.pop()[1], 0, 'girder lines turn off');
+  callbacks.gapPatch({ position: { z: -30 } }); eq(calls.at(-2)[1], 'cank', 'patch clang word'); eq(calls.at(-1)[2].n, 16, 'patch exact sparks');
+  calls.length = 0; callbacks.strikeSlam({ lanes: [0, 2] });
+  eq(calls.filter((c) => c[0] === 'chunkBurst').length, 2, 'slam rubble on both dangerous lanes');
+  eq(calls.filter((c) => c[0] === 'groundRing').length, 2, 'slam has both rings'); eq(calls.filter((c) => c[0] === 'sticker').length, 1, 'one SLAK per slam'); eq(calls.filter((c) => c[0] === 'shake').length, 1, 'one shake per slam');
+  callbacks.strikeHit({ position: { x: 0, y: 1, z: 0 } }); eq(calls.at(-3)[1], 0.06, 'hit stop exact'); eq(calls.at(-1)[1], 'white', 'hit flashes white');
+  callbacks.eventDodge({ position: { x: 0, y: 0, z: 0 } }); eq(calls.at(-1)[2].n, 4, 'four dodge sparks');
+  callbacks.bombLand({ position: { x: 0, y: 0.3, z: -20 } }); eq(calls.at(-1)[2].n, 3, 'three landing puffs');
+  calls.length = 0;
+  for (const lane of [0, 2]) callbacks.bombBlast({ position: { x: laneX(lane), y: 0.3, z: -1.1 }, lane });
+  eq(calls.filter((c) => c[0] === 'sticker').length, 1, 'one BOOM per row'); eq(calls.filter((c) => c[0] === 'burst').length, 2, 'every bomb glows');
+  calls.length = 0; callbacks.eventStart({ kind: 'goblin' }); clock.advance(1.49); eq(calls.length, 1, 'cackle sticker waits 1.5 FX seconds'); clock.advance(0.01); eq(calls.at(-1)[1], 'haha', 'scheduled cackle sticker');
+  callbacks.eventStart({ kind: 'goblin' }); callbacks.eventEnd(); calls.length = 0; clock.advance(2); eq(calls.length, 0, 'abort cancels delayed cackle');
+  for (const kind of ['venom', 'goblin']) for (const clean of [false, true]) {
+    calls.length = 0; callbacks.eventReward({ kind, clean, position: { x: 0, y: 1.6, z: 0 } });
+    eq(calls[0][2].n, clean ? 30 : 16, 'reward exact clean/survived spark count');
+    eq(calls.length, clean ? (kind === 'venom' ? 3 : 2) : 1, 'clean punchline only on clean reward');
+  }
+  const stickers = runInNewContext(core.slice(core.indexOf('const STICKERS ='), core.indexOf('function drawSticker')) + '\nSTICKERS;');
+  eq(json([stickers.slak, stickers.boom, stickers.haha]), '[["ŞLAK!","#ffffff","#1c1016"],["BOOM!","#ffd23a","#ff7a1a"],["HA HA HA!","#d7ff5a","#6a2fa0"]]', 'three exact M8 stickers');
+  ok(source.includes('s * SHAKE_K') && source.includes('alpha * FLASH_K'), 'M8 shake/flash use existing reduced-motion factors');
+  ok(!source.slice(source.indexOf('  // M8:'), source.indexOf("  on('coin'")).includes('setTimeout'), 'M8 delays never use wall-clock timers');
+  // Two bombs per row at the fastest possible one-lane floor; keep maximum particle lifetimes.
+  const pools = { chunks: [], puffs: [], sparks: [] }, peaks = { chunks: 0, puffs: 0, sparks: 0 };
+  let now = 0;
+  const add = (kind, n, life) => {
+    pools[kind] = pools[kind].filter((end) => end > now);
+    for (let i = 0; i < n; i++) pools[kind].push(now + life);
+    peaks[kind] = Math.max(peaks[kind], pools[kind].length);
+  };
+  const cadence = floorW(1, 300000000);
+  for (let row = 0; row < 14; row++) {
+    now = row * cadence;
+    add('chunks', 20, 1.15 + 0.03); add('puffs', 12, 0.55 * 1.2); add('sparks', 4, 0.32 * 1.2);
+    add('puffs', 6, 0.55 * 1.2); // both next-row landings overlap the blasts
+    add('sparks', 30, 0.32 * 1.2); // even reward and blast together fit
+  }
+  ok(peaks.chunks <= 72 && peaks.puffs <= 56 && peaks.sparks <= 96, `M8 worst overlap fits existing pools ${json(peaks)}`);
+  console.log('M8 conservative pool peaks:', json(peaks));
+}
+
+{
+  const bound = {
+    calls: cityResourceBound.calls + Math.max(12, 4 + goblinResourceBound.calls),
+    triangles: cityResourceBound.triangles + Math.max(eventArtResourceBound.venomTriangles, eventArtResourceBound.goblinTriangles + goblinResourceBound.triangles),
+    textureBytes: cityResourceBound.textureBytes + eventArtResourceBound.textureBytes + goblinResourceBound.textureBytes + 3 * 256 * 128 * 4 * 4 / 3,
+  };
+  ok(bound.calls <= CONFIG.city.budget.calls, 'full event art and city within 150 calls');
+  ok(bound.triangles <= CONFIG.city.budget.triangles, 'full event art and city within 250k triangles');
+  ok(bound.textureBytes <= CONFIG.city.budget.textureBytes, 'full event textures and city within 60MB');
+  console.log('11.5 full computed bound (not phone measurements):', json(bound));
+}
+{
+  const source = await readFile(new URL('../src/pickup-art.js', import.meta.url), 'utf8'), drawn = [];
+  const draw = runInNewContext(source.slice(source.indexOf('export function drawPowerIcon'), source.indexOf('// ---------- 3D: shared resources')).replace('export ', '') + '\ndrawPowerIcon;', {
+    PAGE_INK: '#15171c', burstShape: (...args) => drawn.push(['burst', ...args.slice(1)]),
+  });
+  const g = new Proxy({}, { get(o, k) { return o[k] ?? ((...args) => drawn.push([k, ...args, o.fillStyle])); } });
+  draw({ width: 128, getContext: () => g }, 'event');
+  eq(drawn.filter((c) => c[0] === 'burst').length, 2, 'event icon has red and yellow comic bursts');
+  eq(json(drawn.filter((c) => c[0] === 'fill').map((c) => c.at(-1))), '["#ff1f3d","#ffc93c"]', 'event icon exact colours');
+  eq(drawn.find((c) => c[0] === 'fillText')[1], 'x+', 'event icon x+ label');
+}
+
 // ---------- 11.5 görev 7: actual game/player/obstacle/chaser event loop ----------
 {
   const { Chaser } = await import('../src/chaser.js');
@@ -2508,18 +2788,35 @@ for (const open of [0, 2]) for (const tau of [-0.2, 1.2, 2.2]) {
   h.world.update = (dt, speed) => { h.world.distance += dt * speed; };
   h.world.reset = () => { h.world.distance = 0; };
   game.camera = null;
-  game.cameraRig = { scale: 1, clearShot() {}, setShot() {}, snap() {} };
+  game.cameraRig = { scale: 1, clearShot() {}, setShot() {}, snap() {}, setDolly(back, follow) { this._dollyTo = back; this._followTo = follow; } };
   const chaser = new Chaser({ add() {} }, h.player, h.ob, { root: {}, setState() {}, update() {} });
-  const director = new RoadEvents({ player: h.player, obstacles: h.ob, chaser });
+  let artFrames = 0, fills = [], flashes = [], poses = [];
+  const art = {
+    warnings: { hide() {}, flicker() {}, update() { artFrames++; }, show(lane, p) { fills.push([lane, p]); }, flash(lane) { flashes.push(lane); } },
+    tendrils: Array.from({ length: 4 }, () => ({ mesh: { visible: false }, pose(...args) { poses.push(args); } })),
+  };
+  const displayed = { bombs: [], markers: [], columns: [] };
+  let instanceFrames = 0;
+  for (const kind of ['bombs', 'markers', 'columns']) art[kind] = {
+    set(i, ...args) { displayed[kind][i] = args; },
+    count(n) { displayed[kind].length = n; if (kind === 'bombs') instanceFrames++; },
+  };
+  let forwardedZones = 0;
+  h.ob.hooks.onEventZone = () => { forwardedZones++; };
+  const director = new RoadEvents({ player: h.player, obstacles: h.ob, chaser, cameraRig: game.cameraRig, art });
   game.systems = [h.ob, chaser, director];
   game.chaser = chaser; game.roadEvents = director;
   game.intro = null;
   h.ob.fixedSeed = 11507;
-  let log = [], target = null, avoid = () => false;
-  const names = ['eventStart', 'strikeWarn', 'strikeSlam', 'strikeHit', 'eventDodge', 'eventReward', 'eventEnd', 'eventBonusOff', 'stumble', 'senseDodge', 'coin'];
+  let log = [], target = null, avoid = () => false, goblinAvoid = false, bombPeak = 0;
+  const names = ['eventStart', 'strikeWarn', 'strikeSlam', 'strikeHit', 'goblinToss', 'bombLand', 'bombBlast', 'eventDodge', 'eventReward', 'eventEnd', 'eventBonusOff', 'stumble', 'senseDodge', 'coin'];
   const listeners = names.map((name) => {
     const fn = (e) => {
       log.push({ name, ...e.detail, t: game.state.time, d: h.world.distance, aim: h.player.lane, bonusTime: game.state.eventBonusTime });
+      if (name === 'goblinToss') {
+        const row = director.rows.filter((r) => !r.done).sort((a, b) => b.D - a.D)[0];
+        Object.assign(log.at(-1), { D: row.D, warn: row.warn, speed: game.state.speed, deadly: [...row.deadly] });
+      }
       if (name === 'strikeWarn' && avoid()) target = nearestSafe([0, 1, 2].map((l) => e.detail.lanes.includes(l)), h.player.lane);
     };
     events.addEventListener(name, fn); return [name, fn];
@@ -2534,11 +2831,16 @@ for (const open of [0, 2]) for (const tau of [-0.2, 1.2, 2.2]) {
     chaser.mode = 'away';
     h.world.distance = game.state.distance = d;
     game.naturalSpeed = game.state.speed = speedAt(d);
-    log = []; target = null; avoid = () => false;
+    log = []; target = null; avoid = () => false; goblinAvoid = false; bombPeak = 0;
   };
   const step = () => {
+    if (goblinAvoid && director.active?.kind === 'goblin') {
+      const row = director.rows.filter((r) => !r.done).sort((a, b) => a.D - b.D)[0];
+      target = row ? nearestSafe(row.deadly, h.player.lane) : null;
+    }
     if (game.state.mode === 'running' && !game.halted && target != null && h.player.lane !== target) h.player.changeLane(Math.sign(target - h.player.lane));
     game.update(1 / 60);
+    bombPeak = Math.max(bombPeak, director.bombs.filter((b) => b.live).length);
   };
   const run = (seconds) => { for (let n = 0; n < Math.round(seconds * 60); n++) step(); };
   const until = (done) => {
@@ -2628,6 +2930,23 @@ for (const open of [0, 2]) for (const tau of [-0.2, 1.2, 2.2]) {
     reset(d); start(); run(2); game.toMenu();
     eq(game.state.eventKind, null, 'menu clears event'); eq(chaser.hunting, false, 'menu clears hunt');
   }
+  reset(1500); avoid = () => true; start();
+  eq(game.cameraRig._dollyTo, 1.6, 'Venom sets the exact event dolly');
+  run(3);
+  ok(fills.some(([, p]) => p === 1), 'lane fill reaches the feet on the slam frame');
+  ok(flashes.length > 0, 'slam flashes the warned lane');
+  ok(poses.some(([from, to, , u]) => from === 'rear' && to === 'slam' && u >= 1), 'tendril completes the accelerating slam');
+  ok(poses.some(([from, to, , u]) => from === 'slam' && to === 'idle' && u > 0), 'slam returns through its full retract blend');
+  game.pause(); const frames = artFrames, poseCount = poses.length; run(100 / 60);
+  eq(artFrames, frames, 'paused warning texture and flash timers freeze'); eq(poses.length, poseCount, 'paused tube vertices freeze');
+  game.resume(); until(() => !director.active); eq(game.cameraRig._dollyTo, 0, 'normal end restores the camera');
+  ok(director.start('venom'), 'another manual Venom can start in the same run');
+  ok(director.whips.every((w) => w.at === -Infinity && w.impact === -Infinity), 'next event never replays stale whip poses');
+  reset(1500); start(); game.wall.active = true; game.cameraRig.setDolly(CONFIG.wall.camBack, 0); step();
+  eq(game.cameraRig._dollyTo, CONFIG.wall.camBack, 'abort preserves the wall camera owner');
+  reset(1500); start(); game.heroSpecials = { active: true, mode: 'raimi' }; game.cameraRig.setDolly(2.2, 1); step();
+  eq(game.cameraRig._dollyTo, 2.2, 'abort preserves Raimi dolly'); eq(game.cameraRig._followTo, 1, 'abort preserves Raimi follow');
+  reset(1500); start(); game.restart(); eq(game.cameraRig._dollyTo, 0, 'restart restores an event-owned camera');
   reset(999); eq(director.start('venom'), false, 'no event in first kilometre');
   reset(1500); start();
   until(() => director.strike?.phase === 'slam');
@@ -2637,7 +2956,148 @@ for (const open of [0, 2]) for (const tau of [-0.2, 1.2, 2.2]) {
   for (let n = 0; n < 3; n++) director._venom(1 / 60);
   eq(director.strike.hit, false, 'unhit slam frames use no array or position allocation helper');
   director._lanes = lanes; director._position = position;
-  reset(1500); eq(director.start('goblin'), false, 'Goblin logic belongs to task 9');
+  for (const d of [3000, 20000, 300000000]) {
+    reset(d); ok(director.start('goblin'), 'manual Goblin starts');
+    eq(game.state.eventKind, 'goblin', 'Goblin owns its kind'); eq(game.state.eventTime, CONFIG.events.goblin.duration, 'Goblin owns its duration');
+    eq(chaser.hunting, false, 'Goblin never starts a Venom hunt'); eq(chaser.spare, 0, 'Goblin grants no hunt spare');
+    until(() => count('stumble') === 1);
+    eq(chaser.mode, 'near', 'first bomb row brings chaser near'); eq(game.halted, false, 'first bomb row only stumbles');
+    until(() => !director.active);
+    eq(count('stumble'), 2, 'second bomb hit catches within nearTime'); eq(game.halted, true, 'Goblin hit uses the existing catch chain');
+    eq(count('eventReward'), 0, 'caught Goblin run pays nothing'); eq(log.find((e) => e.name === 'eventEnd').aborted, true, 'Goblin catch aborts');
+
+    reset(d); goblinAvoid = true; ok(director.start('goblin'), 'clean Goblin starts'); until(() => !director.active);
+    const rows = log.filter((e) => e.name === 'goblinToss'), reward = log.find((e) => e.name === 'eventReward');
+    ok(rows.length >= 3, 'Goblin emits several rows'); eq(count('stumble'), 0, 'nearest live row strategy dodges every row');
+    eq(director.dodged, rows.length, 'each row resolves exactly once'); eq(reward.coins, rows.length * 6 + 30, 'Goblin clean reward is per row plus thirty');
+    eq(reward.mult, 3, 'Goblin clean multiplier'); eq(game.state.eventBonusTime, 12, 'Goblin full bonus at completion');
+    eq(chaser.mode, 'away', 'Goblin clean end leaves chaser away'); eq(game.cameraRig._dollyTo, 0, 'Goblin never sets event dolly');
+    ok(director.rows.every((r) => r.done), 'every row resolved before eventEnd'); ok(bombPeak <= 8, 'fixed eight-bomb cap even deep in endless');
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]; ok(r.deadly.some((deadly) => !deadly), 'Goblin row always leaves a safe lane');
+      ok(r.D - r.d >= r.speed * CONFIG.events.goblin.lead - 0.5, 'every toss has full lead distance');
+      if (i) ok(r.D - rows[i - 1].D >= r.speed * r.warn - 0.5, 'row spacing covers actual warning');
+      eq(r.position.y, 3.5, 'missing Goblin tosses at the exact station height'); eq(r.position.z, -13, 'missing Goblin tosses at exact station z');
+    }
+    eq(count('bombBlast'), rows.reduce((n, r) => n + r.lanes.length, 0), 'every bomb blasts once');
+    eq(count('bombLand'), count('bombBlast'), 'every bomb lands before its blast');
+    const seededRows = json(rows.map(({ D, deadly, warn }) => ({ D, deadly, warn })));
+
+    reset(d); game.state.senseTime = 99; ok(director.start('goblin'), 'sense Goblin starts'); until(() => !director.active);
+    eq(count('stumble'), 0, 'Goblin sense avoids all hits without input'); ok(count('senseDodge') >= count('goblinToss'), 'sense moves for every row');
+    reset(d); h.ob.grace(99); ok(director.start('goblin'), 'graced Goblin starts'); until(() => !director.active); eq(count('stumble'), 0, 'grace protects bomb rows');
+
+    reset(d); goblinAvoid = true; ok(director.start('goblin'), 'paused Goblin starts'); run(2);
+    game.pause(); const frozenGoblin = json([director.t, director.rows, director.bombs, director.nextToss, h.world.distance]); run(100 / 60);
+    eq(json([director.t, director.rows, director.bombs, director.nextToss, h.world.distance]), frozenGoblin, 'pause freezes Goblin rows, flight and schedule');
+    game.resume(); until(() => !director.active);
+    eq(json(log.filter((e) => e.name === 'goblinToss').map(({ D, deadly, warn }) => ({ D, deadly, warn }))), seededRows, 'pause preserves Goblin deterministic rows');
+
+    reset(d); ok(director.start('goblin'), 'restart Goblin starts'); run(2); game.restart();
+    eq(game.state.eventKind, null, 'restart clears Goblin'); eq(game.mult.event, 0, 'restart clears Goblin bonus');
+    ok(director.rows.every((r) => r.done) && director.bombs.every((b) => !b.live), 'restart releases all pooled rows/bombs');
+    eq(chaser.spare, 0, 'Goblin restart has no spare'); eq(chaser.hunting, false, 'Goblin restart has no hunt');
+    for (const action of ['special', 'halt', 'menu', 'gameover']) {
+      reset(d); ok(director.start('goblin'), `${action} Goblin starts`); run(2);
+      if (action === 'special') { game.heroSpecials.active = true; step(); }
+      else if (action === 'halt') { game.halt(); step(); }
+      else if (action === 'menu') game.toMenu();
+      else game.gameOver();
+      eq(game.state.eventKind, null, `${action} clears Goblin`); eq(count('eventReward'), 0, `${action} abort pays nothing`);
+      ok(director.bombs.every((b) => !b.live), `${action} releases bombs`);
+    }
+    reset(d); goblinAvoid = true; ok(director.start('goblin'), 'short Goblin zone starts');
+    director.active.len = game.state.speed * 4.4; const zoneEnd = director.active.d + director.active.len;
+    until(() => !director.active);
+    for (const r of log.filter((e) => e.name === 'goblinToss')) ok(r.D <= zoneEnd - r.speed * CONFIG.events.endMargin, 'no toss can land past early zone boundary');
+    eq(count('eventDodge'), count('goblinToss'), 'short zone resolves all tossed rows before ending');
+  }
+  const goblinDuration = CONFIG.events.goblin.duration;
+  try {
+    CONFIG.events.goblin.duration = 11;
+    reset(3000); h.ob.grace(99); ok(director.start('goblin'), 'independent duration Goblin starts'); run(10.2);
+    eq(game.state.eventKind, 'goblin', 'Goblin is not ended by Venom duration'); until(() => !director.active);
+  } finally { CONFIG.events.goblin.duration = goblinDuration; }
+  reset(3000); h.ob.grace(99); ok(director.start('goblin'), 'M6 trajectory starts');
+  until(() => director.bombs.some((b) => b.live));
+  const firstBomb = director.bombs.find((b) => b.live);
+  eq(displayed.bombs[0][0], firstBomb.from.x, 'new bomb starts at aimX');
+  eq(displayed.bombs[0][1], 3.5, 'new bomb starts at station height'); eq(displayed.bombs[0][2], -13, 'new bomb starts at station z');
+  eq(displayed.markers[0][0], laneX(firstBomb.lane), 'target ring appears on the actual deadly lane at toss');
+  eq(displayed.markers[0][1], h.world.distance - firstBomb.D, 'ring appears at target distance immediately');
+  const lanesHelper = director._lanes, positionHelper = director._position;
+  director._lanes = director._position = () => { throw new Error('discrete payload helper called during plain bomb flight'); };
+  run(3 / 60); director._lanes = lanesHelper; director._position = positionHelper;
+  until(() => firstBomb.fly >= CONFIG.events.goblin.fly / 2);
+  const u = firstBomb.fly / CONFIG.events.goblin.fly;
+  ok(Math.abs(displayed.bombs[0][1] - (3.5 + (0.3 - 3.5) * u + 2.2 * 4 * u * (1 - u))) < 1e-12, 'full 2.2 metre flight arc');
+  eq(displayed.bombs[0][3], firstBomb.fly * 9, 'flight spins at nine rad/s');
+  game.pause(); const frozenInstances = json(displayed), instanceCount = instanceFrames; run(100 / 60);
+  eq(json(displayed), frozenInstances, 'pause freezes every bomb/ring/column transform'); eq(instanceFrames, instanceCount, 'pause makes no instance writes'); game.resume();
+  until(() => firstBomb.fly === CONFIG.events.goblin.fly);
+  eq(displayed.bombs[0][1], 0.3, 'bomb rests exactly on deck height'); eq(displayed.bombs[0][3], 0, 'deck face stops spinning toward player');
+  until(() => !firstBomb.live);
+  const live = director.bombs.filter((b) => b.live).length;
+  for (const kind of ['bombs', 'markers', 'columns']) eq(displayed[kind].length, live, `${kind} hides blasted instances together`);
+  game.restart(); for (const kind of ['bombs', 'markers', 'columns']) eq(displayed[kind].length, 0, `${kind} clears on restart`);
+  const suppliedArt = director.art; director.art = {};
+  for (const kind of ['venom', 'goblin']) { reset(3000); h.ob.grace(99); ok(director.start(kind), `${kind} starts without art`); until(() => !director.active); }
+  director.art = suppliedArt;
+  const vector = () => ({ x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } });
+  let modelFrames = 0, modelState;
+  art.goblin = { root: { position: vector(), rotation: vector(), visible: false }, hand: { getWorldPosition(p) { p.set(1, 4, -12); } }, setState(s) { modelState = s; }, update() { modelFrames++; } };
+  art.shadow = { position: vector(), visible: false };
+  for (const d of [3000, 20000]) {
+    reset(d); h.ob.grace(99); ok(director.start('goblin'), 'M7 flight starts');
+    eq(json(art.goblin.root.position), json({ x: 5, y: 9, z: 8 }), 'M7 exact Bezier entry');
+    run(0.8); const mid = art.goblin.root.position;
+    ok(Math.abs(mid.x - 0.4375) < 1e-9 && Math.abs(mid.y - 4.6) < 1e-9 && Math.abs(mid.z + 7.375) < 1e-9, 'M7 cubic midpoint');
+    until(() => director.bombs.some((b) => b.live));
+    eq(json(director.bombs.find((b) => b.live).from), '{"x":1,"y":4,"z":-12}', 'bomb launches from model hand world position');
+    eq(art.goblin.root.rotation.y, Math.PI, 'station faces player'); eq(art.shadow.position.x, art.goblin.root.position.x, 'shadow follows root x'); eq(art.shadow.position.y, 0.08, 'shadow on deck');
+    game.pause(); const frozen = json(art.goblin.root), frames = modelFrames; run(1);
+    eq(json(art.goblin.root), frozen, 'pause freezes Goblin root'); eq(modelFrames, frames, 'pause freezes model animation'); game.resume();
+    until(() => director.outroAt != null); eq(modelState, 'hit', 'clean exit uses hit pose'); run(0.6);
+    ok(art.goblin.root.rotation.z > 1, 'clean exit spins'); until(() => !director.active);
+    eq(art.goblin.root.visible, false, 'end hides Goblin'); eq(art.shadow.visible, false, 'end hides shadow');
+  }
+  reset(3000); h.ob.grace(99); director.start('goblin'); run(2); director.hits = 1;
+  until(() => director.outroAt != null); eq(modelState, 'laugh', 'survived exit laughs'); run(0.6);
+  ok(art.goblin.root.position.x < director.exitFrom.x && art.goblin.root.position.y > director.exitFrom.y, 'hit exit climbs left');
+  game.restart(); eq(art.goblin.root.visible, false, 'restart hides Goblin'); eq(art.shadow.visible, false, 'restart hides shadow');
+  delete art.goblin; delete art.shadow;
+  // Cross actual generated zones through the real Obstacles spawn hook, without editing home tables.
+  const trackSeed = 11513, track = new PatternGenerator(trackSeed).generateUntil(20000);
+  const zones = track.filter((d) => d.type === 'event');
+  for (const kind of ['venom', 'goblin']) {
+    const zone = zones.find((z) => z.kind === kind); ok(zone, `${kind} exists on generated track`);
+    for (const swinging of [false, true]) {
+      reset(zone.d - 164); h.ob.grace(99);
+      h.ob.generator.reset(trackSeed); h.ob.generator.generateUntil(zone.d - 164);
+      const forwarded = forwardedZones;
+      h.ob._generateUntil(zone.d + 1);
+      eq(forwardedZones, forwarded + 1, 'zone hook preserves its previous subscriber');
+      eq(director.zone.d, zone.d, 'real generated zone queued at horizon');
+      eq(count('eventStart'), 0, 'horizon generation does not start event early');
+      game.swing.active = swinging;
+      until(() => h.world.distance >= zone.d);
+      eq(count('eventStart'), swinging ? 0 : 1, `${kind} crossing ${swinging ? 'skipped during swing' : 'starts once'}`);
+      if (!swinging) {
+        eq(director.active.d, zone.d, 'event retains real zone boundary');
+        eq(director.active.len, zone.len, 'event retains real zone length');
+        if (kind === 'venom') avoid = () => true; else goblinAvoid = true;
+        until(() => !director.active);
+        const ended = log.find((e) => e.name === 'eventEnd');
+        eq(json(Object.keys(ended).filter((k) => !['name','t','d','aim','bonusTime'].includes(k)).sort()), '["aborted","clean","dodged","hits","kind"]', 'D.4 eventEnd payload');
+        const reward = log.find((e) => e.name === 'eventReward');
+        eq(json(Object.keys(reward).filter((k) => !['name','t','d','aim','bonusTime'].includes(k)).sort()), '["clean","coins","kind","mult","position"]', 'D.4 eventReward payload');
+      } else {
+        game.swing.active = false; run(0.5); eq(count('eventStart'), 0, 'a skipped zone never starts late');
+      }
+      eq(director.zone, null, 'zone consumed exactly once');
+    }
+  }
+  reset(1500); eq(director.start('unknown'), false, 'unknown event kinds refused');
   // A decoy wrapper installed after the chaser must still intercept the first stumble.
   const chained = h.ob.hooks.onSideStumble;
   let decoySpare = 1;

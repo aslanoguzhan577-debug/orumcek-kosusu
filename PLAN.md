@@ -263,6 +263,25 @@ Değişmez kurallar:
 - Venom Hamlesi: belirli aralıklarla ~10 sn; dokunaçlar şeritlere vurur (kırmızı şerit uyarısı), atlatınca ödül.
 - Yeşil Cin baskını (gece bölgelerinde): süzülür, şeritlere bomba bırakır; atlatınca ödül.
 
+11.5 görev 11–15 doğrulama notu (2026-11-14, 11-5-olaylar worktree):
+M7 model/uçuş/gölge, M8 efektler, otomatik bölge tetikleme, altı görev ve D.4 sesleri
+uygulandı. Ekran anlatımı/banner/h-event ve spidey.seen 11.2'nin sorumluluğunda.
+Hesaplanan muhafazakâr üst sınır: 148 çizim çağrısı / 198036 üçgen /
+45962574 doku baytı; sınır 150 / 250000 / 60000000. Bu bir telefon ölçümü değildir.
+Tam tarifin yeni atlasları: 1835008 ham bayt, mipmap ile <=2446678 bayt;
+E'nin yeni dokular <1.5MB maddesi tam M4/M6/M7/M8 tarifleriyle sağlanamıyor.
+Tariflerden parça atılmadı. HUD QA Node'da mevcut three paketi bulunamadığı ve
+CDN erişimi engellendiği için çalışmıyor; diğer dört kontrol geçiyor.
+
+E'nin telefon bitiş koşulu henüz TAMAM DEĞİL: iPhone11+ üzerinde önce/sonra
+renderer.info.render.calls, yumuşatılmış kare süresi, üçgenler, bellek ve uyarlanan
+piksel oranı kaydedilmeli. Karşılaştırılacak sahneler: en yoğun normal blok,
+gap/gate/girder ayrı ayrı, Venom Hamlesi ve Yeşil Cin baskını. Etkinlikte, önceki
+yoğun blokta olmayan bir çözünürlük düşüşü olmadığını doğrulayın. 360x740 ve yatayda
+başlangıç/39m/s, düz/viraj, temiz şeridin görünmesi, yüz/halka/uyarı okunurluğu,
+duraklatma ve kamera dönüşü de insan kontrolü bekliyor. Bu ortamda telefon/GPU
+ölçümü alınmadı; sayısal bütçenin gerçek sahnede geçtiği iddia edilmiyor.
+
 ### 11.6 Karar bekleyen ve bu turda olmayanlar
 - Karar bekleyen: çevrimiçi skor tablosu (bir sunucu hesabı gerekir).
 - Bu turda yok: karakter kilitleme, zorluk ayarı menüsü, ağ izi kozmetikleri.

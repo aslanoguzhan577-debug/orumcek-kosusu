@@ -389,7 +389,7 @@ export const CONFIG = {
     bonusTime: 12,         // s the reward multiplier lasts
     bonusClean: 3, bonusHit: 1, // game.mult.event after a flawless / a survived event
     venom:  { duration: 10, intro: 1.4, outro: 1.2, slamTime: 0.12, holdTime: 0.25, retractTime: 0.3,
-              coinPerDodge: 5, cleanCoins: 25, scale: 1.0, screenShare: 0.34 },
+              coinPerDodge: 5, cleanCoins: 25, dolly: 1.6, scale: 1.0, screenShare: 0.34 },
     goblin: { duration: 10, intro: 1.6, outro: 1.4, lead: 1.6, fly: 0.45, blastAhead: 0.6, blastBehind: 1.0,
               coinPerRow: 6, cleanCoins: 30, stationZ: -13, stationY: 3.5, height: 1.85 },
   },

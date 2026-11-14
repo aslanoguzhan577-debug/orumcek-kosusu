@@ -97,6 +97,9 @@ const STICKERS = {
   kapow: ['KAPOW!', '#f4c922', '#1c2440'],
   bwoom: ['BWOOM!', '#ffd23a', '#c8202f'],
   fwoosh: ['FWOOSH!', '#e8f7ff', '#c8202f'],
+  slak: ['ŞLAK!', '#ffffff', '#1c1016'],
+  boom: ['BOOM!', '#ffd23a', '#ff7a1a'],
+  haha: ['HA HA HA!', '#d7ff5a', '#6a2fa0'],
 };
 
 function drawSticker([text, burst, fill], seed) {

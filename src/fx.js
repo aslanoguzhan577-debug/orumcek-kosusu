@@ -19,7 +19,8 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { events } from './events.js';
-import { INK, groundRing, burst, sticker, impactFrame } from './vfxCore.js';
+import { INK, groundRing, burst, sticker, impactFrame, chunkBurst, puffBurst as eventPuff, sparkBurst as eventSparks, hitStop, edgeLines } from './vfxCore.js';
+import { laneX } from './world.js';
 
 const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SHAKE_K = reduceMotion ? 0.25 : 1;
@@ -667,6 +668,65 @@ export function initFx(game) {
 
   // detail.quiet: a hero special drew its own effect, only the sound plays (vfxCore sfx())
   const on = (name, fn) => events.addEventListener(name, (e) => { if (!e.detail || !e.detail.quiet) fn(e.detail || {}); });
+
+  // M8: delayed effects share the paused FX clock.
+  let rowLinesOff = -1, goblinHahaAt = -1, blastAt = -1, blastZ = Infinity;
+  on('rowPass', (d) => {
+    const pl = player();
+    if (d.type === 'gap') showText('hop', pl.x, pl.y + 2.1, -1, 0.22);
+    else if (d.type === 'gate') eventSparks({ x: pl.x, y: 1.0, z: 0 }, { n: 5, speed: 5, colors: [0xff2d2d, 0xffffff], up: 0.1 });
+    else if (d.type === 'girder') { edgeLines(0.8); rowLinesOff = simTime + 0.25; }
+  });
+  on('gapPatch', (d) => {
+    showText('cank', 0, 1.8, d.position.z, 0.3);
+    eventSparks({ x: 0, y: 0.2, z: d.position.z }, { n: 16, speed: 8, colors: [0xffc93c, 0xffffff], flat: 1 });
+  });
+  on('strikeSlam', (d) => {
+    for (const lane of d.lanes) {
+      const q = { x: laneX(lane), y: 0.1, z: -3 };
+      chunkBurst(q, { n: 8, force: 7, size: 0.22, colors: [0x6f6a64, 0x3a3d45, 0x14141b] });
+      eventPuff(q, { n: 6, ring: true, radius: 0.7, size: 0.5 });
+      groundRing(q, { r0: 0.3, r1: 2.6, width: 0.4, life: 0.3, color: 0x14141b, edge: 0xff1f3d, scroll: true });
+    }
+    shake(0.18, 0.2);
+    const x = laneX(d.lanes[0]);
+    sticker('slak', { x: x + (x > 0.5 ? -1.3 : 1.3), y: 1.7, z: -2.5 }, { width: 0.3, life: 0.5 });
+  });
+  on('strikeHit', (d) => {
+    hitStop(0.06); impactFrame({ at: d.position, bg: 0x14141b, dot: 0x3a0d16, line: 0xff1f3d }); flash('white', 0.3, 160);
+  });
+  on('eventDodge', (d) => eventSparks(d.position, { n: 4, speed: 4, colors: [0xffc700, 0xffffff], up: 0.8 }));
+  on('bombLand', (d) => eventPuff(d.position, { n: 3, size: 0.3, rise: 0.6, scroll: true }));
+  on('bombBlast', (d) => {
+    burst('glow', d.position, { color: 0xff9a2e, size: 1.2, grow: 4, life: 0.25, additive: true });
+    chunkBurst(d.position, { n: 10, force: 9, size: 0.24, colors: [0xff7a1a, 0xe2600f, 0x3da12e, 0x22242a] });
+    eventPuff(d.position, { n: 6, size: 0.6, colors: [0x55505a, 0x8d8880] });
+    shake(0.2, 0.25);
+    if (blastAt !== simTime || blastZ !== d.position.z) sticker('boom', { x: d.position.x, y: 2.0, z: -1.5 }, { width: 0.32, life: 0.5 });
+    blastAt = simTime; blastZ = d.position.z;
+  });
+  on('eventStart', (d) => {
+    if (d.kind === 'venom') shake(0.25, 0.5);
+    else { flash('green', 0.25, 200); goblinHahaAt = simTime + 1.5; }
+  });
+  on('eventEnd', () => { goblinHahaAt = -1; });
+  on('eventReward', (d) => {
+    eventSparks(d.position, { n: d.clean ? 30 : 16, speed: 7, colors: [0xffc700, 0xffe94a, 0xffffff], up: 1 });
+    if (d.clean && d.kind === 'venom') {
+      const p = { x: game.chaser.x, y: 1.2, z: game.chaser.gap };
+      showText('gum', p.x, p.y, p.z, 0.3); eventPuff(p);
+    } else if (d.clean && d.kind === 'goblin' && game.roadEvents?.art.goblin) {
+      sticker('thwip', game.roadEvents.art.goblin.root.position, { width: 0.4, life: 0.8 });
+    }
+  });
+  function updateEventFx() {
+    if (rowLinesOff >= 0 && simTime >= rowLinesOff) { edgeLines(0); rowLinesOff = -1; }
+    if (goblinHahaAt >= 0 && simTime >= goblinHahaAt) {
+      const root = game.roadEvents?.art.goblin?.root;
+      if (root?.visible) sticker('haha', root.position, { width: 0.4, life: 0.9 });
+      goblinHahaAt = -1;
+    }
+  }
 
   on('coin', (d) => {
     const p = posOf(d, 1);
@@ -1376,6 +1436,8 @@ export function initFx(game) {
   });
 
   function clearAll() {
+    if (rowLinesOff >= 0) edgeLines(0);
+    rowLinesOff = goblinHahaAt = blastAt = -1; blastZ = Infinity;
     for (const s of systems) s.clear();
     for (const t of texts) { t.active = false; t.sprite.visible = false; }
     ring.visible = false;
@@ -1425,6 +1487,7 @@ export function initFx(game) {
     const dz = running && !game.halted ? st.speed * dt : 0;
     const pl = player();
     simTime += dt;
+    updateEventFx();
 
     // track the highest point of the current air time (fall height for the landing effect)
     if (!pl.grounded && pl.y > airMaxY) airMaxY = pl.y;

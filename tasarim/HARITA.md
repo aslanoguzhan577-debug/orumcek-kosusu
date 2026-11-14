@@ -14,7 +14,7 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `index.html` | page, loader, HEAD top HUD and retained action dock | 70 HUD; 71 HEAD top; 78 top charge indicator; 93 armour bar; 132 guidance only; 139 dock; 165 menu (168 corner sound, 174 card, 181 tiles); 191 eleven tokens; 207 market (209 title+wallet badge); 224 comic; 230 pause; 244 over |
 | `style.css` | page frame only (full-screen canvas, no zoom/selection) | 1-30 |
 | `ui.css` | comic UI and responsive layouts | 38 shared .btn; 146 cover/fit; 177 mobile menu OYNA/tiles/sound; 924 market header/badge/rows; 242 comic; 367 HEAD top HUD; 700 retained dock; 771 guidance shell; 1121 minimum 12px key hint; 1126 HEAD toast/banner |
-| `src/main.js` | renderer, systems and single view owner | 55 renderer; 132 setSkin preview refresh; 184 city; 188 start restore; 200 full-window resize; 212 MenuView; 214 setMenuView; 235 loop; 264 menu-only scissor; 278 full-frame run render; 282 warm-up |
+| `src/main.js` | renderer, systems and single view owner | 55 renderer; 132 setSkin preview refresh; 184 city; 188 start restore; 200 full-window resize; 212 MenuView; 214 setMenuView; 235 loop; 264 menu-only scissor; 278 full-frame run render; 282 warm-up | | 11.5 wiring: 165-170 event art/Goblin/shadow/RoadEvents; warm-up also event instances/maps and face
 | `src/game.js` | run state, flow, per-frame update contract | 14-38 state (33-35 event fields); 45 mult (incl. `event`); 53 API; 69 `naturalSpeed`; 117 `emit('menu')`; 182-227 update; 230-258 reset |
 | `src/config.js` | all tunables | 4 `CONFIG`; 6-37 core; 147-470 systems (372-395 `events`); 471 `city` tables; 481 single owner budget (150 / 250000 / 60000000 bytes); 482 banners; 483 dragon |
 | `src/events.js` | single `EventTarget` bus | 2-5 name contract (incl. `menu`, `newRecord {score}`, `districtEnter {id,lap}`, `recordPass {score}`); 10 bus; 12-14 `emit` |
@@ -24,7 +24,8 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `src/obstacle-art.js` | shared obstacle art with merged ink hulls kept at their own colour (no day-cycle writes); coins keep their rim | 17 `OUTLINE_T`; 40 ShapeBuilder; 43 hull list; 81 merged hull geometry; 474 createObstacleArt; 476 ink hull material; 480 kinds; 505 obstacleMaterial; 506 `rims` = hull material + its constant base; 508 addRow |
 | `src/event-logic.js` | pure event row/timing/reward maths | 8 rAt; 9 floorW; 11 warnAt; 12 restAt; 13 doubleChance; 16 nextRow; 34 nearestSafe; 43 rewardFor |
 | `src/patterns.js` | pure seeded track generator | 49 `createRng`; 66-121 speed/difficulty/length; 128 `descLanes`; 136 `girderOffset`; 157 class; 192 `_block`; 330-342 extras; 349 `_row`; 352-356 `ROW_HOME` district mask; 373 `_placeRow`; 399 `_eventZone`; 402 district event kind; 41 imports `districtAt`/`loopMetre`/`ROW_HOME` |
-| `src/road-events.js` | manual Venom event director, lifecycle, hits/sense/rewards; optional art injected | 11 constructor; 23 reset; 37 calm; 43 start; 62 update; 85 volley; 139 sense; 152 reward; 161 end; 172 hide |
+| `src/road-events.js` | automatic zone-entry Venom/Goblin director with manual console entry, pooled rows/bombs, model/shadow, hits/sense/rewards and owned dolly | 12 constructor; 25 chained zone hook; 33 reset; 58 manual start; 65 begin; 99 zone crossing; 118 Venom; 202 Goblin; 271 flight/shadow; 302 bomb matrices; 332 reward; 341 end |
+| `src/event-art.js` | load-time lane warnings, four outlined tendrils and eight pooled bombs/rings/columns; exact M4-M6 recipes | 8 createLaneWarnings; 57 controls; 76 createTendrils; 137 createBombs; 164 createBombMarkers; 187 createBombColumns |
 | `src/chaser.js` | Venom chase/hunt, stumble, catch cam | 43 class; 57-59 hooks; 76 reset; 131 hunt; 139 endHunt; 149 stumble; 172 catch; 235 update |
 | `src/intro.js` | start-of-run clip and its camera | 28 class; 37-47 phases; 67 `begin`; 80-134 update/emit |
 | `src/camera.js` | cached menu hero fit/restore and chase rig | 24 heroViewDistance FOV35/fit1.18; 30 MenuView; 51 visible-mesh local bounds; 68 enter snapshot; 92 select; 109 fit; 124 spin/tween; 135 restore; 150 CameraRig; 201 resize; 240 snap; 258 update |
@@ -44,17 +45,17 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `src/bugle-logic.js` | unchanged pure headline catalogue and chooser with self-check | 8 HEADLINES; 65 SLOT; 72 buildSlots; 96 bugleDeck; 110 heroSlot; 112 recordPassed |
 | `src/city-logic.js` | pure route/day/dress/announcer, loop flavours/weather/celebration, ROW_HOME, lantern clearance and flock placement | 5 lanternLift; 6 ANCHOR_COUNTS; 16 ROW_HOME; 17 cityHash; 23 loopFlavor; 27 weatherAt; 33 celebrationKind; 35 flockAt; 48 districtInfo; 136 districtEvent |
 | `src/city.js` | fixed chunks, cached normal/festival plans, atlases/news/clamps, Chinatown and life; one final game system | 471 initCity; 501 blimp atlas; 603 planAt; 624 festival plans; 642 assign; 670 clamp take; 699 life; 714 updateScenery; 727 reset; 748 system; 776 dry/day restoration; 778 life disposal |
-| `src/fx.js` | event-driven comic VFX, own rAF | 478 `initFx`; 662-1404 handlers; 247-267 words |
-| `src/vfxCore.js` | pooled toon particles, stickers, screen panels | 224 `ToonPool`; 451 `initVfx`; 560-663 spawners; 691-729 screen/impact |
-| `src/pickup-art.js` | 3D pickup builders and 2D HUD power icons | 15 icon kinds; 811 `drawPowerIcon`; 959-2040 builders |
+| `src/fx.js` | event-driven comic VFX, own rAF | 478 `initFx`; 662-1404 handlers; 247-267 words | | 11.5: M8 handlers and delayed FX clock, 672-729 (shifted by 11.2 edits)
+| `src/vfxCore.js` | pooled toon particles, stickers, screen panels | 224 `ToonPool`; 451 `initVfx`; 560-663 spawners; 691-729 screen/impact | | 11.5: three new M8 stickers (100)
+| `src/pickup-art.js` | 3D pickup builders and 2D HUD power icons | 15 icon kinds; 811 `drawPowerIcon`; 959-2040 builders | | 11.5: event red/yellow x+ icon (838)
 | `src/ui.js` | menu/HUD/pause/market and first-run guidance | 172 measured preview; 222 ribbons/claims; 317 in-place market; 382 original missions; 410 guidance scheduler; 483 stock/control adapters; 514 dormant district/event hooks; 525 HEAD hudFlash; 553 direct OYNA; 570 comic; 686 empty shake only; 855 HEAD bars; 869 HEAD top values; 995 retained dock truth; 1133 frame |
 | `src/hud-layout.js` | pure remaining-time fraction for retained action clocks | 5 timerFraction; band/viewport/overflow/score-label maths removed by owner decision |
 | `src/ui-onboarding.js` | scheduler, ability truth, help and validated guidance save | 12 timing; 13 help clamp/swipe; 23 ability map; 84 eight guidance IDs; 86 guidanceOnly mode; 98 strict guidance flag load; 111 guarded save; 214 mark displayed guidance once |
-| `src/ui-onboarding-copy.js` | fixed narrator catalogue (exact Turkish copy) | 8 CATALOGUE |
+| `src/audio.js` | Web Audio graph, SFX voices, mute settings, event glue | 20 event ladder; 308 SOUNDS; 309-357 D.4 event/row cues; 595-597 MIN_GAP; 642 ladder reset; 643 auto-subscribe |
 | `src/audio.js` | Web Audio graph, SFX voices, mute settings, event glue | 18-19 settings/coin state; 25-28 toggle API; 37-77 `ensureContext`; 80-116 unlock + visibility; 117 `menu` listener; 120-129 claim/release; 287-304 coin voice; 306-541 `SOUNDS`; 544 `MIN_GAP`; 546-558 `play`; 564-592 event glue; 595-601 intro map; 603 `audioStats` |
 | `src/audio-logic.js` | pure audio maths and tables (no Web Audio) | 1 storage keys; 2-11 load/save settings; 13 `hz`; 15-27 coin ladder; 29-36 `VoicePool`; 38-40 pool size + ducking; 42-120 music tables (chords, patterns, tiers, stinger gate) |
-| `src/music.js` | synthesized layered music, tension bed and stingers | 35-67 `initMusic` graph + scheduler tick; 68-87 on/off, duck, stats; 90-121 voice factory; 123-274 instruments; 275-284 crackle; 286-404 sequencer, menu song, scene machine, run song; 405-417 caught + tension; 420-449 stingers; 450-499 gate + event listeners |
-| `src/missions.js` | mission sets and score multiplier base | 16 key; 100-107 set advance; 136 state; 162-202 counting |
+| `src/music.js` | synthesized layered music, tension bed and stingers | 36 initMusic; 352 tick; 424 eventKind/near-chase tension; 432 stingers; 477-478 eventStart/eventEnd |
+| `src/missions.js` | mission sets and score multiplier base, six capped D.6 missions | 16 key; 42-47 new entries; 116 stale-save load; 144 persist; 168 COUNTED; 190 typed rowPass; 194 typed eventDodge; 198 clean !aborted eventEnd |
 | `src/shop.js` | coin bank, upgrades, consumables, saves | 7-10 keys; 12-29 tables; 32-40 defaults; 70-197 API |
 
 ### Power-ups and hero skills
@@ -89,6 +90,7 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `src/models/spiderman.js` | shared Funko-style body builder and classic skin | 558 `createSpiderCharacter`; 1226 `createSpiderman` |
 | `src/models/ironspider.js` | Iron Spider paint + four gold arms | 456 `createIronSpider` |
 | `src/models/venom.js` | chibi Venom | 399 `createVenom` |
+| `src/models/goblin.js` | full M7 Yeşil Cin/glider, held pooled bomb, animated hood tail/flames and four poses | 8 paint; 27 face; 49 createGoblin; 106 poses |
 | `src/models/placeholder.js` | simple stand-ins for player/Venom | 56 player; 190 Venom |
 | `src/models/hellokitty.js` | Hello Kitty skin | 117 `createHelloKitty` |
 | `src/models/gwen.js` | Spider-Gwen skin | 181 `createGwen` |
@@ -132,11 +134,12 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
    flash (166), repulsor (169). Hero specials belong to web.
 7. Front/side absorb hooks (102-113), catch absorb (114-119), double action (120-126); decoy chains
    the chaser's side-stumble hook and RoadEvents never replaces it.
-8. Skin switching (127-137); road event director is exposed as `game.roadEvents` (165).
-   It receives no event art yet, and installs no zone hook (manual Venom only until task 13).
+8. Skin switching (128-138); road event director is exposed as `game.roadEvents` (169).
+   It receives load-time warnings/tendrils/bombs/rings/columns/Goblin/shadow and cameraRig (165-170); chained zone hook records the horizon descriptor (road-events.js:25), entry consumes it once with calm/away guards (:99).
 9. Scene/camera/rig assigned (176-179), intro (180), font readiness (181), city/fx (182-183), `window.game` (184). City registers the last system.
 10. Input reset on start/resume/intro end (187-194); full-window resize (200-207); initial camera snap (211).
 11. Warm-up (240) compiles/uploads behind the loader, including the explicit city textures.
+   11.5 adds: warm-up also includes explicit event textures and all eight event instances; main clears the event counts before the loader's next visible frame.
 
 Frame loop (src/main.js:235): capped dt and quality; menu preview updates selected idle model, otherwise game.update; city idle/curve; preview or chase camera; blob shadow; menu-only measured scissor (264) or full-window run viewport (275), one render (278). No HUD band changes camera aspect or particle size.
 
@@ -175,17 +178,20 @@ Audio auto-listens to **every** `SOUNDS` key except `start` and `i_*` (`audio.js
 | `stumble` | obstacles.js:496 | `{position}` | audio auto; fx.js:829; missions.js:194 (resets no-stumble run) |
 | `crash` | obstacles.js:502 | `{position}` | audio auto; fx.js:842 |
 | `coin` | obstacles.js:519; magnet.js:126 | `{position}` | audio auto; fx.js:671; missions COUNTED (163) |
-| `eventStart` | road-events.js:59 | `{kind,duration}` | ui.js:514 installed, no HUD/caption output; 11.5 systems remain unenabled |
-| `strikeWarn` | road-events.js:95 | `{lanes,warn}` | later art/FX/audio |
-| `strikeSlam` | road-events.js:106 | `{lanes}` | later art/FX/audio |
-| `strikeHit` | road-events.js:116 | `{position}` | later FX/audio; shared side-hit also emits stumble |
-| `eventDodge` | road-events.js:127 | `{kind,position}` | later FX/missions/audio |
-| `eventReward` | road-events.js:157 | `{kind,coins,mult,clean,position}` | director deposits run coins; ui.js:514 installed, no output/payment/score write |
-| `eventEnd` | road-events.js:169 | `{kind,clean,hits,dodged,aborted}` | ui.js:514 installed without on-screen output |
-| `eventBonusOff` | road-events.js:72 | none | ui.js:514 installed without on-screen output; multiplier still reads game.state |
-| `rowWarn` | obstacles.js:346 | `{type,open,position}` | ui.js:514 installed without caption/title (HEAD behaviour) |
-| `rowPass` | obstacles.js:350 | `{type,position}`, omitted on group hit | no caption consumer after owner decision; emitter row identity still absent |
-| `gapPatch` | obstacles.js:319 | `{position}` | none yet (task 12/14) |
+| `eventStart` | road-events.js:85 | `{kind,duration}` | fx.js:708 shake/green flash/delayed HAHA; audio auto; music.js:477 tension; 11.2 UI listener ui.js:514 (no on-screen output by owner decision) |
+| `strikeWarn` | road-events.js:135 | `{lanes,warn}` | M4 fill/M5 rear; audio rising hiss of length warn |
+| `strikeSlam` | road-events.js:148 | `{lanes}` | M4 flash/M5 slam; fx.js:684 chunks/puffs/rings/one SLAK; audio crack/thud |
+| `strikeHit` | road-events.js:158 | `{position}` | fx.js:695 hit-stop/impact/flash; existing stumble sound |
+| `goblinToss` | road-events.js:257 | `{lanes,position}` | M7 model throw/hand origin; M6 flight/rings/columns; audio boing/giggle |
+| `bombLand` | road-events.js:213 | `{position}` | fx.js:699 three puffs; audio thunk |
+| `bombBlast` | road-events.js:210 | `{position,lane}` | hide bomb/ring/column; fx.js:700 glow/chunks/puffs/shake/one BOOM per row; audio throttled boom |
+| `eventDodge` | road-events.js:169,221 | `{kind,position}` | fx.js:698 gold sparks; missions.js:194 typed count; audio rising pentatonic tick |
+| `eventReward` | road-events.js:337 | `{kind,coins,mult,clean,position}` | run-coin deposit; fx.js:713 fountain/clean punchline; audio fanfare; 11.2 UI listener ui.js:514 (no on-screen output by owner decision) |
+| `eventEnd` | road-events.js:352 | `{kind,clean,hits,dodged,aborted}` | missions.js:198 clean !aborted count; music.js:478 tension sync; fx.js:712 cancels delayed HAHA |
+| `eventBonusOff` | road-events.js:97 | `{}` | multiplier expires; audio down-chime; 11.2 UI listener ui.js:514 (no on-screen output by owner decision) |
+| `rowWarn` | obstacles.js:346 | `{type, open?, position}` | typed audio klaxon/bell/honk; 11.2 UI listener ui.js:514 (no caption by owner decision) |
+| `rowPass` | obstacles.js:350 | `{type,position}` | fx.js:674 HOP/sparks/lines; missions.js:190 typed count; audio whoosh |
+| `gapPatch` | obstacles.js:319 | `{position}` | fx.js:680 CANK/sparks; audio steel clang |
 | `web` | web.js:175; sfx in skillSpiderman2002.js:220 | `{from, to}`; quiet variant may carry `{from:number,to:0}` | audio auto; fx.js:885 (quiet skipped) |
 | `venomNear` | chaser.js:177, :253 | `{}` | audio auto; fx.js:1303; music.js:455 (tension in) |
 | `venomFar` | chaser.js:166, :258 | `{}` | audio auto; fx.js:1304; music.js:461 (tension out) |
@@ -243,6 +249,9 @@ Audio auto-listens to **every** `SOUNDS` key except `start` and `i_*` (`audio.js
 | `unibeamEnd` | skillIronMan.js:327 | `{expired}` | no listener found |
 
 fx.js still listens to start/gameover (1397-1404). UI guidance (ui.js:483-519) uses stock/control lessons only; displayed flags persist in spidey.seen.guidance (ui-onboarding.js:98,111,214). Pickups/powers/specials/districts/events never use h-caption. HEAD mission/set/flash hudFlash returns (ui.js:525-543); task-12 hooks remain installed without output (514). Missions/power-up bus behaviour is unchanged.
+`fx.js` also listens to start/gameover (1438 onward). `missions.js` listens to
+COUNTED/pickup plus typed rowPass/eventDodge/eventEnd (168-200), stumble and save
+lifecycle events. No power-up system subscribes to the bus; power-ups call each other directly.
 
 ## 4 Player
 
@@ -275,13 +284,14 @@ Extension points documented at `player.js:5-24`: `onAirUp`, `onDoubleAction`, `f
 `Obstacles` owns pools and all collision outcomes (`obstacles.js:126-170`). The generator emits the
 `gap` / `gate` / `girder` rows and the `event` zones (`patterns.js:345`, `387`); rows collide and draw
 normally, a zone only calls `hooks.onEventZone`, still the default no-op (`obstacles.js:153`, `211`), so
-no road event starts on its own before task 13 — `game.roadEvents.start('venom')` is the only entry.
+Road events now start automatically at a generated zone entry (road-events.js:99);
+`game.roadEvents.start('venom' | 'goblin')` remains the manual console entry.
 
 | Concern | Facts |
 |---|---|
 | Generator | `PatternGenerator(1)`; optional fixed `CONFIG.seed` (132-134) |
 | Pools | obstacles `_pool`, coins `_coinPool`, pickup pools per kind, pending trains; scrolling `patches` cleared by reset (136-145, 176-180) |
-| Hooks | `onFrontHit`/`onSideHit` absorb; `onSideStumble` reacts after stumble (chain wrappers); `onCrash`; `onEventZone(desc)` default no-op (149-160, 211) |
+| Hooks | `onFrontHit`/`onSideHit` absorb; `onSideStumble` reacts after stumble (chain wrappers); `onCrash`; `onEventZone(desc)` emits at generation (149-160,211), chained by RoadEvents to queue entry (road-events.js:25) |
 | Row groups | `gap`/`gate`: 3 lane colliders; `girder`: centre + covered outer lane; `descLanes` once at spawn, shared `group`, one `owner`; pool reuse resets row flags (212-244) |
 | Row removal | requested collider spliced immediately, mates sent to `z = 1e6` for next-frame release; gap leaves one patch and emits `gapPatch` (313-325) |
 | Row events | owner emits `rowWarn {type,open,position}` at tau <= 2.4; `rowPass {type,position}` after the swept far face clears (`z - dz - length`), only if no group member hit (342-351) |
@@ -342,7 +352,8 @@ gap/gate combos, with a full 0.6 s run-up for each partner. `_placeRow` (373) pl
 jump/slide rows or a parked two-lane girder, with two lane-change windows to its open outer lane.
 `_eventZone` (399) picks `goblin` only in Neon Meydan and `venom` elsewhere from 1200 m (`402`),
 skips any zone overlapping the tunnel range read from `CONFIG.city.districts` (`404-406`), keeps all lanes empty, suppresses
-pickups before zones and rows for 120 m afterwards. Zone hooks remain no-ops until task 13.
+pickups before zones and rows for 120 m afterwards. RoadEvents now consumes the
+queued zone at its entry (road-events.js:99); district/home generation is unchanged.
 
 `tools/check-patterns.mjs` checks C1-C14: lane-expanded cells, coin profiles, gap jump timing
 (including 20 FPS swept-tail viability), row approach/landing, girder swing/locked clearance,
@@ -366,10 +377,12 @@ side-stumble later. RoadEvents uses `obstacles.eventHit` and leaves this chain i
 | Update | existing chase/catch machine, forced pose except while catching, hunting scale target (235-324) |
 | Placement | model/shadow follow player/floor (326-337) |
 
-`RoadEvents` (road-events.js:10) is registered after tracer (main.js:163-165). It owns eventKind,
+`RoadEvents` (road-events.js:11) is registered after tracer (main.js:170-172). It owns eventKind,
 eventTime, eventBonusTime and mult.event, and has its own RNG derived from the obstacle seed.
-Only `game.roadEvents.start('venom')` starts events: running, >=1200 m, chaser away, no flight,
-special, zip, tracer, speed override or locked controls. No onEventZone hook is installed yet.
+Automatic entry uses the single pending generated zone (road-events.js:25,99);
+manual start remains available (:58): running, >=1200 m, chaser away, no flight,
+special, zip, tracer, speed override or locked controls. A blocked crossing consumes
+the zone, so returning from swing cannot start an event late.
 Venom starts with one spare, then aimed rows use pure nextRow warnings and nearestSafe for sense.
 Hits go through the shared side-hit path, with one hit per strike; a halt aborts immediately.
 Finish grants silent coins and +3 clean / +1 survived for 12 s, then ends the hunt. The closing
@@ -377,8 +390,14 @@ pose starts at 8.8 s; reward/end happen at 10 s (S.2); an early zone boundary fi
 new slam. Pause/hit-stop freeze dt; restart/menu/gameover clear event state and reward clocks.
 
 Art is optional and injected; the director imports no art module and reset/end hide supplied
-objects. Task 8 must add warnings/tendrils and camera dolly ownership (cameraRig/venom.dolly are absent until then); task 9 adds Goblin logic;
-task 13 connects zone scheduling. The gameover listener aborts without reward and resets (17-20). Slam collision scans the deadly mask directly (110-111); array/position helpers run only for discrete event payloads (149-150). Pending zone storage is deferred to task 13. Task 9 must replace the Venom-only start guard, timer/dispatch and hunt lifecycle together (43-59, 76-82, 161-170).
+objects. Task 8 supplies M4/M5 warnings/tendrils and owned camera dolly (wall/Raimi takeover is preserved).
+Task 9 supplies independent Goblin duration/dispatch and eight pooled rows/bombs (road-events.js:202).
+Goblin never starts or ends a Venom hunt; bomb rows use the shared side-hit/sense/reward rules.
+Tosses reserve lead and warning distance; the final blast window resolves before the zone boundary.
+The director emits goblinToss, bombLand and bombBlast; M6 arc/spin/deck pulse/ring/column matrices are written at road-events.js:302. M7's cubic entry, station, both exits and shadow run at271; model construction/poses live in models/goblin.js:49/106.
+Task13 enables zone entry and six capped typed missions (missions.js:42,190-200);
+captions/banners/h-event/spidey.seen remain owned by11.2. Slam collision scans
+the deadly mask directly; payload allocations happen only on discrete events.
 
 ## 8 Power-up recipe
 
@@ -506,6 +525,13 @@ Code-generated Web Audio; no sound files (`audio.js:1-2`). Three modules: `audio
 
 `SOUNDS` keys: `jump, land, slide, lane, coin, senseOn, senseDodge, senseOff, magnetOn, magnetOff, web, ironOn, ironOff, ironSave, stumble, crash, venomNear, caught, gameover, start, hulkRoar, hulkSmash, capShieldSurf, capShieldGong, milesVenomBlast, venomBlastNova, i_swing, i_webEmpty, i_fall, i_roll, i_roar, i_scream` (`audio.js:306-541`).
 
+11.5 D.4 sound keys are registered in `audio.js:309-357`: rowWarn (typed), rowPass,
+gapPatch, eventStart (typed), strikeWarn, strikeSlam, goblinToss, bombLand,
+bombBlast, eventDodge, eventReward, eventBonusOff. strikeHit uses the existing
+stumble sound. `MIN_GAP` coalesces bombBlast0.12s/eventDodge0.08s (:596-597);
+eventStart resets the pentatonic dodge ladder (:642). Music tension follows
+`state.eventKind` OR near-chase state (`music.js:424`, :477-478).
+
 Power-ups without a `SOUNDS` entry (bugle, spring, swing, decoy, wall, tracer, flash, hero `specialOn`) are silent unless a sound is added; their feedback is visual.
 
 ## 11 World and look
@@ -536,11 +562,11 @@ Power-ups without a `SOUNDS` entry (bugle, spring, swing, decoy, wall, tracer, f
 
 | Kit | Facts |
 |---|---|
-| `fx.js` | event-only subscriber (`fx.js:1-17`); `initFx` 478; normal pool 360 + additive glow pool 300 with 28 reserved (checkpoint from read; pool construction before 671); 5 comic text sprites; DOM speed lines/vignette/flash/caught splash; own rAF so effects survive `over` (15-17) |
+| `fx.js` | event-only subscriber (`fx.js:1-17`); `initFx` 479; normal pool 360 + additive glow pool 300 with 28 reserved; 5 comic text sprites; M8 rows/events at672; paused FX-clock blip/cackle at722/1490; DOM speed lines/vignette/flash/caught splash; own rAF so effects survive `over` |
 | fx handlers | `coin` 671, `jump` 700, `ironGrab` 755, `land` 771, `slide` 801, `stumble` 829, `crash` 842, `caught` 859, `pickup` 864, `web` 885, `iron*` 917-963, hero hits 964-1015, `sense*` 1016-1053, magnet 1054-1081, spring 1082-1094, bugle 1095-1107, flash 1108-1142, swing 1143-1199, decoy 1200-1234, wall 1235-1261, tracer 1262-1302, venom 1303-1321, intro 1322-1396, start/gameover 1397-1404 |
 | Comic words | 16 base words + `x5/x6/x7` shutter stickers (`fx.js:247-267`) |
 | `vfxCore.js` | `initVfx` 451; pools of chunks/puffs/sparks, 9 sticker sprite slots, 3 rings; `ToonPool` 224; spawners 560-663; `impactFrame` 691; `edgeLines` 713; `hitStop` 717; `kick` 722; `sfx` 727 |
-| vfx stickers | keys `smash,krak,bam,bzzt,zzap,whoom,thwip,gong,yay,boing,kapow,bwoom,fwoosh` (86-100) |
+| vfx stickers | keys `smash,krak,bam,bzzt,zzap,whoom,thwip,gong,yay,boing,kapow,bwoom,fwoosh,slak,boom,haha` (86-103); M8 uses existing three sticker slots |
 | Ghost/shatter | `ghostLayer` 797, `ghostMaterial` 850, `shatterObstacle` 884, compatibility camera/light helpers 906-935 |
 | `pickup-art.js` | icon switch 811-840; builders: web 247, iron 251, sense 959, magnet 994, bugle 1121, spring 1156, swing 1238, decoy 1788, wall 1821, tracer 1854; props: dummy 1914, drone 1946, wall panel 1978, ribbon 2006 |
 | `obstacle-art.js` | one InstancedMesh per obstacle kind plus its merged ink hull; coins and obstacle rims both draw. ShapeBuilder40; createObstacleArt474; original capacities24/24/24/24/64/16/256; row caps3/3/3/3/3/3/3/6/3 |
@@ -560,7 +586,8 @@ Storage access is generally guarded; a broken save falls back to defaults. See t
 | `spidey.scores` | ui.js:570 | ui.js:40 | array of `{n,s,t}`, top 5 |
 | `spidey.helpSeen` | ui.js:688 final ANLADIM only, once | ui.js:91 | unchanged `'1'`; top close never writes |
 | spidey.seen.guidance | ui-onboarding.js:111,214 | ui-onboarding.js:98 | strict numeric 1 for eight guidance IDs; legacy/absent/malformed compatible, other root keys preserved |
-| `spidey.missions` | missions.js:139 on gameover/pause/visibility/pagehide (195-202) | missions.js:112 | `{set, level, items:[{id,goal,progress,done}]}` |
+| `spidey.missions` | missions.js:144 on completion/gameover/pause/visibility/pagehide | missions.js:116 | `{set, level, items:[{id,goal,progress,done}]}`; six D.6 additions reshuffle a stale open set once, retaining set/level |
+| `spidey.seen` | owned by stage11.2; not written in11.5 | proposed stage11.2 caption consumer | D.5 contract `{id:1}`, malformed value = nothing seen; five ids gap/gate/girder/venom/goblin; not implemented here |
 | `spidey.music`, `spidey.sfx` | audio.js:23 via `saveSettings` | audio.js:17 via `loadSettings` (`audio-logic.js:1-11`) | `'1'` / `'0'`; an absent key falls back to the inverted legacy `spidey.muted`, and `spidey.muted` is rewritten on every save as `'1'` only when both toggles are off (`audio-logic.js:2-11`) |
 | `orumcek_kosusu_save` | shop.js:68 `save()`; start transfer 237 / gameover 251 | shop.js:43 `load()` only; web.js/ironspider.js read the validated level via `getUpgradeBonus` (shop.js:99), no raw JSON | `{totalCoins, upgrades, bankedHeroCharge, jetStarts, flashBoosters}` |
 | `spidey.iron` | ironspider.js:49; shop.js:129 | ironspider.js:39; shop.js:8/109 | integer core count |
@@ -616,7 +643,7 @@ No `package.json` and no `node_modules` at the repo root (root glob). Browser im
 | `python tools/serve.py` | serves the game at `http://localhost:5173` with `Cache-Control: no-store` (serve.py:1-12) |
 | `node tools/check-patterns.mjs [seeds] [metres] [marginSeeds]` | independent solvability model, 20-minute speed curve, reaction margin, static/train overlap, coin placement, pool capacity (1-20) |
 | `node tools/check-quality.mjs` | adaptive ratio steps down/up, locks, hidden-tab gaps, failed probe backoff (1-23) |
-| `node tools/test-skills.mjs` | powers/audio/fairness; retuned tunnel event boundaries (293), frozen body-colour/hull guards and exact R7 emission checks (1599-1621), paused Bugle cadence/upload (1763-1769), route/clock/events/news/no building dots, facade/board/bridge/station/reset checks; actual20-minute bird/steam/weather/spark soak,11-shell/Goblin/tunnel/reduced-motion checks, normal/festival K6 cadence,403-loop computed budget scan and computed-worst assert (2320). Wall-dragon absence is asserted; dragon clearance still covers rings only |
+| `node tools/test-skills.mjs` | powers/audio/fairness; city/weather/festival and 403-loop bounds retained; D.6 goals/listeners535; M4-M6 builders2528; M7 recipe2630; M8 callbacks2704; full budget2768; real generated zone crossing3069. Full computed bound148 calls/198036 triangles/45962574 texture bytes; phone measurements pending |
 | `node tools/test-audio.mjs` | audio only: a fake `AudioContext` proves gesture gating, hidden-tab silence, per-bus mute, ladder/coalescing behaviour, stinger timing, voice caps and a simulated 20-minute leak soak (1-208) |
 | `node tools/test-ui-hud-qa.mjs` | HUD/market/shop integration for 8 heroes with a DOM mock (1-2) |
 | `node tools/test-hero-specials-qa.mjs` | simulation/verification of 8 hero specials with DOM mock (1-2) |

@@ -835,6 +835,15 @@ export function drawPowerIcon(canvas, kind) {
     drawWall2D(g, S);
   } else if (kind === 'tracer') {
     drawTracer2D(g, S);
+  } else if (kind === 'event') {
+    g.save();
+    burstShape(g, S / 2, S / 2, S * 0.48, S * 0.3, 12, 0.24);
+    g.fillStyle = '#ff1f3d'; g.fill(); g.strokeStyle = PAGE_INK; g.lineWidth = S * 0.026; g.stroke();
+    burstShape(g, S / 2, S / 2, S * 0.36, S * 0.24, 12, 0.24);
+    g.fillStyle = '#ffc93c'; g.fill();
+    g.font = `bold ${S * 0.4}px 'Bangers', Impact, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = PAGE_INK;
+    g.fillText('x+', S / 2, S / 2); g.restore();
   } else {
     drawMagnet2D(g, S);
   }

@@ -377,7 +377,8 @@ test('Shop: buyHeroCharge correctly handles 1 charge limit for heroes, 2 for Rai
 });
 
 // ------------------------------------------------------------------ OWNER DECISION: EXACT HEAD TOP HUD
-const headSource = file => execFileSync('git', ['show', 'HEAD:' + file], { encoding: 'utf8' }).replace(/\r\n/g, '\n');
+// Pinned to the pre-11.2 commit: HEAD moved when 11.2 was committed, so 'HEAD:' no longer holds the owner's reference top HUD.
+const headSource = file => execFileSync('git', ['show', 'ff62388:' + file], { encoding: 'utf8' }).replace(/\r\n/g, '\n');
 test('HEAD top markup/CSS and live bars return, with full-frame run rendering and the task-5 dock intact', () => {
   const oldHtml = headSource('index.html'), css = readFileSync(new URL('../ui.css', import.meta.url), 'utf8');
   let oldTop = oldHtml.slice(oldHtml.indexOf('      <div class="hud-top">'), oldHtml.indexOf('      <!-- Iron Man Repulsor'));
@@ -394,7 +395,11 @@ test('HEAD top markup/CSS and live bars return, with full-frame run rendering an
   assert(!/bandHeight|runViewport|runFramed|view\.height/.test(main), 'no band camera or road framing');
   assert(main.includes('cameraRig.resize(vw, vh)') && main.includes('renderer.setViewport(0, 0, vw, vh)'), 'full window aspect and render');
   assert(!main.includes('setScissor(0, 0'), 'no bottom road scissor');
-  assertEqual(readFileSync(new URL('../src/fx.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n'), headSource('src/fx.js'), 'HEAD particle sizing');
+  const fx = readFileSync(new URL('../src/fx.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const pointScale = headSource('src/fx.js').match(/const scale = pull \*[^;]+;/)[0];
+  assert(fx.includes(pointScale), 'HEAD particle sizing statement retained exactly');
+  assertEqual(fx.split(pointScale).length - 1, 1, 'HEAD particle sizing statement occurs exactly once');
+  assert(!/getViewport|innerHeight|bandHeight|runViewport/.test(fx), 'no viewport or band particle sizing');
   for (const id of ['h-web','h-iron','h-flash','h-repulsor','p-powers']) assert(html.includes('id="' + id + '"'), 'retained ' + id);
   const st = game.state, keys = ['senseTime','magnetTime','bugleTime','springTime','swingTime','decoyTime','wallTime','tracerTime'];
   game.state.mode = 'running'; game.state.intro = false;

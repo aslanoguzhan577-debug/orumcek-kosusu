@@ -17,6 +17,7 @@ let paused = false;
 let unlocked = false;
 const settings = loadSettings((k) => { try { return localStorage.getItem(k); } catch (e) { return null; } });
 const coinState = { streak: 0, lastCoin: -10, lastPlay: -10 };
+let eventStep = 0;
 const lastPlay = Object.create(null);
 
 function persistSettings() {
@@ -186,13 +187,14 @@ function tone(o) {
   osc.stop(t + dur + 0.03);
 }
 
-// o: {at,dur,vol,attack,low, filter,f1,f2,q}  (dur <= 1 sn)
+// o: {at,dur,vol,attack,low, filter,f1,f2,q}
 function noise(o) {
   if (!claim(o.low)) return;
   const t = ctx.currentTime + (o.at || 0);
   const dur = o.dur;
   const src = ctx.createBufferSource();
   src.buffer = noiseBuf;
+  src.loop = dur > 1;
   const nodes = [src];
   const tail = addFilter(src, nodes, t, dur, o);
   const g = ctx.createGain();
@@ -304,6 +306,55 @@ function coinVoice(step) {
 
 // ---------- sesler ----------
 const SOUNDS = {
+  rowWarn(d) {
+    if (d.type === 'gap') {
+      tone({ type: 'square', f: 440, dur: 0.16, vol: 0.16, filter: 'lowpass', f1: 1600 });
+      tone({ type: 'square', f: 660, dur: 0.16, vol: 0.16, at: 0.18, filter: 'lowpass', f1: 1600 });
+    } else if (d.type === 'gate') {
+      tone({ type: 'sine', f: 880, dur: 0.35, vol: 0.2 });
+      noise({ dur: 0.28, vol: 0.16, filter: 'bandpass', f1: 1200, f2: 300, q: 4 });
+    } else if (d.type === 'girder') {
+      for (let i = 0; i < 2; i++) growl({ f: 110, to: 90, dur: 0.22, vol: 0.2, lp: 600, rate: 18, at: i * 0.3 });
+      noise({ dur: 0.6, vol: 0.1, filter: 'bandpass', f1: 500, f2: 200, q: 4 });
+    }
+  },
+  rowPass(d) {
+    noise({ dur: d.type === 'girder' ? 0.22 : 0.12, vol: d.type === 'girder' ? 0.16 : 0.1, filter: 'bandpass', f1: d.type === 'girder' ? 900 : 2200, f2: 500 });
+  },
+  gapPatch() {
+    for (let i = 0; i < 3; i++) tone({ type: 'sine', f: 440 * (i + 1), to: 440 * (i + 1) * 0.98, dur: 0.5, vol: 0.25 / (i + 1), attack: 0.002 });
+  },
+  eventStart(d) {
+    if (d.kind === 'venom') SOUNDS.venomNear();
+    else {
+      for (let i = 0; i < 3; i++) tone({ type: 'sawtooth', f: 440 + i * 110, to: 330, dur: 0.12, vol: 0.12, at: i * 0.16, trem: 24, filter: 'bandpass', f1: 1300, q: 3 });
+      noise({ dur: 0.6, vol: 0.18, filter: 'bandpass', f1: 450, f2: 1900 });
+    }
+  },
+  strikeWarn(d) {
+    noise({ dur: d.warn, vol: 0.16, attack: d.warn * 0.7, filter: 'highpass', f1: 900, f2: 6000 });
+  },
+  strikeSlam() {
+    noise({ dur: 0.04, vol: 0.3, attack: 0.002, filter: 'highpass', f1: 3500 });
+    tone({ type: 'sine', f: 120, to: 28, dur: 0.25, vol: 0.4, attack: 0.002 });
+  },
+  goblinToss() {
+    tone({ type: 'triangle', f: 260, to: 640, dur: 0.16, vol: 0.2 });
+    for (let i = 0; i < 2; i++) tone({ type: 'sawtooth', f: 660, to: 440, dur: 0.08, vol: 0.07, at: 0.12 + i * 0.1, filter: 'bandpass', f1: 1300 });
+  },
+  bombLand() { SOUNDS.land(); },
+  bombBlast() { SOUNDS.crash(); },
+  eventDodge() {
+    const step = eventStep++;
+    tone({ type: 'sine', f: hz(COIN_MIDI[step % 5] + 12 * Math.floor(step / 5)), dur: 0.08, vol: 0.09, low: true });
+  },
+  eventReward(d) {
+    const n = d.clean ? 6 : 3;
+    for (let i = 0; i < n; i++) tone({ type: 'triangle', f: hz(COIN_MIDI[i]), dur: i === n - 1 ? 0.4 : 0.16, vol: 0.16, at: i * 0.08 });
+  },
+  eventBonusOff() {
+    tone({ type: 'sine', f: 784, to: 392, dur: 0.3, vol: 0.08 });
+  },
   jump() {
     tone({ type: 'triangle', f: 260, to: 640, dur: 0.16, vol: 0.28 });
     tone({ type: 'sine', f: 520, to: 1100, dur: 0.1, vol: 0.08, at: 0.02, low: true });
@@ -542,6 +593,8 @@ const SOUNDS = {
 
 // ayni sesin cok sik tekrarini engelle (saniye)
 const MIN_GAP = { senseDodge: 0.08, i_swing: 0.25, lane: 0.06, land: 0.08, slide: 0.15, stumble: 0.15, venomNear: 1.5, crash: 0.1, web: 0.1, hulkSmash: 0.12, hulkRoar: 1.0, capShieldSurf: 0.5, capShieldGong: 0.5, milesVenomBlast: 0.5, venomBlastNova: 0.5 };
+MIN_GAP.bombBlast = 0.12;
+MIN_GAP.eventDodge = 0.08;
 
 function play(name, detail) {
   if (!settings.sfx || !unlocked || paused || document.hidden || !ctx || ctx.state !== 'running') return;
@@ -586,6 +639,7 @@ events.addEventListener('resume', () => {
   }
 });
 
+events.addEventListener('eventStart', () => { eventStep = 0; });
 for (const name of Object.keys(SOUNDS)) {
   if (name === 'start' || name.startsWith('i_')) continue;
   events.addEventListener(name, (e) => play(name, e.detail));

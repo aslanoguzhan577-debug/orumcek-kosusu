@@ -11,6 +11,7 @@ let musicOn = true, scene = 'none', song = null, seq = null;
 let duckLevel = 1, duckUntil = 0;
 let crackleVoices = 0;
 let stopCrackle = null, tension = false, overMenu = false, overT = 0;
+let venomClose = false;
 let lastPickupAt = -10, missionTimer = 0, overTimer = 0;
 const pendingVoices = [];
 const LOOKAHEAD = 0.12, TICK_MS = 25;
@@ -335,7 +336,7 @@ function changeScene(to) {
   pendingVoices.length = 0;
   clearTimeout(missionTimer); missionTimer = 0;
   clearTimeout(overTimer); overTimer = 0;
-  tension = false; overMenu = false; lastPickupAt = -10;
+  tension = venomClose = false; overMenu = false; lastPickupAt = -10;
   if (stopCrackle) { stopCrackle(now + 1.0); stopCrackle = null; }
   E.g.L.tension.gain.cancelScheduledValues(now); E.g.L.tension.gain.setValueAtTime(0, now);
   E.g.L.lead.gain.cancelScheduledValues(now); E.g.L.lead.gain.setValueAtTime(LAYER_GAIN.lead, now);
@@ -352,6 +353,7 @@ function tick() {
   if (!ctx || ctx.state !== 'running' || !isUnlocked()) return;
   const want = musicScene(game.state.mode, game.state.intro);
   if (want !== 'hold' && want !== scene) changeScene(want);
+  syncTension();
   if (scene === 'over' && !overMenu && ctx.currentTime > overT + 7) {
     overMenu = true; startSong('menu', ctx.currentTime + 0.05);
   }
@@ -419,6 +421,13 @@ function setTension(E, on, t) {
   L.chords.gain.setTargetAtTime(LAYER_GAIN.chords * (on ? 0.7 : 1), t, 0.2);
 }
 
+function syncTension() {
+  if (!E || scene !== 'run') return;
+  const on = venomClose || !!game.state.eventKind;
+  if (on === tension) return;
+  tension = on; setTension(E, on, ctx.currentTime);
+}
+
 
 const ST = {
   pickup(E, song, now) { song.pickupAt = now + 0.30; duckMusic(0.6, 0.30); },
@@ -459,12 +468,14 @@ events.addEventListener('venomNear', () => {
   if (!E || !isUnlocked() || ctx.state !== 'running' || document.hidden) return;
   syncScene();
   if (scene !== 'run') return;
-  tension = true; setTension(E, true, ctx.currentTime);
+  venomClose = true; syncTension();
 });
 events.addEventListener('venomFar', () => {
   if (!E || scene !== 'run') return;
-  tension = false; setTension(E, false, ctx.currentTime);
+  venomClose = false; syncTension();
 });
+events.addEventListener('eventStart', syncTension);
+events.addEventListener('eventEnd', syncTension);
 events.addEventListener('pickup', () => {
   if (!canPlay()) return;
   syncScene();
