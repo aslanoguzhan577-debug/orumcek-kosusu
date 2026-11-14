@@ -48,7 +48,7 @@ class Node {
     this.at = t;
     this.end = this.buffer && !this.loop ? t + this.buffer.duration : Infinity;
     this.ctx.sources.add(this); this.ctx.started++;
-    if (this.ctx.trace) { this.entry = { t, f: this.frequency.value, kind: this.kind, type: this.type }; this.ctx.trace.push(this.entry); }
+    if (this.ctx.trace) { this.entry = { t, f: this.frequency.value, kind: this.kind, type: this.type, loop: this.loop }; this.ctx.trace.push(this.entry); }
   }
   stop(t = this.ctx.currentTime) { this.end = t; if (this.entry) this.entry.duration = t - this.at; }
 }
@@ -187,17 +187,64 @@ try {
   assert.ok(hasPitch(53) && hasPitch(68), 'closing has EP and G sharp resolution');
 
   game.state.mode = 'running'; game.naturalSpeed = 39; audio.setSfxOn(true); pump(1);
+  audio.setMusicOn(false); pump(5);
+  for (const [name, detail] of [
+    ['rowWarn', { type: 'gap' }], ['rowWarn', { type: 'gate' }], ['rowWarn', { type: 'girder' }],
+    ['rowPass', { type: 'gap' }], ['rowPass', { type: 'girder' }], ['gapPatch', {}],
+    ['eventStart', { kind: 'venom' }], ['eventStart', { kind: 'goblin' }],
+    ['strikeSlam', {}], ['goblinToss', {}], ['bombLand', {}], ['eventBonusOff', {}],
+  ]) {
+    context.trace = []; emit(name, detail);
+    assert.ok(context.trace.length > 0, `${name} auto-subscribes under its own event name`);
+    pump(2); assert.equal(audio.audioStats().sfx, 0, `${name} releases voices`);
+  }
+  context.trace = []; emit('strikeWarn', { lanes: [1], warn: 1.3 });
+  assert.equal(context.trace.length, 1); assert.ok(near(context.trace[0].duration, 1.33), 'hiss lasts the supplied warning plus release');
+  assert.equal(context.trace[0].loop, true, 'long hiss loops the cached noise buffer instead of ending early'); pump(2);
+  context.trace = []; emit('bombBlast', { lane: 0 }); const blastSources = context.trace.length;
+  emit('bombBlast', { lane: 2 }); assert.equal(context.trace.length, blastSources, 'two same-frame bombs make one boom');
+  pump(0.13); emit('bombBlast', { lane: 1 }); assert.equal(context.trace.length, blastSources * 2, 'next boom allowed after 0.12s'); pump(2);
+  emit('eventStart', { kind: 'goblin' }); pump(1); context.trace = [];
+  for (let i = 0; i < 8; i++) { emit('eventDodge', { kind: 'goblin' }); pump(0.1); }
+  const pitches = context.trace.map((s) => s.f);
+  assert.equal(pitches.length, 8, 'each normally spaced dodge makes one soft tick');
+  assert.ok(pitches.every((f, i) => i === 0 || f > pitches[i - 1]), 'dodge pitches climb every pentatonic step');
+  emit('eventStart', { kind: 'venom' }); pump(1); context.trace = []; emit('eventDodge', { kind: 'venom' });
+  assert.ok(near(context.trace[0].f, pitches[0]), 'new event resets dodge ladder');
+  emit('eventDodge', {}); assert.equal(context.trace.length, 1, 'same-frame dodge ticks are throttled'); pump(1);
+  context.trace = []; emit('eventReward', { clean: false }); const shortEnd = Math.max(...context.trace.map((s) => s.t + s.duration)) - context.currentTime;
+  assert.equal(context.trace.length, 3); pump(2);
+  context.trace = []; emit('eventReward', { clean: true }); const cleanEnd = Math.max(...context.trace.map((s) => s.t + s.duration)) - context.currentTime;
+  assert.equal(context.trace.length, 6); assert.ok(cleanEnd > shortEnd, 'clean fanfare is longer'); pump(2);
+  game.state.eventKind = 'goblin'; emit('eventStart', { kind: 'goblin' });
+  assert.equal(tensionLayer.gain.value, 1, 'Goblin activates tension with music muted');
+  emit('venomFar'); assert.equal(tensionLayer.gain.value, 1, 'Venom far cannot cancel active event tension');
+  game.state.eventKind = null; emit('eventEnd', { kind: 'goblin' }); assert.equal(tensionLayer.gain.value, 0, 'clean Goblin ending turns tension off');
+  game.state.eventKind = 'venom'; emit('eventStart', { kind: 'venom' }); emit('venomNear');
+  game.state.eventKind = null; emit('eventEnd', { kind: 'venom', clean: false });
+  assert.equal(tensionLayer.gain.value, 1, 'a surviving near chase keeps tension'); emit('venomFar');
+  game.state.eventKind = 'goblin'; pump(0.025); assert.equal(tensionLayer.gain.value, 1, 'tension follows state even without a bus event');
+  game.state.eventKind = null; pump(0.025); assert.equal(tensionLayer.gain.value, 0); pump(2);
+  context.trace = []; game.state.mode = 'paused'; emit('pause'); emit('bombBlast'); emit('eventDodge');
+  assert.equal(context.trace.length, 0, 'event sounds obey pause'); game.state.mode = 'running'; emit('resume');
+  audio.setSfxOn(false); emit('eventStart', { kind: 'goblin' }); emit('eventReward', { clean: true });
+  assert.equal(context.trace.length, 0, 'event sounds obey effects mute'); audio.setSfxOn(true); audio.setMusicOn(true); pump(1);
   context.trace = null; emit('venomNear');
   let peak = 0;
   for (let minute = 0; minute < 20; minute++) {
     for (let second = 0; second < 60; second++) {
       for (let coin = 0; coin < 30; coin++) { emit('coin'); pump(1 / 30); }
       emit('jump');
+      const phase = second % 12;
+      if (phase === 0) { game.state.eventKind = 'goblin'; emit('eventStart', { kind: 'goblin' }); }
+      if (phase >= 2 && phase <= 8) { emit('goblinToss'); emit('bombBlast', { lane: 0 }); emit('bombBlast', { lane: 2 }); emit('eventDodge', { kind: 'goblin' }); }
+      if (phase === 10) { emit('eventReward', { clean: true }); game.state.eventKind = null; emit('eventEnd', { kind: 'goblin' }); }
       if (second % 10 === 0) emit('missionSet');
       peak = Math.max(peak, audio.audioStats().music.used);
     }
     assert.ok(context.nodes.size < 300, 'released voice nodes do not accumulate');
   }
+  game.state.eventKind = null;
   game.state.mode = 'over'; emit('gameover'); pump(6.9);
   assert.ok(audio.audioStats().music.used < 10, 'post-run music pool drains');
   assert.equal(audio.audioStats().sfx, 0, 'post-run effects pool drains');

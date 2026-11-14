@@ -11,6 +11,7 @@ import { Player } from './player.js';
 import { Obstacles } from './obstacles.js';
 import { Chaser } from './chaser.js';
 import { RoadEvents } from './road-events.js';
+import { createLaneWarnings, createTendrils, createBombs, createBombMarkers, createBombColumns } from './event-art.js';
 import { WebPowerup } from './powerups/web.js';
 import { IronSpiderPowerup } from './powerups/ironspider.js';
 import { SensePowerup } from './powerups/sense.js';
@@ -41,6 +42,7 @@ import { createBatman } from './models/batman.js';
 import { createCap } from './models/cap.js';
 import { createHulk } from './models/hulk.js';
 import { createVenom } from './models/venom.js';
+import { createGoblin } from './models/goblin.js';
 import { initCity } from './city.js';
 import { initFx } from './fx.js';
 import { createAdaptiveRatio } from './quality.js';
@@ -160,7 +162,12 @@ game.wall = wall;
 const tracer = new TracerPowerup({ player, obstacles, scene }); // drone traces the open lane
 game.addSystem(tracer);
 game.tracer = tracer;
-const roadEvents = new RoadEvents({ player, obstacles, chaser });
+const warnings = createLaneWarnings(), tendrils = createTendrils(4);
+const bombs = createBombs(8), markers = createBombMarkers(8), columns = createBombColumns(8);
+const goblin = createGoblin(bombs), goblinShadow = createBlobShadow(0.9);
+goblinShadow.material.opacity = 0.5; goblinShadow.visible = false;
+scene.add(warnings.root, ...tendrils.map((t) => t.mesh), bombs.mesh, markers.mesh, columns.mesh, goblin.root, goblinShadow);
+const roadEvents = new RoadEvents({ player, obstacles, chaser, cameraRig, art: { warnings, tendrils, bombs, markers, columns, goblin, shadow: goblinShadow } });
 game.addSystem(roadEvents);
 game.roadEvents = roadEvents;
 const flash = new FlashBooster(); // market consumable: start-of-run score boost
@@ -238,4 +245,7 @@ renderer.setAnimationLoop((now) => {
 });
 
 // Start-up warm-up (behind the loading screen): shaders, textures, pooled objects.
-warmUp(game, [...game.city.textures, ...fx.textures, ...HERO_SPECIAL_TEXTURES, ...Object.values(skins).flatMap((m) => m.textures || [])]);
+for (const pool of [bombs, markers, columns]) pool.count(8);
+warmUp(game, [...game.city.textures, ...fx.textures, ...HERO_SPECIAL_TEXTURES, ...warnings.textures,
+  bombs.material.map, markers.mesh.material.map, ...goblin.textures, ...Object.values(skins).flatMap((m) => m.textures || [])])
+  .then(() => { for (const pool of [bombs, markers, columns]) pool.count(0); });

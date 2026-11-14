@@ -39,6 +39,12 @@ export const MISSION_POOL = [
   { id: 'scoreRun',  text: 'Tek koşuda {n} puan yap',            base: 1200, growth: 600, onerun: true },
   { id: 'noStumble', text: 'Tökezlemeden {n} m koş',             base: 300,  growth: 150, onerun: true },
   { id: 'noCoins',   text: 'Altın toplamadan {n} puan yap',      base: 700,  growth: 350, onerun: true },
+  { id: 'gapJump',    text: '{n} ray yarığından atla',            base: 3, growth: 2, max: 20 },
+  { id: 'gateSlide',  text: '{n} sinyal kapısının altından kay',   base: 2, growth: 2, max: 16 },
+  { id: 'girderPass', text: '{n} vinç kirişinden sıyrıl',          base: 1, growth: 1, max: 8 },
+  { id: 'venomDodge', text: "Venom'un {n} hamlesinden kaç",       base: 4, growth: 3, max: 30 },
+  { id: 'goblinDodge', text: "Yeşil Cin'in {n} bombasından kaç",  base: 3, growth: 2, max: 20 },
+  { id: 'eventClean', text: '{n} baskını hasarsız atlat',          base: 1, growth: 1, max: 4 },
 ];
 
 const BY_ID = new Map(MISSION_POOL.map((d) => [d.id, d]));
@@ -179,6 +185,18 @@ events.addEventListener('pickup', (e) => {
   const type = e.detail && e.detail.type;
   if (type === 'magnet' || type === 'bugle') ids.push(type);
   bump(ids, 1);
+});
+
+events.addEventListener('rowPass', (e) => {
+  const id = { gap: 'gapJump', gate: 'gateSlide', girder: 'girderPass' }[e.detail?.type];
+  if (id) bump([id], 1);
+});
+events.addEventListener('eventDodge', (e) => {
+  const id = { venom: 'venomDodge', goblin: 'goblinDodge' }[e.detail?.kind];
+  if (id) bump([id], 1);
+});
+events.addEventListener('eventEnd', (e) => {
+  if (e.detail?.clean && !e.detail.aborted) bump(['eventClean'], 1);
 });
 
 // The run-value missions are measured every frame (no events carry them); a stumble restarts
