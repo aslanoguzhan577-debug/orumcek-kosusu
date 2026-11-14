@@ -27,7 +27,7 @@ import {
 } from '../vfxCore.js';
 import { createHelloKittySkill } from './skillHelloKitty.js';
 import { createBatmanSkill } from './skillBatman.js';
-import { createSpiderman2002Skill } from './skillSpiderman2002.js';
+import { createSpiderman2002Skill, SLINGSHOT_BASE_DURATION } from './skillSpiderman2002.js';
 import { createIronManSkill } from './skillIronMan.js';
 import { createBlackPantherSkill } from './skillBlackPanther.js';
 
@@ -303,7 +303,7 @@ export class HeroSpecials {
     if (skin === 'miles') return { name: 'miles', duration: 7.0, label: 'VENOM BLAST', icon: '⚡', className: 'miles' };
     if (skin === 'kitty') return { name: 'kitty', duration: 8.0, label: 'UÇAN KALP', icon: '💖', className: 'kitty' };
     if (skin === 'batman') return { name: 'batman', duration: 8.0, label: 'GECE PELERİNİ', icon: '🦇', className: 'batman' };
-    if (skin === 'raimi') return { name: 'raimi', duration: 3.0, label: 'MANCINIK AĞ', icon: '🕸️', className: 'raimi', maxCharges: 2 };
+    if (skin === 'raimi') return { name: 'raimi', duration: SLINGSHOT_BASE_DURATION, label: 'MANCINIK AĞ', icon: '🕸️', className: 'raimi', maxCharges: 2 };
     if (skin === 'ironman') return { name: 'ironman', duration: 2.2, label: 'UNIBEAM', icon: '💥', className: 'ironman' };
     if (skin === 'panther') return { name: 'panther', duration: 5.5, label: 'VİBRANYUM ŞOK', icon: '🟣', className: 'panther' };
     return null;
@@ -414,7 +414,7 @@ export class HeroSpecials {
 
     if (skin === 'raimi') {
       this.skills.raimi.charges = game.state.webCharges;
-      if (!this.skills.raimi.activate()) return false;
+      if (!this.skills.raimi.activate(dur)) return false;
       this._start(skin, dur);
       emit('specialOn', { mode: 'raimi', duration: this.maxTime });
       return true;
@@ -422,14 +422,14 @@ export class HeroSpecials {
 
     if (skin === 'ironman') {
       this.skills.ironman.charges = 1;
-      if (!this.skills.ironman.activate()) return false;
+      if (!this.skills.ironman.activate(dur)) return false;
       this._start(skin, dur);
       emit('specialOn', { mode: 'ironman', duration: this.maxTime });
       return true;
     }
 
     if (skin === 'panther') {
-      if (!this.skills.panther.activate()) return false;
+      if (!this.skills.panther.activate(dur)) return false;
       this._start(skin, dur);
       return true;
     }
@@ -493,7 +493,11 @@ export class HeroSpecials {
       return;
     }
     if (this.mode === 'raimi') {
-      if (!this.skills.raimi.active) this.deactivate(false);
+      const s = this.skills.raimi;
+      this.timeRemaining = s.timeRemaining;
+      this.maxTime = s.maxTime;
+      // the landing stays the authority: the clock feeds the ring, it never cuts the arc short
+      if (!s.active) this.deactivate(false);
       return;
     }
     if (this.mode === 'ironman' || this.mode === 'panther') {

@@ -29,8 +29,11 @@ export const SLINGSHOT_SVG_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="
 const MAX_CHARGES = 2;
 const ANTICIPATION_TIME = 0.30;
 const LAUNCH_VY = 20.0;
+const FLIGHT_GRAVITY_SCALE = 0.58;
 const SHOOT = 0.08;   // web lines reach the walls
 const SNAP = 0.12;    // web lines whip away after the release
+// measured anticipation + flight + cushioned landing at 60 fps, not the old label's 3 s
+export const SLINGSHOT_BASE_DURATION = 2.6;
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
@@ -157,6 +160,9 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
   let flightTimer = 0;
   let snapT = -1;
   let baseSpeed = null;
+  let elapsed = 0;
+  let coastBonus = 0;   // bought seconds, spent hovering at the top of the arc
+  let coastLeft = 0;
 
   function syncGameCharges() {
     if (game?.state) game.state.webCharges = charges;
@@ -196,8 +202,10 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
     slingshotSvgIcon: SLINGSHOT_SVG_ICON,
     get active() { return active; },
     get phase() { return phase; },
+    get maxTime() { return SLINGSHOT_BASE_DURATION + coastBonus; },
+    get timeRemaining() { return active ? Math.max(0, SLINGSHOT_BASE_DURATION + coastBonus - elapsed) : 0; },
 
-    activate() {
+    activate(total) {
       if (active || phase !== 'idle') return false;
       if (charges <= 0) return false;
       if (game?.halted || actualPlayer?.controlsLocked) return false;
@@ -210,6 +218,9 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
       anticipationTimer = 0;
       flightTimer = 0;
       snapT = -1;
+      elapsed = 0;
+      coastBonus = Number.isFinite(total) && total > SLINGSHOT_BASE_DURATION ? total - SLINGSHOT_BASE_DURATION : 0;
+      coastLeft = coastBonus;
 
       actualPlayer.root.rotation.x = -0.35;
       actualPlayer.setOverride?.('web', ANTICIPATION_TIME + 0.15);
@@ -224,6 +235,7 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
 
     beforePlayer(dt) {
       if (!active) return;
+      elapsed += dt;
       const p = actualPlayer;
       if (phase === 'anticipation') {
         p.root.rotation.x = -0.35;
@@ -243,6 +255,13 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
       }
       if (phase === 'landing') {
         actualObstacles?.grace(0.65);
+        // bought seconds hover at the top of the arc: launch, descent clamp and landing stay as they were
+        if (coastLeft > 0 && p.vy <= 0 && !p.grounded) {
+          coastLeft = Math.max(0, coastLeft - dt);
+          p.vy = 0;
+          p.gravityScale = coastLeft > 0 ? 0 : FLIGHT_GRAVITY_SCALE;
+          if (coastLeft > 0) return;
+        }
         if (p.vy < -5.5) p.vy = -5.5;
         if (p.grounded || p.y <= p.floorY + 0.08) {
           p.y = p.floorY;
@@ -317,7 +336,7 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
 
           p.vy = LAUNCH_VY;
           p.grounded = false;
-          p.gravityScale = 0.58;
+          p.gravityScale = FLIGHT_GRAVITY_SCALE;
           p.root.rotation.x = 0.35;
           p.setOverride?.('jump', 2.0);
 
@@ -379,6 +398,8 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
       anticipationTimer = 0;
       flightTimer = 0;
       snapT = -1;
+      coastLeft = 0;
+      elapsed = 0;
       for (let i = 0; i < 2; i++) { lines[i].visible = false; splats[i].visible = false; }
       lookOff();
       sq.to = 1;

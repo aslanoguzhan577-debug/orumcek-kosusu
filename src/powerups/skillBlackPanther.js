@@ -31,6 +31,7 @@ export const VIBRANIUM_SVG_ICON = `<svg viewBox="0 0 100 100" fill="none" xmlns=
 const VIOLET = 0x6b3fb8, LILAC = 0xb48cff, PALE = 0xefe3ff;
 const CRYSTAL = [0x5b3a8c, LILAC, PALE, 0x8a63d2];
 const RING_R1 = 16, RING_LIFE = 0.5;
+const DURATION = 5.5;
 
 // kinetic lines: chevrons + seams in the mesh's own space, revealed from the floor upward
 const LINES_VERT = /* glsl */`
@@ -77,8 +78,8 @@ export class BlackPantherSkill {
 
     this.name = 'panther';
     this.label = 'VİBRANYUM ŞOKU';
-    this.duration = 5.5;
-    this.maxTime = 5.5;
+    this.duration = DURATION;
+    this.maxTime = DURATION;
     this.timeRemaining = 0;
     this.timeAlive = 0;
     this.active = false;
@@ -112,13 +113,17 @@ export class BlackPantherSkill {
     this.trails = [ghostMaterial(VIOLET, 0.55, 0.3), ghostMaterial(LILAC, 0.32, 0.45)].map((m) => ghostLayer(model, m));
   }
 
-  activate() {
+  activate(duration) {
     if (this.active) return false;
     if (game && (game.halted || (this.player && this.player.controlsLocked))) return false;
 
     this.active = true;
     this.timeAlive = 0;
-    this.timeRemaining = this.duration;
+    // per-activation duration: the shock radius below stays normalized to it
+    const dur = Number.isFinite(duration) && duration > 0 ? duration : DURATION;
+    this.duration = dur;
+    this.maxTime = dur;
+    this.timeRemaining = dur;
     this._lastShatterCheck = 0;
 
     this.baseSpeed = game.state ? game.state.speed : 18;

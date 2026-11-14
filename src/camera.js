@@ -21,6 +21,132 @@ const lerp = THREE.MathUtils.lerp;
 const clamp = THREE.MathUtils.clamp;
 const _d = new THREE.Vector3();
 
+export function heroViewDistance(height, width, depth, aspect) {
+  const tan = Math.tan(35 * Math.PI / 360);
+  return Math.max(height / (2 * tan), Math.hypot(width, depth) / (2 * tan * aspect)) * 1.18;
+}
+
+// The main loop owns this view; bounds and scratch vectors are cached before warm-up.
+export class MenuView {
+  constructor(camera, player, skins) {
+    this.camera = camera;
+    this.player = player;
+    this.skins = Object.values(skins).map(model => ({ model, box: new THREE.Box3(), position: model.root.position.clone(), quaternion: model.root.quaternion.clone(), scale: model.root.scale.clone(), visible: model.root.visible }));
+    this.position = player.root.position.clone();
+    this.quaternion = player.root.quaternion.clone();
+    this.scale = player.root.scale.clone();
+    this.box = new THREE.Box3();
+    this.size = new THREE.Vector3();
+    this.target = new THREE.Vector3();
+    this.from = new THREE.Vector3();
+    this.to = new THREE.Vector3();
+    this.fromLook = new THREE.Vector3();
+    this.look = new THREE.Vector3();
+    this.turn = new THREE.Quaternion();
+    this.axis = new THREE.Vector3(0, 1, 0);
+    this.hidden = [];
+    this.active = false;
+    this.mode = null;
+    const inverse = new THREE.Matrix4(), matrix = new THREE.Matrix4(), part = new THREE.Box3();
+    for (const e of this.skins) { e.model.setState('idle'); e.model.update(0); }
+    player.root.updateWorldMatrix(true, true);
+    inverse.copy(player.root.matrixWorld).invert();
+    for (const entry of this.skins) {
+      const root = entry.model.root, visible = root.visible;
+      root.visible = true;
+      root.traverseVisible(mesh => {
+        if (!mesh.isMesh) return;
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        matrix.multiplyMatrices(inverse, mesh.matrixWorld);
+        part.copy(mesh.geometry.boundingBox).applyMatrix4(matrix);
+        entry.box.union(part);
+      });
+      root.visible = visible;
+    }
+  }
+
+  set(mode, rect, hide = []) {
+    if (!mode || !rect || !(rect.width > 0 && rect.height > 0)) return false;
+    if (!this.active) {
+      const root = this.player.root;
+      this.position.copy(root.position); this.quaternion.copy(root.quaternion); this.scale.copy(root.scale);
+      this.visible = root.visible;
+      this.fov = this.camera.fov; this.aspect = this.camera.aspect;
+      for (const e of this.skins) {
+        const r = e.model.root;
+        e.position.copy(r.position); e.quaternion.copy(r.quaternion); e.scale.copy(r.scale); e.visible = r.visible;
+      }
+      this.hidden = hide.filter(Boolean).map(node => ({ node, visible: node.visible }));
+      for (const e of this.hidden) e.node.visible = false;
+      root.position.set(0, 0, 0); root.quaternion.identity(); root.visible = true;
+      this.active = true;
+    }
+    const changed = this.mode !== mode;
+    this.mode = mode;
+    this.rect = rect;
+    if (changed || this.model !== this.player.model) this.select(this.player.model);
+    this.fit();
+    return true;
+  }
+
+  select(model) {
+    if (!this.active) return;
+    if (this.entry) this.entry.model.root.quaternion.copy(this.entry.quaternion);
+    this.model = model;
+    this.entry = this.skins.find(e => e.model === model);
+    for (const e of this.skins) { e.model.root.visible = e.model === model; e.visible = e.model === model; }
+    model.setState('idle');
+    this.spin = 0;
+    this.pose();
+  }
+
+  pose() {
+    // Existing models face -Z; half a turn presents their front to the +Z camera.
+    this.turn.setFromAxisAngle(this.axis, Math.PI - .18 + this.spin);
+    this.model.root.quaternion.copy(this.entry.quaternion).multiply(this.turn);
+  }
+
+  fit() {
+    if (!this.entry || this.entry.box.isEmpty()) return;
+    this.player.root.updateMatrixWorld(true);
+    this.box.copy(this.entry.box).applyMatrix4(this.player.root.matrixWorld);
+    this.box.getSize(this.size); this.box.getCenter(this.target);
+    this.target.x = this.target.z = 0;
+    const distance = heroViewDistance(this.size.y, this.size.x, this.size.z, this.rect.width / this.rect.height);
+    this.from.copy(this.camera.position);
+    this.camera.getWorldDirection(this.fromLook).multiplyScalar(this.camera.position.distanceTo(this.target)).add(this.camera.position);
+    this.to.copy(this.target); this.to.y += this.size.y * .06; this.to.z += distance;
+    this.elapsed = 0;
+    this.camera.fov = 35; this.camera.aspect = this.rect.width / this.rect.height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  update(dt, reduced = false) {
+    if (!this.active) return;
+    if (!reduced) this.spin += dt * (this.mode === 'skin' ? .22 : .08);
+    this.pose();
+    this.elapsed = Math.min(.18, this.elapsed + dt);
+    const k = reduced ? 1 : 1 - (1 - this.elapsed / .18) ** 3;
+    this.camera.position.lerpVectors(this.from, this.to, k);
+    this.look.lerpVectors(this.fromLook, this.target, k);
+    this.camera.lookAt(this.look);
+  }
+
+  restore() {
+    if (!this.active) return false;
+    const root = this.player.root;
+    root.position.copy(this.position); root.quaternion.copy(this.quaternion); root.scale.copy(this.scale); root.visible = this.visible;
+    for (const e of this.skins) {
+      const r = e.model.root;
+      r.position.copy(e.position); r.quaternion.copy(e.quaternion); r.scale.copy(e.scale); r.visible = e.visible;
+    }
+    for (const e of this.hidden) e.node.visible = e.visible;
+    this.camera.fov = this.fov; this.camera.aspect = this.aspect; this.camera.updateProjectionMatrix();
+    this.active = false; this.mode = null; this.entry = null;
+    return true;
+  }
+}
+
 export class CameraRig {
   constructor(camera) {
     this.camera = camera;

@@ -30,6 +30,7 @@ import { emit } from '../events.js';
 import { game } from '../game.js';
 import { laneX } from '../world.js';
 import { createIronPickup } from '../pickup-art.js';
+import { getUpgradeBonus } from '../shop.js';
 
 const I = CONFIG.iron;
 const _grab = new THREE.Vector3();
@@ -113,12 +114,7 @@ export class IronSpiderPowerup {
     st.ironCount--;
     saveCount(st.ironCount);
     this.active = true;
-    let dur = I.duration;
-    try {
-      const saved = JSON.parse(localStorage.getItem('orumcek_kosusu_save'));
-      const lv = Number(saved?.upgrades?.ironSpider);
-      if (Number.isFinite(lv) && lv > 0) dur += lv * 0.5;
-    } catch (e) {}
+    const dur = I.duration + getUpgradeBonus('ironSpider');
     st.ironTime = dur;
     this.player.useModel(this.ironModel);
     emit('ironOn');

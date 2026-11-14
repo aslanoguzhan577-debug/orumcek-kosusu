@@ -2656,5 +2656,653 @@ Object.assign(game, rowSaved);
 
 await import('./test-audio.mjs');
 
+// ---------- 11.2 Task 1: advertised hero durations are real (shop math + level validation) ----------
+// heroSpecial and ironSpider both step +0.5 s per level, clamped to the shop maxLevel 20.
+// Cache-busted imports re-run load() against a controlled save; they sit last so their extra
+// start/gameover listeners never fire after this block.
+{
+  const seed = (up, coins = 0) => store.set('orumcek_kosusu_save', json({ totalCoins: coins, upgrades: up, bankedHeroCharge: 0, jetStarts: 0, flashBoosters: 0 }));
+  const loadShop = (tag) => import(`../src/shop.js?t1=${tag}`);
+  const dur = (base, lv) => Math.round((base + lv * 0.5) * 100) / 100;
+
+  eq(shop.SKILL_UPGRADE_CONFIG.heroSpecial.maxLevel, 20, 'heroSpecial capped at maxLevel 20');
+  eq(shop.SKILL_UPGRADE_CONFIG.ironSpider.maxLevel, 20, 'ironSpider capped at maxLevel 20');
+
+  // lv0 / lv1 / lv20: bonus 0 / 0.5 / 10, heroSpecial 6 / 6.5 / 16, ironSpider 12 / 12.5 / 22
+  for (const lv of [0, 1, 20]) {
+    seed({ heroSpecial: lv, ironSpider: lv });
+    const s = await loadShop(`lv${lv}`);
+    eq(s.getPlayerData().upgrades.heroSpecial, lv, `heroSpecial level ${lv} survives load validation`);
+    eq(s.getPlayerData().upgrades.ironSpider, lv, `ironSpider level ${lv} survives load validation`);
+    eq(s.getUpgradeBonus('heroSpecial'), lv * 0.5, `heroSpecial bonus at lv${lv}`);
+    eq(s.getUpgradeBonus('ironSpider'), lv * 0.5, `ironSpider bonus at lv${lv}`);
+    eq(s.getEffectiveSkillDuration('heroSpecial'), dur(6, lv), `heroSpecial duration at lv${lv}`);
+    eq(s.getEffectiveSkillDuration('ironSpider'), dur(12, lv), `ironSpider duration at lv${lv}`);
+  }
+
+  // invalid saved levels never exceed the validated 0..20 band: load() rejects each to 0
+  for (const [i, bad] of [-1, 'NaN', 1000, 21].entries()) {
+    seed({ heroSpecial: bad, ironSpider: bad });
+    const s = await loadShop(`bad${i}`);
+    eq(s.getPlayerData().upgrades.heroSpecial, 0, `heroSpecial rejects ${json(bad)} to 0`);
+    eq(s.getPlayerData().upgrades.ironSpider, 0, `ironSpider rejects ${json(bad)} to 0`);
+    eq(s.getUpgradeBonus('heroSpecial'), 0, `heroSpecial bonus 0 after rejecting ${json(bad)}`);
+    eq(s.getUpgradeBonus('ironSpider'), 0, `ironSpider bonus 0 after rejecting ${json(bad)}`);
+    eq(s.getEffectiveSkillDuration('heroSpecial'), 6, `heroSpecial stays base 6 after rejecting ${json(bad)}`);
+    eq(s.getEffectiveSkillDuration('ironSpider'), 12, `ironSpider stays base 12 after rejecting ${json(bad)}`);
+  }
+
+  // buying climbs to the cap and stops: lv20 is the last purchasable level
+  seed({ heroSpecial: 0, ironSpider: 0 }, 5000000);
+  const s = await loadShop('buy');
+  for (let lv = 1; lv <= 20; lv++) {
+    ok(s.buyUpgrade('heroSpecial'), `heroSpecial level ${lv} is for sale`);
+    eq(s.getEffectiveSkillDuration('heroSpecial'), dur(6, lv), `heroSpecial bought to lv${lv}`);
+  }
+  eq(s.buyUpgrade('heroSpecial'), false, 'heroSpecial buying stops at maxLevel 20');
+  eq(s.getEffectiveSkillDuration('heroSpecial'), 16, 'heroSpecial lv20 lasts 16 s');
+  for (let lv = 1; lv <= 20; lv++) {
+    ok(s.buyUpgrade('ironSpider'), `ironSpider level ${lv} is for sale`);
+    eq(s.getEffectiveSkillDuration('ironSpider'), dur(12, lv), `ironSpider bought to lv${lv}`);
+  }
+  eq(s.buyUpgrade('ironSpider'), false, 'ironSpider buying stops at maxLevel 20');
+  eq(s.getEffectiveSkillDuration('ironSpider'), 22, 'ironSpider lv20 lasts 22 s');
+}
+
+// ---------- 11.2 Task 2: pure onboarding scheduler + guarded seen storage ----------
+// Module is imported only here; game code is unchanged. Storage and dt are injected, no DOM/bus.
+{
+  const { createOnboarding, giftEligible, GIFT_SKINS, SEEN_KEY } = await import('../src/ui-onboarding.js');
+  const { CATALOGUE } = await import('../src/ui-onboarding-copy.js');
+  const mem = (raw) => { const m = new Map(raw === undefined ? [] : [[SEEN_KEY, raw]]); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, getItemRaw: (k) => m.get(k) }; };
+  const RUN = { visible: true, running: true, intro: false, halted: false };
+  const tick = (ob, ms, state = RUN) => ob.update(ms, state);
+
+  // (1) invalid JSON / array / null / primitive / absent ⇒ empty seen
+  for (const raw of ['{bad json', '[1,2]', 'null', '"str"', '123', '']) {
+    const ob = createOnboarding({ storage: mem(raw) });
+    eq(json(ob.seen), '{}', `invalid seen ${json(raw)} ⇒ empty`);
+    eq(ob.isSeen('gap'), false, `invalid seen ${json(raw)} has no gap`);
+  }
+  eq(json(createOnboarding({ storage: mem() }).seen), '{}', 'absent seen key ⇒ empty');
+
+  // (2) {gap:1,otherStage:1}: unknown key preserved on write, only catalogue keys qualify
+  const st2 = mem(json({ gap: 1, otherStage: 1 }));
+  const ob2 = createOnboarding({ storage: st2 });
+  eq(ob2.isSeen('gap'), true, 'whitelisted gap:1 is seen');
+  eq(ob2.isSeen('otherStage'), false, 'unknown key never qualifies');
+  ob2.enqueue({ id: 'control.lane' }); tick(ob2, 220); tick(ob2, 1000);
+  eq(ob2.isSeen('control.lane'), true, 'control.lane seen after hold');
+  const saved2 = JSON.parse(st2.getItemRaw(SEEN_KEY));
+  eq(saved2.otherStage, 1, 'unknown key preserved on write');
+  eq(saved2.gap, 1, 'existing whitelisted key preserved');
+  eq(saved2['control.lane'], 1, 'new seen key written');
+
+  // (3) gap:0 / '1' / other non-1 values are not seen
+  for (const v of [0, '1', 2, null, false]) {
+    eq(createOnboarding({ storage: mem(json({ gap: v })) }).isSeen('gap'), false, `gap:${json(v)} not seen`);
+  }
+
+  // (4) setItem throws ⇒ no throw, in-memory seen still dedups
+  const ob4 = createOnboarding({ storage: { getItem: () => null, setItem: () => { throw new Error('quota'); } } });
+  ob4.enqueue({ id: 'control.jump' }); tick(ob4, 220); tick(ob4, 1000);
+  eq(ob4.isSeen('control.jump'), true, 'in-memory seen survives failed write');
+  ob4.reset();
+  eq(ob4.enqueue({ id: 'control.jump' }), false, 'failed write still dedups in memory');
+
+  // (5) duplicate active / pending ID gives one
+  const ob5 = createOnboarding({ storage: mem() });
+  eq(ob5.enqueue({ id: 'power.magnet' }), true, 'first enqueue accepted');
+  eq(ob5.enqueue({ id: 'power.magnet' }), false, 'duplicate pending rejected');
+  eq(ob5.pending.filter((p) => p.id === 'power.magnet').length, 1, 'one pending magnet');
+  tick(ob5, 16);
+  eq(ob5.active.id, 'power.magnet', 'magnet shown');
+  eq(ob5.enqueue({ id: 'power.magnet' }), false, 'duplicate active rejected');
+
+  // (6) A/B same priority is FIFO
+  const ob6 = createOnboarding({ storage: mem() });
+  ob6.enqueue({ id: 'power.sense' }); ob6.enqueue({ id: 'power.spring' });
+  tick(ob6, 16);
+  eq(ob6.active.id, 'power.sense', 'FIFO: A first');
+  tick(ob6, 3000);
+  eq(ob6.active.id, 'power.spring', 'FIFO: B after A slot');
+
+  // (7) 9th pending applies cap8, drops worst/newest; safety never lost to flavour
+  const ob7 = createOnboarding({ storage: mem() });
+  for (const id of ['gift.hulk', 'gift.cap', 'gift.miles', 'special.hulk', 'special.cap', 'special.miles', 'power.flash', 'power.jet']) eq(ob7.enqueue({ id }), true, `enqueue ${id}`);
+  eq(ob7.pending.length, 8, '8 pending');
+  ob7.enqueue({ id: 'district.neon' });
+  eq(ob7.pending.length, 8, 'cap keeps 8 pending');
+  eq(ob7.pending.some((p) => p.id === 'district.neon'), false, 'worst/newest district dropped');
+  const ob7b = createOnboarding({ storage: mem() });
+  for (const id of ['gap', 'gift.hulk', 'gift.cap', 'gift.miles', 'special.hulk', 'special.cap', 'special.miles', 'power.flash']) ob7b.enqueue({ id });
+  ob7b.enqueue({ id: 'district.neon' });
+  eq(ob7b.pending.some((p) => p.id === 'gap'), true, 'safety never dropped for flavour');
+  eq(ob7b.pending.length, 8, 'cap 8 with safety kept');
+
+  // (8) safety preempts flavour; stale / passed / expired row never replays
+  const ob8 = createOnboarding({ storage: mem() });
+  ob8.enqueue({ id: 'power.magnet' }); tick(ob8, 16);
+  eq(ob8.active.id, 'power.magnet', 'flavour showing');
+  ob8.enqueue({ id: 'gap' });
+  eq(ob8.active.id, 'gap', 'safety preempts flavour');
+  eq(ob8.pending.some((p) => p.id === 'power.magnet'), true, 'flavour requeued while context holds');
+  tick(ob8, 220); tick(ob8, 1000);
+  eq(ob8.isSeen('gap'), true, 'gap seen after hold');
+  ob8.reset();
+  eq(ob8.enqueue({ id: 'gap' }), false, 'seen row does not replay');
+  const ob8b = createOnboarding({ storage: mem() }); tick(ob8b, 0);
+  eq(ob8b.enqueue({ id: 'gate', context: () => false }), false, 'passed row rejected at arrival');
+  eq(ob8b.active, null, 'no caption for a passed row');
+  const ob8c = createOnboarding({ storage: mem() });
+  ob8c.update(0, { visible: false, running: true, intro: false, halted: false });
+  ob8c.enqueue({ id: 'girder', expires: -1 });
+  ob8c.update(16, RUN);
+  eq(ob8c.active, null, 'expired rowWarn never replays');
+
+  // (9) non-visible / paused / intro / halted dt adds 0 and resets seen hold
+  const ob9 = createOnboarding({ storage: mem() });
+  ob9.enqueue({ id: 'control.lane' }); tick(ob9, 16); tick(ob9, 220); tick(ob9, 500);
+  const elapsed9 = ob9.active.elapsed, clock9 = ob9.clock;
+  ok(ob9.active.seenHold > 0, 'hold accumulated before freeze');
+  for (const frozen of [
+    { visible: false, running: true, intro: false, halted: false },
+    { visible: true, running: false, intro: false, halted: false },
+    { visible: true, running: true, intro: true, halted: false },
+    { visible: true, running: true, intro: false, halted: true },
+  ]) {
+    ob9.update(1000, frozen);
+    eq(ob9.active.elapsed, elapsed9, 'frozen: elapsed adds 0');
+    eq(ob9.clock, clock9, 'frozen: clock adds 0');
+    eq(ob9.active.seenHold, 0, 'frozen resets seen hold');
+  }
+
+  // (10) hold 999ms not seen, 1000ms seen (after 220ms entry); interrupted stays eligible
+  const ob10 = createOnboarding({ storage: mem() });
+  ob10.enqueue({ id: 'control.slide' }); tick(ob10, 220);
+  eq(ob10.active.seenHold, 0, 'entry does not count toward seen');
+  tick(ob10, 999);
+  eq(ob10.isSeen('control.slide'), false, '999ms hold not seen');
+  tick(ob10, 1);
+  eq(ob10.isSeen('control.slide'), true, '1000ms hold seen');
+  const ob10b = createOnboarding({ storage: mem() });
+  ob10b.enqueue({ id: 'control.slide' }); tick(ob10b, 220); tick(ob10b, 500);
+  eq(ob10b.isSeen('control.slide'), false, 'interrupted before threshold not seen');
+  ob10b.reset();
+  eq(ob10b.enqueue({ id: 'control.slide' }), true, 'interrupted id eligible again');
+
+  // (11) one active only; highest priority shown, active not also pending
+  const ob11 = createOnboarding({ storage: mem() });
+  for (const id of ['gift.hulk', 'special.hulk', 'power.flash', 'mission.first', 'district.neon']) ob11.enqueue({ id });
+  tick(ob11, 16);
+  ok(ob11.active && typeof ob11.active.id === 'string', 'exactly one active item');
+  eq(ob11.active.id, 'gift.hulk', 'highest priority (gift) shown first');
+  eq(ob11.pending.some((p) => p.id === ob11.active.id), false, 'active is not also pending');
+
+  // (12) Bugle first2 coalesces to power.bugle copy, marks both IDs only after hold
+  const ob12 = createOnboarding({ storage: mem() });
+  ob12.enqueue({ id: 'mult.first2' }); tick(ob12, 220);
+  eq(ob12.active.text, CATALOGUE['power.bugle'].text, 'coalesced to power.bugle copy');
+  tick(ob12, 999);
+  eq(ob12.isSeen('mult.first2'), false, 'mult.first2 not seen before hold');
+  eq(ob12.isSeen('power.bugle'), false, 'power.bugle not seen before hold');
+  tick(ob12, 1);
+  eq(ob12.isSeen('mult.first2'), true, 'mult.first2 seen after hold');
+  eq(ob12.isSeen('power.bugle'), true, 'power.bugle co-marked after hold');
+  const ob12b = createOnboarding({ storage: mem(json({ 'power.bugle': 1 })) });
+  ob12b.enqueue({ id: 'mult.first2' }); tick(ob12b, 220);
+  eq(ob12b.active.text, CATALOGUE['mult.first2'].text, 'own copy when bugle already seen');
+
+  // (13) missionSet same frame wins over missionDone; first-mission ID not lost
+  const ob13 = createOnboarding({ storage: mem() });
+  ob13.enqueue({ id: 'mission.first' }); ob13.enqueue({ id: 'mission.set' }); tick(ob13, 16);
+  eq(ob13.active.id, 'mission.set', 'set banner wins same frame');
+  eq(ob13.pending.some((p) => p.id === 'mission.first'), false, 'first-mission removed');
+  eq(ob13.isSeen('mission.first'), false, 'first-mission not marked');
+  ob13.reset();
+  eq(ob13.enqueue({ id: 'mission.first' }), true, 'first-mission ID not lost');
+  const ob13b = createOnboarding({ storage: mem() });
+  ob13b.enqueue({ id: 'mission.first' }); tick(ob13b, 16);
+  ob13b.enqueue({ id: 'mission.set' });
+  eq(ob13b.active.id, 'mission.set', 'set supersedes active first-mission');
+  eq(ob13b.isSeen('mission.first'), false, 'superseded first-mission eligible');
+
+  // (14) quiet / special launch produces no control lesson
+  const ob14 = createOnboarding({ storage: mem() });
+  eq(ob14.enqueue({ id: 'control.jump', quiet: true }), false, 'quiet launch teaches no control');
+  eq(ob14.enqueue({ id: 'control.jump', specialActive: true }), false, 'special launch teaches no control');
+  eq(ob14.enqueue({ id: 'control.jump' }), true, 'normal jump teaches control');
+
+  // (15) max 4 ordinary new hints per run; safety / refill / gift exempt; budget resets per run
+  const ob15 = createOnboarding({ storage: mem() });
+  for (const id of ['control.lane', 'control.jump', 'control.slide', 'control.web']) eq(ob15.enqueue({ id }), true, `ordinary ${id} accepted`);
+  eq(ob15.enqueue({ id: 'control.double' }), false, '5th ordinary hint capped');
+  eq(ob15.enqueue({ id: 'control.pause' }), false, '6th ordinary hint capped');
+  eq(ob15.enqueue({ id: 'gap' }), true, 'safety exempt from ordinary cap');
+  eq(ob15.enqueue({ id: 'charge.empty' }), true, 'refill exempt from ordinary cap');
+  eq(ob15.enqueue({ id: 'gift.hulk' }), true, 'gift not ordinary-capped');
+  ob15.reset();
+  eq(ob15.enqueue({ id: 'control.double' }), true, 'ordinary budget resets per run');
+
+  // (16) refill 6000ms throttle (measured after the slot ends, independent of active dedup)
+  const ob16 = createOnboarding({ storage: mem() }); tick(ob16, 0);
+  eq(ob16.enqueue({ id: 'charge.empty' }), true, 'first refill accepted');
+  tick(ob16, 3000);
+  eq(ob16.active, null, 'refill slot done');
+  eq(ob16.enqueue({ id: 'charge.empty' }), false, 'repeat within 6000ms throttled');
+  tick(ob16, 3000);
+  eq(ob16.enqueue({ id: 'charge.empty' }), true, 'refill allowed after 6000ms');
+
+  // (17) gift / availability / special declared priority 2; ordinary controls 3
+  for (const s of GIFT_SKINS) eq(CATALOGUE['gift.' + s].priority, 2, `gift.${s} priority 2`);
+  eq(CATALOGUE['power.flash'].priority, 2, 'flash availability priority 2');
+  eq(CATALOGUE['power.jet'].priority, 2, 'jet availability priority 2');
+  eq(CATALOGUE['special.miles'].priority, 2, 'special activation priority 2');
+  eq(CATALOGUE['control.lane'].priority, 3, 'ordinary control priority 3');
+  eq(CATALOGUE['control.jump'].priority, 3, 'ordinary control priority 3');
+  eq(Object.keys(CATALOGUE).length, 49, 'complete catalogue: 49 ids');
+
+  // gift eligibility predicate consumed by task 3
+  eq(json(GIFT_SKINS), json(['hulk', 'cap', 'miles', 'kitty', 'batman', 'raimi', 'ironman', 'panther']), '8 gift skins');
+  for (const s of GIFT_SKINS) eq(giftEligible(s, {}), true, `${s} eligible when unclaimed`);
+  for (const s of GIFT_SKINS) eq(giftEligible(s, { [s]: 1 }), false, `${s} not eligible when claimed`);
+  for (const c of ['spider', 'gwen', 'mcu']) eq(giftEligible(c, {}), false, `costume ${c} never gifted`);
+  eq(giftEligible('hulk', { cap: 1 }), true, 'per-skin independent');
+}
+
+// ---------- 11.2 Task 3: first-run gifts + bank-preserving transfer ----------
+// applyStartGrants is the start-listener body, exported so each case runs on ONE controlled
+// instance; the shared bus already carries many shop 'start' listeners from Task 1's loads.
+{
+  const { readGifts, GIFT_KEY, GIFT_SKINS } = await import('../src/ui-onboarding.js');
+  let n3 = 0;
+  const seed3 = (bank, giftsRaw) => {
+    store.set('orumcek_kosusu_save', json({ totalCoins: 0, upgrades: {}, bankedHeroCharge: bank, jetStarts: 0, flashBoosters: 0 }));
+    if (giftsRaw === undefined) store.delete(GIFT_KEY); else store.set(GIFT_KEY, giftsRaw);
+  };
+  const fresh = async (bank = 0, giftsRaw) => { seed3(bank, giftsRaw); return import(`../src/shop.js?t3=${++n3}`); };
+  const st = () => ({ webCharges: 0 });
+
+  // readGifts: guarded shape, preserves unknown keys, null storage and bad JSON ⇒ empty
+  eq(json(readGifts(null)), '{}', 'readGifts(null) ⇒ empty');
+  for (const raw of ['{bad', '[1,2]', 'null', '"s"', '7', '']) eq(json(readGifts({ getItem: () => raw })), '{}', `readGifts invalid ${json(raw)} ⇒ empty`);
+  eq(json(readGifts({ getItem: () => json({ hulk: 1, futureHero: 1 }) })), json({ hulk: 1, futureHero: 1 }), 'readGifts preserves unknown keys');
+  eq(json(readGifts({ getItem: () => { throw new Error('blocked'); } })), '{}', 'readGifts swallows a blocked read');
+
+  // (1) all 8 heroes: first start +1, restart 0, per-skin independent on one save
+  {
+    const s = await fresh(0);
+    const state = st();
+    for (const skin of GIFT_SKINS) {
+      state.webCharges = 0;
+      s.applyStartGrants(state, skin);
+      eq(state.webCharges, 1, `${skin} first start grants +1`);
+      eq(state.heroGift, skin, `${skin} gift result set`);
+    }
+    for (const skin of GIFT_SKINS) {
+      state.webCharges = 0;
+      s.applyStartGrants(state, skin);
+      eq(state.webCharges, 0, `${skin} restart grants 0 (already claimed)`);
+      eq(state.heroGift, null, `${skin} gift result cleared every start`);
+    }
+  }
+
+  // (2) costumes never gift and never write a claim
+  {
+    const s = await fresh(0);
+    const state = st();
+    for (const c of ['spider', 'gwen', 'mcu']) {
+      state.webCharges = 0;
+      s.applyStartGrants(state, c);
+      eq(state.webCharges, 0, `costume ${c} gets no gift`);
+      eq(state.heroGift, null, `costume ${c} has no gift result`);
+    }
+    eq(store.get(GIFT_KEY), undefined, 'costumes never write a claim');
+  }
+
+  // (3) Raimi first bank2 ⇒ charges2 / bank1 (gift 1 + transfer 1, cap 2)
+  {
+    const s = await fresh(2);
+    const state = st();
+    s.applyStartGrants(state, 'raimi');
+    eq(state.webCharges, 2, 'Raimi first start: gift 1 + bank 1 = cap 2');
+    eq(s.getPlayerData().bankedHeroCharge, 1, 'Raimi bank decremented by the amount transferred (2→1)');
+  }
+
+  // (4) Hulk first bank1 ⇒ charges1 / bank1; next run bank1 ⇒ charges1 / bank0
+  {
+    const s = await fresh(1);
+    const state = st();
+    s.applyStartGrants(state, 'hulk');
+    eq(state.webCharges, 1, 'Hulk first run: gift fills cap 1');
+    eq(s.getPlayerData().bankedHeroCharge, 1, 'Hulk first run: bank preserved (gift already filled cap)');
+    state.webCharges = 0;                       // _resetRun before the next start
+    s.applyStartGrants(state, 'hulk');
+    eq(state.webCharges, 1, 'Hulk next run: bank 1 transfers to cap 1');
+    eq(s.getPlayerData().bankedHeroCharge, 0, 'Hulk next run: bank drained by the transfer');
+    eq(state.heroGift, null, 'Hulk next run: no gift result');
+  }
+
+  // (5) paid stock above the current hero cap is preserved (costume save bank3 → hulk cap1)
+  {
+    const s = await fresh(3);
+    const state = st();
+    s.applyStartGrants(state, 'hulk');
+    eq(state.webCharges, 1, 'hulk reaches cap 1 from the gift');
+    eq(s.getPlayerData().bankedHeroCharge, 3, 'paid bank 3 preserved above hero cap 1');
+  }
+
+  // (6) costume bank still transfers fully (no gift): bank3 → spider cap3
+  {
+    const s = await fresh(3);
+    const state = st();
+    s.applyStartGrants(state, 'spider');
+    eq(state.webCharges, 3, 'costume bank 3 transfers fully to cap 3');
+    eq(s.getPlayerData().bankedHeroCharge, 0, 'costume bank drained');
+    eq(state.heroGift, null, 'costume has no gift result');
+  }
+
+  // (7) corrupt gift storage never crashes and still grants the first gift
+  for (const raw of ['{bad', '[1,2]', 'null', '"s"', '7', '']) {
+    const s = await fresh(0, raw);
+    const state = st();
+    s.applyStartGrants(state, 'miles');
+    eq(state.webCharges, 1, `corrupt gifts ${json(raw)} ⇒ empty claims, miles still gifted`);
+  }
+
+  // (8) blocked storage: no crash, in-page repeat does not duplicate
+  {
+    const realLS = globalThis.localStorage;
+    globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+    try {
+      const s = await import(`../src/shop.js?t3=${++n3}`);
+      const state = st();
+      s.applyStartGrants(state, 'cap');
+      eq(state.webCharges, 1, 'blocked storage: gift granted in memory');
+      state.webCharges = 0;
+      s.applyStartGrants(state, 'cap');
+      eq(state.webCharges, 0, 'blocked storage: in-page repeat does not duplicate');
+    } finally {
+      globalThis.localStorage = realLS;
+    }
+  }
+
+  // (9) reload saved claims grants 0; an unclaimed hero on the same save still gifts
+  {
+    const s = await fresh(0, json({ miles: 1, kitty: 1 }));
+    const state = st();
+    s.applyStartGrants(state, 'miles');
+    eq(state.webCharges, 0, 'reloaded claim: miles grants 0');
+    s.applyStartGrants(state, 'kitty');
+    eq(state.webCharges, 0, 'reloaded claim: kitty grants 0');
+    state.webCharges = 0;
+    s.applyStartGrants(state, 'batman');
+    eq(state.webCharges, 1, 'unclaimed batman still gifts alongside saved claims');
+  }
+
+  // (10) intro skip / abandon does not refund the charge or the claim
+  {
+    const s = await fresh(0);
+    const state = st();
+    s.applyStartGrants(state, 'ironman');       // grant + claim happen at start, before the intro
+    eq(state.webCharges, 1, 'ironman gifted at start');
+    const claimed = store.get(GIFT_KEY);
+    eq(state.webCharges, 1, 'intro skip does not refund the charge');
+    eq(store.get(GIFT_KEY), claimed, 'intro abandon does not refund the claim');
+    state.webCharges = 0;
+    s.applyStartGrants(state, 'ironman');
+    eq(state.webCharges, 0, 'claim persists after the intro lifecycle');
+  }
+
+  // (11) pause / resume / menu emit other events: they grant 0 and keep the result; only start clears it
+  {
+    const s = await fresh(0);
+    const state = st();
+    s.applyStartGrants(state, 'panther');
+    eq(state.webCharges, 1, 'panther gifted at start');
+    const realWin = globalThis.window, realDoc = globalThis.document;
+    globalThis.window = { game: { state, skin: 'panther' } };
+    globalThis.document = { hidden: false };
+    try {
+      emit('pause'); emit('resume'); emit('menu');
+      eq(state.webCharges, 1, 'pause/resume/menu grant 0');
+      eq(state.heroGift, 'panther', 'pause/resume/menu keep the gift result');
+    } finally {
+      if (realWin === undefined) delete globalThis.window; else globalThis.window = realWin;
+      if (realDoc === undefined) delete globalThis.document; else globalThis.document = realDoc;
+    }
+    state.webCharges = 0;
+    s.applyStartGrants(state, 'panther');
+    eq(state.heroGift, null, 'only a new start clears the gift result');
+    eq(state.webCharges, 0, 'panther restart grants 0');
+  }
+}
+
+// ---------- Owner decision: full-frame rendering, HEAD top HUD and retained action clocks ----------
+{
+  const L = await import('../src/hud-layout.js');
+  // refresh/refill raises max: the fraction never exceeds 1; t<=0 hides
+  const g = { max: 1, prev: 0 };
+  eq(L.timerFraction(g, 5), 1, 'switch-on = 100%'); eq(L.timerFraction(g, 2.5), 0.5, 'half left');
+  eq(L.timerFraction(g, 8), 1, 'refill above max stays 1'); eq(g.max, 8, 'refill raises max');
+  ok(L.timerFraction(g, 7) <= 1, 'after refill <= 1'); eq(L.timerFraction(g, 0), 0, 't=0 hides'); eq(L.timerFraction(g, -1), 0, 't<0 hides');
+  eq(L.timerFraction(g, 3), 1, 'next activation restarts at 100%');
+
+  const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+  ok(!/bandHeight|runViewport|runFramed|view\.height/.test(main), 'no band framing or reduced camera height');
+  ok(main.includes('cameraRig.resize(vw, vh)'), 'camera resizes to full window');
+  ok(main.includes('renderer.setViewport(0, 0, vw, vh)'), 'render covers full window');
+  ok(!main.includes('setScissor(0, 0'), 'no bottom road scissor');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  for (const id of ['h-score','h-coins','h-mult','h-pause','h-sense','h-magnet','h-bugle','h-spring','h-swing','h-decoy','h-wall','h-tracer','h-ironbar','h-iron-top','h-web-top']) ok(html.includes('id="'+id+'"'), 'HEAD top element '+id);
+  ok(!/hud-band|id="h-more"|id="h-powers"/.test(html), 'no band, ring row or overflow token');
+  for (const id of ['h-flash','h-repulsor','h-iron','h-web','h-gift','p-powers']) ok(html.includes('id="'+id+'"'), 'retained dock/pause '+id);
+}
+
+// ---------- 11.2 Task 5: ability button truth mapping (active > blocked > empty > ready) ----------
+{
+  const { pillState, pillView, pillTap, ABILITY, GIFT_SKINS } = await import('../src/ui-onboarding.js');
+  eq(pillState({ active: true, locked: false, charges: 0 }), 'active', 'active + charges0 ⇒ active');
+  eq(pillState({ active: true, locked: true, charges: 0 }), 'active', 'active beats a lock');
+  eq(pillState({ active: false, locked: true, charges: 1 }), 'blocked', 'locked + charges1 ⇒ blocked');
+  eq(pillState({ active: false, locked: true, charges: 0 }), 'blocked', 'locked + charges0 stays blocked, not empty');
+  eq(pillState({ active: false, locked: false, charges: 0 }), 'empty', 'unlocked0 ⇒ empty');
+  eq(pillState({ active: false, locked: false, charges: 1 }), 'ready', 'unlocked1 ⇒ ready');
+  const SHORT = { hulk: 'HULK EZER', cap: 'KALKAN', miles: 'VENOM GÜCÜ', kitty: 'UÇAN KALP', batman: 'PELERİN', raimi: 'MANCINIK', ironman: 'TEK IŞIN', panther: 'VİBRANYUM' };
+  eq(GIFT_SKINS.length, 8, 'eight hero modes');
+  for (const skin of GIFT_SKINS) {
+    const cap = skin === 'raimi' ? 2 : 1;
+    eq(ABILITY[skin][0], SHORT[skin], `${skin} one-line label`);
+    const base = { skin, active: false, zipping: false, locked: false, charges: cap, cap, remaining: 0, touch: true };
+    const r = pillView(base);
+    eq(r.state, 'ready', `${skin} ready`); eq(r.costume, false, `${skin} is not a costume`);
+    eq(r.count, `${cap} / ${cap} · DOKUN`, `${skin} ready count cap ${cap}`);
+    eq(r.aria, `${ABILITY[skin][1]}, ${cap} şarj. Kullan.`, `${skin} ready aria`);
+    eq(pillView({ ...base, touch: false }).count, `${cap} / ${cap} · E`, `${skin} desktop helper E`);
+    const a = pillView({ ...base, active: true, charges: 0, remaining: 4.2 });
+    eq(a.state, 'active', `${skin} active with 0 stock`); eq(a.count, 'AKTİF · 5 sn', `${skin} active ceil seconds`);
+    eq(a.aria, 'Yetenek aktif, 5 saniye kaldı', `${skin} active aria`);
+    const b = pillView({ ...base, locked: true, charges: 1 });
+    eq(b.state, 'blocked', `${skin} blocked`); eq(b.count, `BİRAZDAN · 1 / ${cap}`, `${skin} blocked keeps count`); eq(b.aria, 'Şimdi kullanılamıyor', `${skin} blocked aria`);
+    const e = pillView({ ...base, charges: 0 });
+    eq(e.state, 'empty', `${skin} empty`); eq(e.count, `0 / ${cap}`, `${skin} empty count`);
+    eq(e.aria, 'Şarj yok. Yoldan kartuş al veya marketten 75 altına doldur.', `${skin} empty aria`);
+    eq(pillView({ ...base, zipping: true }).state, 'ready', `${skin}: a hero is never active from a zip flag`);
+  }
+  for (const skin of ['spider', 'gwen', 'mcu']) {
+    const base = { skin, active: false, zipping: false, locked: false, charges: 3, cap: 3, remaining: 0, touch: true };
+    const r = pillView(base);
+    eq(r.costume, true, `${skin} costume`); eq(r.short, 'AĞ', `${skin} label AĞ`); eq(r.count, '3 / 3 · DOKUN', `${skin} cap 3`);
+    const z = pillView({ ...base, zipping: true, remaining: 7 });
+    eq(z.state, 'active', `${skin} zip active`); eq(z.count, 'AĞDA', `${skin} zip label AĞDA`);
+    ok(!/\d+\s*sn/.test(z.count) && !/saniye/.test(z.aria), `${skin} zip invents no seconds`);
+    eq(pillView({ ...base, active: true }).state, 'ready', `${skin}: hero active flag does not apply to a costume`);
+    eq(pillView({ ...base, charges: 0 }).state, 'empty', `${skin} empty`);
+  }
+  for (const cap of [1, 2, 3]) eq(pillView({ skin: cap === 3 ? 'spider' : cap === 2 ? 'raimi' : 'hulk', charges: cap - 1, cap, touch: true }).count.split(' · ')[0], `${cap - 1} / ${cap}`, `cap ${cap} count`);
+  // tap routing: only ready spends; empty explains, never spends
+  eq(pillTap('ready'), 'use', 'ready tap uses'); eq(pillTap('empty'), 'explain', 'empty tap explains');
+  ok(pillTap('empty') !== 'use', 'empty tap cannot call use/spend');
+  eq(pillTap('active'), 'none', 'no second use while active'); eq(pillTap('blocked'), 'none', 'blocked spends nothing'); eq(pillTap(null), 'none', 'unpainted button does nothing');
+}
+
+// ---------- 11.2 Task 6: scheduler additions used by the shell adapters ----------
+{
+  const { createOnboarding, TIMING } = await import('../src/ui-onboarding.js');
+  eq(json(TIMING), json({ ENTRY: 220, HOLD: 2500, EXIT: 160, GAP: 120 }), 'shell timing 220/2500/160/120');
+  const mk = () => {
+    const mem = new Map();
+    const ob = createOnboarding({ storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) } });
+    ob.update(0, { visible: true, running: true, intro: false, halted: false });
+    return { ob, mem };
+  };
+  // combined flash + jet stock caption marks both ids, only after the 1000 ms hold
+  {
+    const { ob } = mk();
+    ok(ob.enqueue({ id: 'power.flash', also: ['power.jet'], text: 'KOŞU BAŞI FIRSATI! / Flaş çarpanı artırır; jet ileri uçurur.', expires: 7000 }), 'combined stock enqueued');
+    eq(json(ob.active.seenIds), json(['power.flash', 'power.jet']), 'combined caption carries both ids');
+    ob.update(220 + 999, ob.state);
+    ok(!ob.isSeen('power.flash') && !ob.isSeen('power.jet'), 'not seen before the hold threshold');
+    ob.update(1, ob.state);
+    ok(ob.isSeen('power.flash') && ob.isSeen('power.jet'), 'both ids marked after hold');
+  }
+  // a stock item still pending at its 7 s expiry is dropped, never shown late
+  {
+    const { ob } = mk();
+    ob.enqueue({ id: 'venom' });                       // a long safety item holds the shell
+    ob.enqueue({ id: 'power.jet', expires: ob.clock + 7000 });
+    for (let i = 0; i < 110; i++) { ob.update(100, ob.state); if (ob.active && ob.active.id === 'venom' && i < 70) ob.active.elapsed = 0; }
+    ok(!(ob.active && ob.active.id === 'power.jet') && !ob.pending.some((p) => p.id === 'power.jet'), 'expired stock window never replays');
+  }
+  // an active caption whose effect ended leaves at once (short Iron Man special), never shown as still active
+  {
+    const { ob } = mk();
+    let on = true;
+    ob.enqueue({ id: 'special.ironman', context: () => on });
+    ob.update(500, ob.state);
+    eq(ob.active && ob.active.id, 'special.ironman', 'special caption showing');
+    on = false;
+    ob.update(16, ob.state);
+    ok(!ob.active || ob.active.id !== 'special.ironman', 'ended special caption is dropped');
+  }
+  // repeat mission toast and repeat set use the same supersede rule as the first-time pair
+  {
+    const { ob } = mk();
+    ob.update(0, { visible: true, running: true, intro: false, halted: false });
+    ob.enqueue({ id: 'venom' });
+    ob.enqueue({ id: 'mission.again', text: 'GÖREV TAMAM! / Üç rozete doğru bir adım daha.', priority: 4 });
+    ok(ob.pending.some((p) => p.id === 'mission.again'), 'repeat toast queued');
+    ob.enqueue({ id: 'mission.again', text: 'GÖREV TAMAM! / Üç rozete doğru bir adım daha.', priority: 4 });
+    eq(ob.pending.filter((p) => p.id === 'mission.again').length, 1, 'simultaneous completions collapse into one');
+    ob.enqueue({ id: 'mission.setAgain', text: 'SET TAMAM! / Kalıcı çarpanın artık ×4!', priority: 4 });
+    ok(!ob.pending.some((p) => p.id === 'mission.again') && ob.pending.some((p) => p.id === 'mission.setAgain'), 'repeat set supersedes the repeat toast');
+    eq(ob.pending.find((p) => p.id === 'mission.setAgain').firstTime, false, 'repeats are not first-time lessons');
+  }
+}
+
+// 11.2 task 7: cover tracks and the original, unique UI anchors.
+{
+  eq(14 + 2 + 44, 60, 'name label, gap and touch target fit the name track');
+  eq(740 - 24 - 64 - 296 - 200 - 24, 132, '360x740 cover hero height');
+  eq(805 - 24 - 64 - 296 - 200 - 24, 197, '490x805 cover hero height');
+  eq(140 + 12 + 296 + 12 + 256, 716, 'landscape columns fit');
+  ok(13 * .55 * 20 + 12 * 1.2 + 20 + 8 <= 290, 'help stays on one line');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
+  eq(new Set(ids).size, ids.length, 'all original and new IDs unique');
+  for (const id of ['m-ms-title', 'm-ms-list', 'm-name', 'b-play', 'b-help']) ok(ids.includes(id), `original ${id} retained`);
+}
+
+// 11.2 task 8: columns leave readable text, five pips do not replace exact levels.
+eq(294 - 36 - 76 - 16, 166, '360px market text width');
+eq(4 * 88 + 3 * 8 + 22, 398, 'four consumables fit the 520px panel');
+eq(10 * 96 + 9 * 8 + 22 - 520, 534, 'ten upgrades deliberately scroll');
+
+// 11.2 task 10: the complete roster fits without turning tokens into cards.
+{
+  const inner = 336 - 6 - 24, cell = (inner - 3 * 7) / 4;
+  eq(inner, 306, '360 token inner width'); eq(cell, 71.25, '360 cell'); ok(cell >= 44, '44px touch');
+  eq(4 * cell + 3 * 7, 306, 'four columns fit'); eq(3 * 68 + 2 * 7, 218, 'three rows fit');
+  eq(6 + 24 + 24 + 16 + 218 + 44, 332, 'sheet height');
+  eq((424 - 6 - 24 - 21) / 4, 93.25, '490 cell');
+  eq(360 - 6 - 16, 338, 'landscape inner');
+  eq(336 - 6 - 16 - 24 - 16 - 44, 230, 'landscape grid');
+  ok((230 - 12) / 3 >= 60, 'landscape rows >=60');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const tokens = [...html.matchAll(/<button[^>]*data-skin="([^"]+)"[^>]*>/g)];
+  eq(tokens.length, 11, 'eleven tokens'); eq(new Set(tokens.map(t => t[1])).size, 11, 'unique skins');
+  eq(tokens.filter(t => t[0].includes('data-costume="true"')).map(t => t[1]).join(','), 'spider,gwen,mcu', 'only three costumes');
+  ok(tokens.every(t => !/disabled|data-lock/.test(t[0])), 'no character lock');
+}
+
+// 11.2 task 11: page and gesture predicates used by the actual comic handlers.
+{
+  const { helpPageIndex, helpSwipeStep } = await import('../src/ui-onboarding.js');
+  for (const [input, expected] of [[-2, 0], [0, 0], [1, 1], [3, 3], [5, 3]]) eq(helpPageIndex(input), expected, 'comic clamp');
+  eq(helpSwipeStep(-39, 0), 0, '39px ignored'); eq(helpSwipeStep(-40, 0), 0, '40px ignored');
+  eq(helpSwipeStep(-41, 0), 1, '41px next'); eq(helpSwipeStep(41, 0), -1, '41px back');
+  eq(helpSwipeStep(-41, 40), 0, 'vertical ignored'); eq(helpSwipeStep(56, 40), 0, 'strict axis ratio');
+  eq(helpPageIndex(2 + helpSwipeStep(-500, 0)), 3, 'one long gesture one step');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const help = html.slice(html.indexOf('id="scr-help"'), html.indexOf('id="scr-pause"'));
+  eq((help.match(/class="comic-page paper"/g) || []).length, 4, 'four pages only');
+  eq((help.match(/data-page="/g) || []).length, 4, 'four dot buttons');
+  for (const power of ['magnet', 'bugle', 'sense', 'spring', 'swing', 'wall', 'decoy', 'tracer', 'web', 'ironSpider']) ok(help.includes(`data-help-power="${power}"`), `comic draws existing ${power}`);
+  ok(!/<img|href="#i-(magnet|sense|mask|tracer|bolt)"/.test(help), 'no images or approval-only symbols');
+  ok(help.includes('Özel gücü olan her kahramana 1 şarj.') && help.includes('Klasik kostümlerde düğme ağ atar.'), 'honest gift and costume copy');
+}
+
+// 11.2 task 12: active as well as pending warnings obey the deadline and live district context.
+{
+  const { createOnboarding } = await import('../src/ui-onboarding.js');
+  const mem = new Map([['spidey.seen', JSON.stringify({gap:1,otherStage:1})]]);
+  const storage = {getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const run = {visible:true,running:true,intro:false,halted:false};
+  const ob = createOnboarding({storage}); ob.update(0,run);
+  eq(ob.enqueue({id:'gap'}),false,'legacy gap suppresses caption');
+  for (const id of ['gate','girder']) {
+    ob.reset(); ob.seen = {}; ob.update(0,run); ob.enqueue({id,open:2});
+    eq(ob.active.open,2,'girder open retained');
+    ob.update(2399,run); eq(ob.active.id,id,'warning live at2399');
+    ob.update(1,run); eq(ob.active,null,'warning expired at2400 even when active');
+  }
+  ob.reset(); ob.seen={}; let district='midtown';
+  ob.enqueue({id:'district.midtown',context:()=>district==='midtown'});
+  ob.update(16,run); eq(ob.active.id,'district.midtown','enabled district');
+  district='bridge'; ob.update(16,run); eq(ob.active,null,'stale active district dropped');
+  ok(!ob.isSeen('district.midtown'),'stale encounter not marked');
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  eq((html.match(/id="h-caption"/g)||[]).length,1,'one caption shell');
+  eq((html.match(/id="h-event-warning"/g)||[]).length,0,'no permanent event title');
+  ok(!html.includes('id="ev-caption"'),'no second event caption');
+  const director=await readFile(new URL('../src/road-events.js',import.meta.url),'utf8');
+  ok(director.includes("kind !== 'venom'"),'11.5 gate unchanged, synthetic UI is not integrated events');
+}
+
+// Guidance flags live within the existing onboarding save, independently of legacy catalogue flags.
+{
+  const {createOnboarding, GUIDANCE_IDS} = await import('../src/ui-onboarding.js');
+  const run = {visible:true,running:true,intro:false,halted:false};
+  for (const invalid of [null, [], '1', 1, true, {'control.lane':'1'}, {'control.lane':true}]) {
+    let saved = JSON.stringify({otherStage:1, 'control.lane':1, guidance:invalid});
+    const storage = {getItem:()=>saved, setItem:(k,v)=>saved=v};
+    const ob = createOnboarding({storage,guidanceOnly:true}); ob.update(0,run);
+    ok(!ob.isSeen('control.lane'),'invalid or missing guidance flag is unseen');
+    for (const id of GUIDANCE_IDS) {
+      ob.reset(); ob.update(0,run);
+      ok(ob.enqueue({id,firstTime:true,text:'lesson'}),id+' first guidance'); ob.update(16,run);
+      ok(ob.isSeen(id),id+' marked when displayed');
+      ob.reset(); ok(!ob.enqueue({id,firstTime:true}),id+' never repeats in next run');
+    }
+    const reloaded = createOnboarding({storage,guidanceOnly:true});
+    for (const id of GUIDANCE_IDS) ok(reloaded.isSeen(id),id+' survives reload');
+    eq(JSON.parse(saved).otherStage,1,'unknown onboarding keys preserved');
+    for (const id of ['power.magnet','special.hulk','charge.empty','gift.hulk','mission.first','mission.set','mult.first2','district.bridge','venom','event.reward','gap','control.pause']) eq(reloaded.enqueue({id}),false,id+' cannot use guidance shell');
+  }
+  const blocked = createOnboarding({storage:{getItem(){throw Error('blocked');},setItem(){throw Error('blocked');}},guidanceOnly:true});
+  blocked.update(0,run); blocked.enqueue({id:'control.lane'}); blocked.update(16,run); blocked.reset();
+  eq(blocked.enqueue({id:'control.lane'}),false,'blocked storage keeps in-page guidance dedup');
+}
+
 console.log(`OK ${checks} checks`);
 

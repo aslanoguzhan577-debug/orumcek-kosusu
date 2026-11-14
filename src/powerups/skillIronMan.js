@@ -108,6 +108,7 @@ export class IronManSkill {
     this.charges = 1;
     this.maxCharges = 1;
     this.duration = DURATION;
+    this.maxTime = DURATION;
     this.timeRemaining = 0;
     this.t = 0;
     this.fired = false;
@@ -197,12 +198,15 @@ export class IronManSkill {
     }
   }
 
-  activate() {
+  activate(duration) {
     if (this.active || this.charges <= 0) return false;
     this.charges--;
     this.active = true;
-    this.duration = DURATION;
-    this.timeRemaining = DURATION;
+    // the upgrade lengthens the post-shot hold only: LOCK / SHOOT timings stay fixed
+    const dur = Number.isFinite(duration) && duration > 0 ? duration : DURATION;
+    this.duration = dur;
+    this.maxTime = dur;
+    this.timeRemaining = dur;
     this.t = 0;
     this.fired = false;
     this.root.visible = false;

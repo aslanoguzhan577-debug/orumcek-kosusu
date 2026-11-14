@@ -2,6 +2,7 @@
 // Senior QA Live Deep Simulation & Regression Suite for 3 Critical Hero Fixes & Global Integrity
 
 import * as THREE from 'three';
+import { mockCanvas } from './mock-canvas.mjs';
 
 // ------------------------------------------------------------------ DOM MOCKS
 class MockDOMElement {
@@ -50,16 +51,7 @@ global.addEventListener = () => {};
 global.removeEventListener = () => {};
 global.document = {
   createElement(tag) {
-    if (tag === 'canvas') {
-      return {
-        width: 128, height: 128,
-        getContext: () => ({
-          createRadialGradient: () => ({ addColorStop: () => {} }),
-          fillRect: () => {}, clearRect: () => {},
-          beginPath: () => {}, arc: () => {}, fill: () => {}, stroke: () => {},
-        }),
-      };
-    }
+    if (tag === 'canvas') return mockCanvas();
     return new MockDOMElement(tag);
   },
   getElementById() { return new MockDOMElement('div'); },
@@ -124,6 +116,7 @@ function createTestEnv(skin = 'batman') {
     setOverride(mode, dur) { this.override = mode; },
     clearOverride() { this.override = null; this.overrideState = null; },
     model: {
+      root: new THREE.Group(),
       parts: {
         handL: new THREE.Mesh(),
         handR: new THREE.Mesh(),
@@ -217,69 +210,72 @@ console.log('\n--- 1. BATMAN FLIGHT MECHANICS & TRAIN CLEARANCE TEST ---');
   const env = createTestEnv('batman');
   const hs = env.heroSpecials;
   const batman = hs.skills.batman;
-  game.state.distance = 200; // start at 200m
-
-  // 1.1 Activation
+  // 1.1 Activation — the glide is time-based (8 s budget), not a distance budget
   const ok = env.webPowerup.tryActivate();
   check('Batman skill activates successfully', ok === true);
   check('Batman active flag set', batman.active === true);
-  checkEqual('Batman starting distance recorded strictly', batman.startDistance, 200);
-  checkEqual('Batman total distance budget is 800m', batman.maxDistance, 800);
+  checkEqual('Batman glide time budget is 8s', batman.maxTime, 8);
+  checkEqual('Batman elapsed clock starts at 0', batman.elapsed, 0);
 
   // 1.2 Flight Altitude & Phase Progression Simulation
-  // We simulate continuous frames as game distance progresses from 200 to 1000 meters
+  // Drive the real clock: elapsed advances in beforePlayer(dt); progress/remaining in update(dt).
+  const advanceTo = (target) => {
+    let guard = 0;
+    while (batman.elapsed < target - 1e-9 && guard++ < 4000) {
+      const dt = Math.min(0.05, target - batman.elapsed);
+      env.player.floorY = 0;
+      hs.beforePlayer(dt);
+      hs.update(dt);
+    }
+  };
   const samplePoints = [
-    { dist: 200, name: 'T=0m (Launch Start)' },
-    { dist: 220, name: 'T=20m (Mid-Takeoff)' },
-    { dist: 240, name: 'T=40m (Takeoff Complete)' },
-    { dist: 300, name: 'T=100m (Cruise)' },
-    { dist: 600, name: 'T=400m (Mid-Cruise 50%)' },
-    { dist: 800, name: 'T=600m (Mid-Cruise 75%)' },
-    { dist: 940, name: 'T=740m (Late Cruise)' },
-    { dist: 950, name: 'T=750m (Landing Start)' },
-    { dist: 980, name: 'T=780m (Mid-Landing)' },
+    { t: 0.0, name: 'T=0s (Launch Start)' },
+    { t: 0.4, name: 'T=0.4s (Mid-Takeoff)' },
+    { t: 0.8, name: 'T=0.8s (Takeoff Complete)' },
+    { t: 2.0, name: 'T=2s (Cruise)' },
+    { t: 4.0, name: 'T=4s (Mid-Cruise 50%)' },
+    { t: 6.0, name: 'T=6s (Mid-Cruise 75%)' },
+    { t: 7.0, name: 'T=7s (Late Cruise)' },
+    { t: 7.5, name: 'T=7.5s (Landing Start)' },
+    { t: 7.6, name: 'T=7.6s (Mid-Landing)' },
   ];
 
   for (const pt of samplePoints) {
-    game.state.distance = pt.dist;
-    env.player.floorY = 0;
-    hs.beforePlayer(0.016);
-    hs.update(0.016);
-
-    const traveled = pt.dist - 200;
+    advanceTo(pt.t);
     const offset = batman.currentFlyOffset;
     const progress = batman.progress;
 
-    if (traveled === 0) {
+    if (pt.t === 0) {
       checkRange(`${pt.name}: initial altitude starting upward`, offset, 0, 1.5);
-      checkRange('Progress at 0m traveled is 1.0 (100%)', progress, 0.99, 1.0);
-    } else if (traveled === 20) {
+      checkRange('Progress at launch is 1.0 (100%)', progress, 0.99, 1.0);
+    } else if (pt.t === 0.4) {
       checkRange(`${pt.name}: takeoff smoothstep ascending`, offset, 1.2, 3.2);
-    } else if (traveled >= 40 && traveled <= 740) {
+    } else if (pt.t >= 0.8 && pt.t <= 7.0) {
       // During cruise, altitude MUST be ~3.6m and strictly higher than trains (2.88m) and barriers (0.8m)
       checkRange(`${pt.name}: cruising altitude at ~3.6m`, offset, 3.4, 3.8);
       check(`${pt.name}: clears train height 2.88m with safe buffer (y=${offset.toFixed(2)}m > 2.88m)`, offset > 2.88);
       check(`${pt.name}: clears high barrier 0.8m (y=${offset.toFixed(2)}m > 0.8m)`, offset > 0.8);
       check(`${pt.name}: player.floorY elevated to match currentFlyOffset`, env.player.floorY >= offset);
 
-      if (traveled === 400) {
-        checkRange('Progress at 400m traveled is 0.5 (50%)', progress, 0.49, 0.51);
-        checkRange('Distance remaining is 400m', batman.distanceRemaining, 399, 401);
-      } else if (traveled === 600) {
-        checkRange('Progress at 600m traveled is 0.25 (25%)', progress, 0.24, 0.26);
-        checkRange('Distance remaining is 200m', batman.distanceRemaining, 199, 201);
+      if (pt.t === 4.0) {
+        checkRange('Progress at 4s elapsed is 0.5 (50%)', progress, 0.49, 0.51);
+        checkRange('Time remaining is 4s', batman.timeRemaining, 3.9, 4.1);
+      } else if (pt.t === 6.0) {
+        checkRange('Progress at 6s elapsed is 0.25 (25%)', progress, 0.24, 0.26);
+        checkRange('Time remaining is 2s', batman.timeRemaining, 1.9, 2.1);
       }
-    } else if (traveled === 780) {
+    } else if (pt.t >= 7.5) {
       checkRange(`${pt.name}: landing smoothstep descending`, offset, 0.5, 3.2);
     }
   }
 
-  // 1.4 Natural Expiry at exactly 800m & 1.5s Grace Protection
-  game.state.distance = 1000; // 800m traveled
+  // 1.4 Natural Expiry at exactly 8s & 1.5s Grace Protection
+  advanceTo(8.0);
+  hs.beforePlayer(0.016); // one more real frame pushes elapsed across the 8s budget
   hs.update(0.016);
-  check('Batman skill cleanly deactivates at 800m mark', hs.active === false);
+  check('Batman skill cleanly deactivates at 8s mark', hs.active === false);
   check('Batman sub-skill active is false', batman.active === false);
-  checkEqual('Batman progress drops to 0 at 800m', batman.progress, 0);
+  checkEqual('Batman progress drops to 0 at 8s', batman.progress, 0);
   check('1.5s grace protection granted on natural landing', env.obstacles.graceTime >= 1.5);
 
   // 1.5 Zemin Gölgesi (Blob Shadow) Ground Clamping Verification
@@ -365,7 +361,7 @@ console.log('\n--- 2. BLACK PANTHER SPEED BOOST & DURATION TEST ---');
 
   check('Speed override maintained at baseSpeed + 14 m/s across entire duration', allSpeedMaintained === true);
   check('Continuous 16m radial obstacle shattering active during run', shatterCount >= 1);
-  check('Visual dome and shock rings are visible during run', panther.root.visible === true);
+  check('Kinetic overlay charged and live during run (active, charge>0, fade=1)', panther.active === true && panther.charge > 0 && panther.fade === 1);
 
   // 2.4 Deactivation & Clean Reset of speedOverride
   panther.update(5.6, 0.2); // Exceeds 5.5s
@@ -373,7 +369,7 @@ console.log('\n--- 2. BLACK PANTHER SPEED BOOST & DURATION TEST ---');
   check('Panther deactivates cleanly when 5.5s expires', panther.active === false);
   checkEqual('game.speedOverride cleanly reset to null on deactivation', game.speedOverride, null);
   checkEqual('panther.baseSpeed cleanly reset to null on deactivation', panther.baseSpeed, null);
-  check('Panther visual root hidden on deactivation', panther.root.visible === false);
+  check('Panther kinetic skill switched off on deactivation (inactive, no time left)', panther.active === false && panther.timeRemaining === 0);
 
   // 2.5 AbsorbHit with 1.5s grace & speed reset test
   hs.reset();
@@ -408,7 +404,7 @@ console.log('\n--- 3. SPIDER-MAN 2002 (RAIMI) SLINGSHOT LAUNCH TEST ---');
   check('Raimi activates 1st charge successfully', ok === true);
   checkEqual('Charges decremented from 2 to 1', raimi.charges, 1);
   checkEqual('Initial phase is anticipation', raimi.phase, 'anticipation');
-  checkEqual('Player leans backward like drawn slingshot (-0.6 rad)', env.player.root.rotation.x, -0.6);
+  checkEqual('Player leans backward like drawn slingshot (-0.35 rad)', env.player.root.rotation.x, -0.35);
   checkEqual('Player vy is locked to 0 during anticipation', env.player.vy, 0);
 
   // 3.2 Launch Transition (after 0.30s)

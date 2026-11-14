@@ -3,6 +3,7 @@
 
 import { events } from './events.js';
 import { CONFIG } from './config.js';
+import { giftEligible, readGifts, GIFT_KEY, GIFT_SKINS } from './ui-onboarding.js';
 
 const SAVE_KEY = 'orumcek_kosusu_save';
 const IRON_PRIMARY_KEY = (CONFIG && CONFIG.iron && CONFIG.iron.storageKey) || 'spidey.iron';
@@ -62,6 +63,7 @@ function load() {
 }
 
 const data = load();
+const giftClaims = readGifts(typeof localStorage !== 'undefined' ? localStorage : null);
 
 function save() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* yoksay */ }
@@ -90,6 +92,14 @@ export function getEffectiveSkillDuration(key) {
   if (!c) return 5;
   const lv = data.upgrades[key] || 0;
   return Math.round((c.baseDuration + lv * c.stepDuration) * 100) / 100;
+}
+
+// Bonus only: hero bases live in their own skill files, so the level is validated here once
+// (load() already rejected NaN / negative / above maxLevel) instead of re-reading raw JSON.
+export function getUpgradeBonus(key) {
+  const c = SKILL_UPGRADE_CONFIG[key];
+  if (!c) return 0;
+  return (data.upgrades[key] || 0) * c.stepDuration;
 }
 
 export function buyUpgrade(key) {
@@ -201,17 +211,37 @@ export function useFlashBooster() {
   return true;
 }
 
-events.addEventListener('start', () => {
-  if (data.bankedHeroCharge > 0 && typeof window !== 'undefined' && window.game?.state) {
-    const skin = window.game?.skin || 'spider';
-    const HERO_SKINS = ['hulk', 'cap', 'miles', 'kitty', 'batman', 'raimi', 'ironman', 'panther'];
-    const isHero = HERO_SKINS.includes(skin);
-    const max = skin === 'raimi' ? 2 : (isHero ? 1 : 3);
-    window.game.state.webCharges = Math.min(max, Math.max(window.game.state.webCharges || 0, data.bankedHeroCharge));
-    data.bankedHeroCharge = 0;
-    save();
+function claimGift(skin) {
+  giftClaims[skin] = 1;
+  try { localStorage.setItem(GIFT_KEY, JSON.stringify(giftClaims)); } catch (e) { /* in-page dedup survives a blocked write */ }
+}
+
+// Gift (+1, once per skin) before a bank-preserving transfer; result on state.heroGift, cleared every start.
+export function applyStartGrants(state, skin) {
+  state.heroGift = null;
+  const max = skin === 'raimi' ? 2 : (GIFT_SKINS.includes(skin) ? 1 : 3);
+  if (giftEligible(skin, giftClaims)) {
+    const cur = state.webCharges || 0;
+    if (cur < max) {
+      state.webCharges = cur + 1;
+      state.heroGift = skin;
+      claimGift(skin);
+    }
   }
+  if (data.bankedHeroCharge > 0) {
+    const cur = state.webCharges || 0;
+    const take = Math.min(max - cur, data.bankedHeroCharge);
+    if (take > 0) {
+      state.webCharges = cur + take;
+      data.bankedHeroCharge -= take;
+      save();
+    }
+  }
+}
+
+events.addEventListener('start', () => {
   if (typeof window !== 'undefined' && window.game?.state) {
+    applyStartGrants(window.game.state, window.game.skin || 'spider');
     window.game.state.ironCount = getIronCoreCount();
   }
 });

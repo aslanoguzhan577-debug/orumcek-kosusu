@@ -1,0 +1,52 @@
+// 11.2 task 2 — fixed narrator catalogue (tasarim/11-2-anlati-kutusu.md).
+// text is "HEADING / sentence"; "/" is the intended breath, rendered as a space by the shell.
+// priority: safety 0, refill 1, gift/availability/special 2, power/control 3, mission 4, district 5.
+// firstTime ids persist in spidey.seen; charge.empty is the repeatable refill lesson.
+
+const gift = { icon: 'hero', priority: 2, firstTime: true, text: 'HEDİYE ŞARJ! / İlk koşuna bizden. Güç düğmesine dokun!' };
+
+export const CATALOGUE = {
+  'control.lane': { icon: 'arrow', priority: 3, firstTime: true, text: 'YOL SENİN! / Sağa sola kaydır, şerit değiştir.' },
+  'control.jump': { icon: 'arrow', priority: 3, firstTime: true, text: 'HOP! / Yukarı kaydır, engeli aş.' },
+  'control.slide': { icon: 'arrow', priority: 3, firstTime: true, text: 'VIZZT! / Aşağı kaydır, altından kay.' },
+  'control.web': { icon: 'web', priority: 3, firstTime: true, text: 'THWIP! / Havada yine yukarı: bir şarjla ağ at!' },
+  'control.double': { icon: 'spider', priority: 3, firstTime: true, text: 'ÇİFT DOKUN! / Çekirdeğin varsa zırhı çağır.' },
+  'control.pause': { icon: 'pause', priority: 3, firstTime: true, text: 'BİR NEFES! / Sağ üstteki II ile duraklat.' },
+  'pickup.web': { icon: 'web', priority: 3, firstTime: true, text: 'KARTUŞ! / Ağ ve kahraman şarjların doldu.' },
+  'pickup.iron': { icon: 'ironSpider', priority: 3, firstTime: true, text: 'ZIRH ÇEKİRDEĞİ! / Zırh düğmesine dokun, korun.' },
+  'power.sense': { icon: 'sense', priority: 3, firstTime: true, text: 'ÖRÜMCEK HİSSİ! / Tehlikeden otomatik sıyrılırsın.' },
+  'power.magnet': { icon: 'magnet', priority: 3, firstTime: true, text: 'MIKNATIS! / Altınlar artık sana koşuyor.' },
+  'power.bugle': { icon: 'bugle', priority: 3, firstTime: true, text: 'MANŞET OLDUN! / Mesafeden gelen puan iki kat!' },
+  'power.spring': { icon: 'spring', priority: 3, firstTime: true, text: 'YAY GİBİ! / Şimdi daha yükseğe zıplarsın.' },
+  'power.swing': { icon: 'swing', priority: 3, firstTime: true, text: 'AĞ SALINIŞI! / Havada süzül, altınları kap.' },
+  'power.decoy': { icon: 'decoy', priority: 3, firstTime: true, text: 'KUKLA SAHNEDE! / Bir hatayı senin yerine yer.' },
+  'power.wall': { icon: 'wall', priority: 3, firstTime: true, text: 'DUVAR KOŞUSU! / Raylar doluysa duvarlar bizim.' },
+  'power.tracer': { icon: 'tracer', priority: 3, firstTime: true, text: 'İZİ TAKİP ET! / Doğru şeritte çarpanın büyür.' },
+  'power.iron': { icon: 'ironSpider', priority: 3, firstTime: true, text: 'DEMİR GİBİ! / Zırhın darbelere karşı yanında.' },
+  'power.flash': { icon: 'camera', priority: 2, firstTime: true, text: 'FLAŞ FIRSATI! / İlk 7 sn: dokun, çarpanı artır.' },
+  'power.jet': { icon: 'ironSpider', priority: 2, firstTime: true, text: 'JET TAKSİ! / İlk 7 saniyede dokun, ileri uç.' },
+  'special.hulk': { icon: 'fist', priority: 2, firstTime: true, text: 'SMASH! / Hulk engelleri paramparça eder.' },
+  'special.cap': { icon: 'shield', priority: 2, firstTime: true, text: 'KALKAN SÖRFÜ! / Kalkanla kay, engellere dikkat!' },
+  'special.miles': { icon: 'bolt', priority: 2, firstTime: true, text: 'VENOM PATLAMASI! / Miles elektrikle yolu açar.' },
+  'special.kitty': { icon: 'heart', priority: 2, firstTime: true, text: 'UÇAN KALP! / Kitty kalbiyle havaya yükselir.' },
+  'special.batman': { icon: 'bat', priority: 2, firstTime: true, text: 'GECE PELERİNİ! / Batman süzülür, yolu açar.' },
+  'special.raimi': { icon: 'slingshot', priority: 2, firstTime: true, text: 'MANCINIK AĞ! / Ağı ger, ileri fırla!' },
+  'special.ironman': { icon: 'unibeam', priority: 2, firstTime: true, text: 'TEK IŞIN! / Iron Man ışınla yolu temizler.' },
+  'special.panther': { icon: 'vibranium', priority: 2, firstTime: true, text: 'VİBRANYUM ŞOKU! / Biriken enerjiyle yolu aç.' },
+  'charge.empty': { icon: 'web', priority: 1, firstTime: false, text: 'ŞARJ YOK! / Yoldan kartuş kap; markette 75 altın.' },
+  'gift.hulk': { ...gift }, 'gift.cap': { ...gift }, 'gift.miles': { ...gift }, 'gift.kitty': { ...gift },
+  'gift.batman': { ...gift }, 'gift.raimi': { ...gift }, 'gift.ironman': { ...gift }, 'gift.panther': { ...gift },
+  'mission.first': { icon: 'check', priority: 4, firstTime: true, text: 'BİR ROZET CEPTE! / Üç görevi bitir, çarpanın büyüsün.' },
+  'mission.set': { icon: 'bugle', priority: 4, firstTime: true, text: 'SET TAMAM! / Kalıcı çarpanın artık ×{multiplier}!' },
+  'mult.first2': { icon: 'bugle', priority: 3, firstTime: true, text: 'İKİ KAT! / Bu güç sürerken mesafe puanı ×2.' },
+  'gap': { icon: 'arrow', priority: 0, firstTime: true, rowWarn: true, text: 'RAYLAR KOPMUŞ! / Yukarı kaydır, yarıktan atla!' },
+  'gate': { icon: 'arrow', priority: 0, firstTime: true, rowWarn: true, text: 'SİNYAL KAPISI İNİYOR! / Aşağı kaydır, altından kay!' },
+  'girder': { icon: 'arrow', priority: 0, firstTime: true, rowWarn: true, text: 'VİNÇ KİRİŞİ! / Yeşil okların şeridine geç!' },
+  'venom': { icon: 'spider', priority: 0, firstTime: true, text: 'VENOM HAMLESİ! / Kırmızı şeritten hemen çık!' },
+  'goblin': { icon: 'bomb', priority: 0, firstTime: true, text: 'YEŞİL CİN! / Bombalı şeritten uzak dur!' },
+  'district.midtown': { icon: 'city', priority: 5, firstTime: true, text: 'MIDTOWN! / Mahalle bizim, koşu senin.' },
+  'district.chinatown': { icon: 'lantern', priority: 5, firstTime: true, text: 'CHINATOWN! / Fenerler yandı, sen parılda.' },
+  'district.bridge': { icon: 'web', priority: 5, firstTime: true, text: 'KÖPRÜDEYİZ! / Manzara şahane, gözün raylarda.' },
+  'district.tunnel': { icon: 'signal', priority: 5, firstTime: true, text: 'METRO TÜNELİ! / Işıklar az, refleksler tam gaz.' },
+  'district.neon': { icon: 'bolt', priority: 5, firstTime: true, text: 'NEON MEYDAN! / Şehrin yıldızı sensin.' },
+};

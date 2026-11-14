@@ -3,16 +3,18 @@
 Read-only map for designer/coder agents. Every claim carries `file:line`.
 Paths are relative to the repository root. Turkish UI strings are quoted as-is.
 
+Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kararı 2026-11-14: üst HUD eski haline”. Current HUD behaviour below supersedes historical task-4/6/12 descriptions.
+
 ## 1 File map
 
 ### Entry and core
 
 | File | Role | Key lines |
 |---|---|---|
-| `index.html` | page, import map, loader, HUD, all screens | 30-37 import map; 40-50 loader; 51 canvas; 55 `#ui`; 163 menu `data-music`/`data-sfx` row; 230 pause `data-music`/`data-sfx` row; 270 module entry |
+| `index.html` | page, loader, HEAD top HUD and retained action dock | 70 HUD; 71 HEAD top; 78 top charge indicator; 93 armour bar; 132 guidance only; 139 dock; 165 menu (168 corner sound, 174 card, 181 tiles); 191 eleven tokens; 207 market (209 title+wallet badge); 224 comic; 230 pause; 244 over |
 | `style.css` | page frame only (full-screen canvas, no zoom/selection) | 1-30 |
-| `ui.css` | every `#ui` component and comic theme | 25 `.lbl`; 38 `.btn`; 67 `.card`; 83 `.screen`; 265 `.hud`; 559 `.hud-timers`; 560 `.pgauge`; 959 toasts |
-| `src/main.js` | renderer, scene, skins, system wiring, frame loop | 54-67 renderer/camera; 70-79 skins; 84-171 systems (163-165 RoadEvents); 181 fonts ready; 182 city; 186-193 input; 209-237 loop; 240 warm-up |
+| `ui.css` | comic UI and responsive layouts | 38 shared .btn; 146 cover/fit; 177 mobile menu OYNA/tiles/sound; 924 market header/badge/rows; 242 comic; 367 HEAD top HUD; 700 retained dock; 771 guidance shell; 1121 minimum 12px key hint; 1126 HEAD toast/banner |
+| `src/main.js` | renderer, systems and single view owner | 55 renderer; 132 setSkin preview refresh; 184 city; 188 start restore; 200 full-window resize; 212 MenuView; 214 setMenuView; 235 loop; 264 menu-only scissor; 278 full-frame run render; 282 warm-up |
 | `src/game.js` | run state, flow, per-frame update contract | 14-38 state (33-35 event fields); 45 mult (incl. `event`); 53 API; 69 `naturalSpeed`; 117 `emit('menu')`; 182-227 update; 230-258 reset |
 | `src/config.js` | all tunables | 4 `CONFIG`; 6-37 core; 147-470 systems (372-395 `events`); 471 `city` tables; 481 single owner budget (150 / 250000 / 60000000 bytes); 482 banners; 483 dragon |
 | `src/events.js` | single `EventTarget` bus | 2-5 name contract (incl. `menu`, `newRecord {score}`, `districtEnter {id,lap}`, `recordPass {score}`); 10 bus; 12-14 `emit` |
@@ -25,7 +27,7 @@ Paths are relative to the repository root. Turkish UI strings are quoted as-is.
 | `src/road-events.js` | manual Venom event director, lifecycle, hits/sense/rewards; optional art injected | 11 constructor; 23 reset; 37 calm; 43 start; 62 update; 85 volley; 139 sense; 152 reward; 161 end; 172 hide |
 | `src/chaser.js` | Venom chase/hunt, stumble, catch cam | 43 class; 57-59 hooks; 76 reset; 131 hunt; 139 endHunt; 149 stumble; 172 catch; 235 update |
 | `src/intro.js` | start-of-run clip and its camera | 28 class; 37-47 phases; 67 `begin`; 80-134 update/emit |
-| `src/camera.js` | follow rig, kick, dolly, shot blend | 24 class; 50-75 camera controls; 114 snap; 132 update |
+| `src/camera.js` | cached menu hero fit/restore and chase rig | 24 heroViewDistance FOV35/fit1.18; 30 MenuView; 51 visible-mesh local bounds; 68 enter snapshot; 92 select; 109 fit; 124 spin/tween; 135 restore; 150 CameraRig; 201 resize; 240 snap; 258 update |
 | `src/input.js` | keyboard/swipe/tap/double-tap to actions | 19-29 `KEYMAP`; 37 `createInput`; 121-133 listeners |
 | `src/curve.js` | curved-world material patch and bend state | 48-70 shader patch; 122 `curve`; 126 update; 157 `offsetAt` |
 | `src/xray.js` | player silhouette through obstacles | 35 `createXray`; 14 render order |
@@ -45,7 +47,10 @@ Paths are relative to the repository root. Turkish UI strings are quoted as-is.
 | `src/fx.js` | event-driven comic VFX, own rAF | 478 `initFx`; 662-1404 handlers; 247-267 words |
 | `src/vfxCore.js` | pooled toon particles, stickers, screen panels | 224 `ToonPool`; 451 `initVfx`; 560-663 spawners; 691-729 screen/impact |
 | `src/pickup-art.js` | 3D pickup builders and 2D HUD power icons | 15 icon kinds; 811 `drawPowerIcon`; 959-2040 builders |
-| `src/ui.js` | menu/HUD/pause/over/market/scores/share | 52-75 elements; 79-80 sound buttons; 95-100 timers; 123 screens; 152-158 market; 473-477 sound toggles; 657-663 hidden-page pause; 688-877 HUD; 890-895 frame |
+| `src/ui.js` | menu/HUD/pause/market and first-run guidance | 172 measured preview; 222 ribbons/claims; 317 in-place market; 382 original missions; 410 guidance scheduler; 483 stock/control adapters; 514 dormant district/event hooks; 525 HEAD hudFlash; 553 direct OYNA; 570 comic; 686 empty shake only; 855 HEAD bars; 869 HEAD top values; 995 retained dock truth; 1133 frame |
+| `src/hud-layout.js` | pure remaining-time fraction for retained action clocks | 5 timerFraction; band/viewport/overflow/score-label maths removed by owner decision |
+| `src/ui-onboarding.js` | scheduler, ability truth, help and validated guidance save | 12 timing; 13 help clamp/swipe; 23 ability map; 84 eight guidance IDs; 86 guidanceOnly mode; 98 strict guidance flag load; 111 guarded save; 214 mark displayed guidance once |
+| `src/ui-onboarding-copy.js` | fixed narrator catalogue (exact Turkish copy) | 8 CATALOGUE |
 | `src/audio.js` | Web Audio graph, SFX voices, mute settings, event glue | 18-19 settings/coin state; 25-28 toggle API; 37-77 `ensureContext`; 80-116 unlock + visibility; 117 `menu` listener; 120-129 claim/release; 287-304 coin voice; 306-541 `SOUNDS`; 544 `MIN_GAP`; 546-558 `play`; 564-592 event glue; 595-601 intro map; 603 `audioStats` |
 | `src/audio-logic.js` | pure audio maths and tables (no Web Audio) | 1 storage keys; 2-11 load/save settings; 13 `hz`; 15-27 coin ladder; 29-36 `VoicePool`; 38-40 pool size + ducking; 42-120 music tables (chords, patterns, tiers, stinger gate) |
 | `src/music.js` | synthesized layered music, tension bed and stingers | 35-67 `initMusic` graph + scheduler tick; 68-87 on/off, duck, stats; 90-121 voice factory; 123-274 instruments; 275-284 crackle; 286-404 sequencer, menu song, scene machine, run song; 405-417 caught + tension; 420-449 stingers; 450-499 gate + event listeners |
@@ -57,11 +62,11 @@ Paths are relative to the repository root. Turkish UI strings are quoted as-is.
 | File | Role | Key lines |
 |---|---|---|
 | `src/powerups/web.js` | web cartridge + zip/glide | 109 save read; 175 `web` event |
-| `src/powerups/ironspider.js` | Iron Spider suit, inventory, save, saves | 39-50 storage; 124 `ironOn`; 184 deck-level pit save position; 188 `ironSave` |
-| `src/powerups/hero-specials.js` | 8 hero modes, shared activation/absorb | 34 `HERO_SKINS`; 248 class; 300-308 configs; 336 activate; 674 Cap exit animation (no general grace); 819 absorb |
+| `src/powerups/ironspider.js` | Iron Spider suit, inventory, save, saves | 38-52 storage; 120 `ironOn`; 180 deck-level pit save position; 184 `ironSave` |
+| `src/powerups/hero-specials.js` | 8 hero modes, shared activation/absorb | 34 `HERO_SKINS`; 248 class; 300-310 configs; 336 activate; 678 Cap exit animation (no general grace); 823 absorb |
 | `src/powerups/skillHelloKitty.js` | Hello Kitty flying heart | 129 class; 208-209 start; 338-339 end |
 | `src/powerups/skillBatman.js` | Batman glide/cloak | 125 class; 273-274 start; 487-488 end |
-| `src/powerups/skillSpiderman2002.js` | Raimi web slingshot | 19 icon; 221 anticipation; 337-338 launch |
+| `src/powerups/skillSpiderman2002.js` | Raimi web slingshot | 19 icon; 232 anticipation; 357 launch |
 | `src/powerups/skillIronMan.js` | Iron Man unibeam | 100 class; 220-221 start; 327 end |
 | `src/powerups/skillBlackPanther.js` | Panther kinetic release | 70 class; 149-150 shockwave; 288 end |
 | `src/powerups/sense.js` | spider-sense auto-dodge, pits/gates/girders and two-lane escapes | 131 simulation (actual Euler step + swept tail); 203 walls; 226-255 timer; 300 lane search; 329 two-lane fallback; 349 dodge |
@@ -105,7 +110,7 @@ Paths are relative to the repository root. Turkish UI strings are quoted as-is.
 | `tools/check-quality.mjs` | adaptive-resolution assertion script | 1-23 |
 | `tools/test-skills.mjs` | powers/audio/city fairness, life/weather/celebration soak, festival K6 cadence and resource bounds | 25 task10 pure rules; 250 deterministic150 seeds x30km; 1610 ink; 1652-1664 no building dots; 2090 independent banner phases; 2177 life soak; 2228 celebrations; 2285 resource cap; 2320-2322 403-loop worst; 2355 K6 |
 | `tools/test-audio.mjs` | fake `AudioContext` lifecycle + music/stinger/leak soak; imported by `test-skills.mjs`, also runnable alone | 24-79 fake context; 81-95 pump + cap asserts; 97-202 behaviour asserts |
-| `tools/test-ui-hud-qa.mjs` | DOM-mocked HUD/market QA for 8 heroes | 1-2 |
+| `tools/test-ui-hud-qa.mjs` | DOM-mocked HUD/market/hero/comic QA | 381 exact HEAD markup/CSS, live values, full frame; 479 guidance once across runs + HEAD toasts; 809 real districts/future hooks silent; 641 360x740 market header/OYNA geometry from CSS; all ability/gift/market/preview/comic checks retained |
 | `tools/test-hero-specials-qa.mjs` | simulation QA of 8 specials | 1-2 |
 | `tools/test-qa-deep-audit.mjs` | regression suite for 3 hero fixes | 1-2 |
 | `tools/stub-hooks.mjs` | node resolver stubs for `three`, world, curve, pickup/obstacle art | 1-6; 8-67 |
@@ -130,12 +135,10 @@ Paths are relative to the repository root. Turkish UI strings are quoted as-is.
 8. Skin switching (127-137); road event director is exposed as `game.roadEvents` (165).
    It receives no event art yet, and installs no zone hook (manual Venom only until task 13).
 9. Scene/camera/rig assigned (176-179), intro (180), font readiness (181), city/fx (182-183), `window.game` (184). City registers the last system.
-10. Input reset on start/resume/intro end (187-193); resize (196-205); initial camera snap (206).
+10. Input reset on start/resume/intro end (187-194); full-window resize (200-207); initial camera snap (211).
 11. Warm-up (240) compiles/uploads behind the loader, including the explicit city textures.
 
-Frame loop (`main.js:209-237`): dt capped at CONFIG.dtCap (211); quality tick (213);
-game update (216); city.updateIdle(dt) (217, signature cadence in menu/over/paused, running untouched; city.js:585); curve/chaser bank (219-220); camera unless paused (221); xray (222);
-shadow (224-234); render (236).
+Frame loop (src/main.js:235): capped dt and quality; menu preview updates selected idle model, otherwise game.update; city idle/curve; preview or chase camera; blob shadow; menu-only measured scissor (264) or full-window run viewport (275), one render (278). No HUD band changes camera aspect or particle size.
 
 `game.update` order (`game.js:182-227`):
 
@@ -154,15 +157,15 @@ Audio auto-listens to **every** `SOUNDS` key except `start` and `i_*` (`audio.js
 
 | Event | Emit site(s) | Detail | Listeners |
 |---|---|---|---|
-| `start` | game.js:101 (first), :108 (restart) | `{restart}` | audio.js:564; chaser.js:59; shop.js:204; vfxCore.js:457; ui.js:612; main.js:188 |
+| `start` | game.js:101 (first), :108 (restart) | `{restart}` | audio.js:564; chaser.js:59; shop.js:204; vfxCore.js:457; ui.js:614; main.js:188 |
 | `pause` | game.js:134 | `{}` | audio.js:574; missions.js:196 |
 | `resume` | game.js:140 | `{}` | audio.js:581; main.js:192 |
 | `flock` | city-life.js:87 on one pigeon take-off | `{position}` (preallocated) | no sound listener |
 | `recordPass` | city.js:753 | `{score}`, once per run crossing an existing best | city-life.js:80; fireworks at night, tape by day, queued inside tunnel; no new sound |
-| `districtEnter` | city.js:751 via city-logic.js:142 createAnnouncer | `{id, lap}`, once at start, then 60 m ahead | 11.2 may listen; no polling |
+| `districtEnter` | city.js:751 via city-logic.js:142 createAnnouncer | `{id,lap}` | ui.js:514 installed, no HUD/caption output (HEAD behaviour) |
 | `menu` | game.js:117 (`toMenu`) | none | city.js:760 (shared day/board/clamp/life/sheen cleanup); audio.js:117 (clears `paused`, resumes context); tools/test-skills.mjs:1024. missions.js:198's comment "toMenu emits no event" is stale |
-| `gameover` | game.js:147 | `{score, coins, distance}` | audio auto (SOUNDS `gameover`, skipped while music is on: audio.js:548); music.js:487 (closing phrase); missions.js:195; shop.js:219; vfxCore.js:456; ui.js:606; road-events.js:17 (abort/reset) |
-| `newRecord` | ui.js:608 (only when the run beat the best) | `{score}` | music.js:495 (record fanfare) |
+| `gameover` | game.js:147 | `{score, coins, distance}` | audio auto (SOUNDS `gameover`, skipped while music is on: audio.js:548); music.js:487 (closing phrase); missions.js:195; shop.js:219; vfxCore.js:456; ui.js:608; road-events.js:17 (abort/reset) |
+| `newRecord` | ui.js:610 (only when the run beat the best) | `{score}` | music.js:495 (record fanfare) |
 | `intro` | intro.js:75 start, :116 end (`skipped?`), :132 each phase | `{phase}` / `{phase:'end',skipped}` | audio.js:596; fx.js:1322; main.js:192 |
 | `lane` | player.js:129 | `{dir, lane}` | audio auto; fx.js? no `lane` handler; missions COUNTED (missions.js:166) |
 | `jump` | player.js:151; skillSpiderman2002.js:337 | `{}` | audio auto; fx.js:700; missions COUNTED (163-164) |
@@ -172,23 +175,23 @@ Audio auto-listens to **every** `SOUNDS` key except `start` and `i_*` (`audio.js
 | `stumble` | obstacles.js:496 | `{position}` | audio auto; fx.js:829; missions.js:194 (resets no-stumble run) |
 | `crash` | obstacles.js:502 | `{position}` | audio auto; fx.js:842 |
 | `coin` | obstacles.js:519; magnet.js:126 | `{position}` | audio auto; fx.js:671; missions COUNTED (163) |
-| `eventStart` | road-events.js:59 | `{kind,duration}` | later tasks 8/12/13/14 |
+| `eventStart` | road-events.js:59 | `{kind,duration}` | ui.js:514 installed, no HUD/caption output; 11.5 systems remain unenabled |
 | `strikeWarn` | road-events.js:95 | `{lanes,warn}` | later art/FX/audio |
 | `strikeSlam` | road-events.js:106 | `{lanes}` | later art/FX/audio |
 | `strikeHit` | road-events.js:116 | `{position}` | later FX/audio; shared side-hit also emits stumble |
 | `eventDodge` | road-events.js:127 | `{kind,position}` | later FX/missions/audio |
-| `eventReward` | road-events.js:157 | `{kind,coins,mult,clean,position}` | silent run-coin deposit; later FX/HUD/audio |
-| `eventEnd` | road-events.js:169 | `{kind,clean,hits,dodged,aborted}` | later FX/missions/audio |
-| `eventBonusOff` | road-events.js:71 | `{}` | event multiplier expires; later HUD/audio |
-| `rowWarn` | obstacles.js:346 | `{type, open, position}` | none yet (task 12/14) |
-| `rowPass` | obstacles.js:350 | `{type, position}` | none yet (task 12/13/14) |
+| `eventReward` | road-events.js:157 | `{kind,coins,mult,clean,position}` | director deposits run coins; ui.js:514 installed, no output/payment/score write |
+| `eventEnd` | road-events.js:169 | `{kind,clean,hits,dodged,aborted}` | ui.js:514 installed without on-screen output |
+| `eventBonusOff` | road-events.js:72 | none | ui.js:514 installed without on-screen output; multiplier still reads game.state |
+| `rowWarn` | obstacles.js:346 | `{type,open,position}` | ui.js:514 installed without caption/title (HEAD behaviour) |
+| `rowPass` | obstacles.js:350 | `{type,position}`, omitted on group hit | no caption consumer after owner decision; emitter row identity still absent |
 | `gapPatch` | obstacles.js:319 | `{position}` | none yet (task 12/14) |
 | `web` | web.js:175; sfx in skillSpiderman2002.js:220 | `{from, to}`; quiet variant may carry `{from:number,to:0}` | audio auto; fx.js:885 (quiet skipped) |
 | `venomNear` | chaser.js:177, :253 | `{}` | audio auto; fx.js:1303; music.js:455 (tension in) |
 | `venomFar` | chaser.js:166, :258 | `{}` | audio auto; fx.js:1304; music.js:461 (tension out) |
 | `caught` | chaser.js:275 | `{}` | audio auto; fx.js:859; music.js:405 (bar break + duck) |
-| `missionDone` | missions.js:147 | `{id, text}` | ui.js:435; music.js:472 (bell run, coalesced) |
-| `missionSet` | missions.js:151 | set object incl. `multiplier` | ui.js:436; music.js:481 (set chord) |
+| `missionDone` | missions.js:147 | `{id, text}` | ui.js:541 HEAD ms-toast; music.js:472 bell |
+| `missionSet` | missions.js:151 | set object incl. `multiplier` | ui.js:542 HEAD ms-banner; music.js:481 chord |
 | `ironOn` | ironspider.js:124; skillIronMan.js:220 (`sfx`) | `{}` / `{position,quiet}` | audio auto; fx.js:917 |
 | `ironOff` | ironspider.js:166; skillIronMan.js:326 (`sfx`) | `{}` / `{quiet}` | audio auto; fx.js:928 |
 | `ironSave` | ironspider.js:188 | `{positions}` | audio auto; fx.js:940 |
@@ -216,7 +219,7 @@ Audio auto-listens to **every** `SOUNDS` key except `start` and `i_*` (`audio.js
 | `tracerOff` | tracer.js:91 | `{}` / `{reset:true}` | fx.js:1294 |
 | `tracerLost` | tracer.js:138 | `{position}` | fx.js:1284 |
 | `tracerStep` | tracer.js:148 | `{temp, position}` | fx.js:1274; missions COUNTED (170) |
-| `flashBoost` | flash.js:48 | `{bonus}` | fx.js:1108; ui.js:437 |
+| `flashBoost` | flash.js:48 | `{bonus}` | fx.js:1108; ui.js:543 HEAD ms-banner |
 | `specialOn` | hero-specials.js:360, 381, 399, 419, 427; skillBatman.js:274; skillHelloKitty.js:209; skillBlackPanther.js:150 | `{mode, duration, label?}` | no listener found |
 | `specialOff` | hero-specials.js:913; skillBatman.js:488; skillHelloKitty.js:339; skillSpiderman2002.js:390; skillBlackPanther.js:288 | `{mode?, expired?}` | no listener found |
 | `hulkRoar` | hero-specials.js:359 | `{}` | audio auto |
@@ -239,7 +242,7 @@ Audio auto-listens to **every** `SOUNDS` key except `start` and `i_*` (`audio.js
 | `unibeam` | skillIronMan.js:221 | `{position}` | no listener found |
 | `unibeamEnd` | skillIronMan.js:327 | `{expired}` | no listener found |
 
-`fx.js` also listens to `start` (clear all) and `gameover` (1397-1404). `missions.js` listens to the counted events plus `pickup`, `stumble`, `gameover`, `pause` (162-196). No power-up system subscribes to the bus; power-ups call each other directly.
+fx.js still listens to start/gameover (1397-1404). UI guidance (ui.js:483-519) uses stock/control lessons only; displayed flags persist in spidey.seen.guidance (ui-onboarding.js:98,111,214). Pickups/powers/specials/districts/events never use h-caption. HEAD mission/set/flash hudFlash returns (ui.js:525-543); task-12 hooks remain installed without output (514). Missions/power-up bus behaviour is unchanged.
 
 ## 4 Player
 
@@ -393,10 +396,10 @@ A **timed ground pickup** needs all of the following touch points. `magnet.js` a
 | 8 | Per-frame | `beforePlayer(dt)` for movement/height/pull; `update(dt)` for countdown; stop on `game.halted` (magnet.js:73-117, swing.js:120-164). |
 | 9 | Main wiring | Import in `main.js` (13-24), construct after `obstacles` exists (137-167), `game.addSystem(x)`, `game.<name> = x`. Timing matters: decoy is deliberately built after chaser (152-155). |
 | 10 | 3D art | Add `create<Name>Pickup()` in `pickup-art.js`, pooled by `obstacles.registerPickup`; the builder returns `{root, update(dt)}` (e.g. magnet 994, swing 1238, decoy 1788). `warmup.js:26-33` instantiates every registered kind once. |
-| 11 | 2D icon | Add a branch to `drawPowerIcon(canvas, kind)` (pickup-art.js:811-840) and the kind to `ui.js:94` timer list. |
-| 12 | HUD markup | Add `<div class="pgauge <kind>" id="h-<kind>"><canvas></canvas><div class="track"><div class="fill"></div></div>` beside index.html:98-129. |
-| 13 | HUD CSS | Add `.pgauge.<kind> .fill` gradient beside ui.css:589-596; base gauge at 560-588. |
-| 14 | HUD read | Add `updateTimer(timers[i], st.<kind>Time)` beside ui.js:830-837; order must match ui.js:94. |
+| 11 | 2D icon | Add a drawPowerIcon branch (pickup-art.js:811-840) and a HEAD bar timers entry (ui.js:113). |
+| 12 | HUD markup | Use HEAD pgauge canvas + track/fill inside .hud-timers (index.html:98), not a ring row. |
+| 13 | HUD CSS | Use HEAD .pgauge rules (ui.css:660); no capacity or +N overflow. |
+| 14 | HUD read | Automatic: `updateHud` reads `st[key]` for every `timers` entry (`ui.js` HUD loop); give the entry its state key. |
 | 15 | FX | Add `on('<kind>On')`, `on('<kind>Off')` (and any per-tick event) beside fx.js:1054-1301. Emit with `quiet:true` via `sfx()` only when the effect draws itself (vfxCore.js:726-729). |
 | 16 | Audio (optional) | Add a `SOUNDS.<event>()` function (`audio.js:306-541`); the auto-listener at `audio.js:589-592` then subscribes it, so the name must not start with `i_`. Music ducking goes in `DUCK_SFX` (`audio-logic.js:40`), a fanfare in `ST` (`music.js:420-448`). |
 | 17 | Missions | Add the event to `COUNTED` (missions.js:162-173); the `pickup` counter is automatic (177-182). Per-frame metrics go in `MEASURED` (187-192). |
@@ -421,18 +424,18 @@ Existing timed/ground and charge power-ups:
 
 Hero specials are **not pickups**: they are activated with a web charge on a hero skin (`main.js:120-126`; `game.web.tryActivate()`).
 
-| Skin | Mode | Duration | Extra |
+| Skin | #scr-skin (index.html:191) | eleven tokens, 332px sheet, exact ribbons, measured 3D preview and immediate persistence (ui.js:222) |
 |---|---|---|---|
 | Hulk | `hulk` | 6.0 s | smash |
 | Captain America | `cap` | 8.0 s | shield surf |
 | Miles | `miles` | 7.0 s | venom blast |
 | Hello Kitty | `kitty` | 8.0 s | flying heart |
 | Batman | `batman` | 8.0 s | glide/cloak |
-| Raimi Spider-Man | `raimi` | 3.0 s | slingshot, capacity 2; one charge per activation |
+| Raimi Spider-Man | `raimi` | 2.6 s base | slingshot, capacity 2; one charge per activation; base is the measured phase sum (`SLINGSHOT_BASE_DURATION`), bought seconds extend coast only |
 | Iron Man | `ironman` | 2.2 s | unibeam |
 | Black Panther | `panther` | 5.5 s | vibranium shock |
 
-Durations and labels: `hero-specials.js:300-308`; `HERO_SKINS` at 34; activation/absorb at 336-438 and 820-881.
+Durations and labels: `hero-specials.js:300-310`; `HERO_SKINS` at 34; activation/absorb at 336-438 and 820-881. Since 11.2 task 1 every hero base above consumes the `heroSpecial` upgrade (+0.5 s/level, max 20) through `web.js:109` → `getUpgradeBonus`; delegated skills receive the effective duration (`hero-specials.js:417,425,432`).
 
 ## 9 UI
 
@@ -440,13 +443,13 @@ Durations and labels: `hero-specials.js:300-308`; `HERO_SKINS` at 34; activation
 
 | Area | DOM | Behaviour |
 |---|---|---|
-| Loader | `#loading` inline markup/CSS (index.html:17-43) | removed when `game.ready` (ui.js:877-889) |
+| Loader | `#loading` inline markup/CSS (index.html:17-43) | removed when `game.ready` (ui.js:879-891) |
 | Canvas | `#game` (51) | renderer target (main.js:55-56) |
-| HUD | `#hud` (69-144) | score/coins/mult (71-73), pause (74), web gauge (77-84), iron badge/bar (86-94), 8 power gauges (98-129), repulsor (132-135), flash (138-141) |
-| Menu | `#scr-menu` (146-171) | name, best, play, help, character, market, missions, sound row (163) |
-| Skin | `#scr-skin` (173-192) | skin cards |
-| Market | `#scr-market` (194-204) | wallet + `#mk-list` |
-| Help | `#scr-help` (206-222) | controls |
+| HUD | #hud (index.html:70) | HEAD top (71), live power/armour bars; guidance only (132), task-5 dock (139) and gift strip; no permanent band/event space |
+| Menu | #scr-menu (index.html:165) | mobile thumb layout: logo + 52px corner sound, hero, original missions, then name/best, 76px OYNA and 60px icon tiles (KARAKTER/MARKET/NASIL OYNANIR); landscape hero+sound / card / missions columns (ui.css:148,177,204); direct OYNA and optional comic (ui.js:553) |
+| Skin | #scr-skin (index.html:191) | eleven tokens, 332px sheet, exact ribbons, measured 3D preview and immediate persistence (ui.js:222) |
+| Market | #scr-market (index.html:207); paintMarket (ui.js:317) | bright 40px title + yellow coin wallet badge in one header (index.html:209, ui.css:924); fourteen rows with 60px round icon badge, 22px title, segmented level bar, value chip and 52px price (ui.css:943); landscape tabs beside title, rows in two columns (ui.css:962); preserved tab/scroll/focus and opening SARF reset |
+| Help | #scr-help (index.html:224) | four pages, hidden/inert/dots/arrows/swipe; only final ANLADIM saves helpSeen; returns without starting (ui.js:570) |
 | Pause | `#scr-pause` (224-235) | resume/restart/menu, sound row (230) |
 | Over | `#scr-over` (237-265) | score/coins/distance/best, top-5, again/market/share/menu |
 
@@ -460,17 +463,17 @@ Durations and labels: `hero-specials.js:300-308`; `HERO_SKINS` at 34; activation
 | Show | toggles `hidden`, blurs focus, repaints menu/market, resets HUD cache, repaints sound labels on menu/pause (123-133) |
 | Sound toggles | `paintToggle`/`paintSound` (473-477) write `MÜZİK: AÇIK/KAPALI`, `EFEKT: AÇIK/KAPALI` and `aria-pressed` on every `[data-music]`/`[data-sfx]`; wired through `onButton` (click + `blur()`) at 509-511, painted once at 511 and again on every screen change (132); state lives in `audio.js` |
 | Hidden page | `visibilitychange` and `pagehide` pause a running game (657-663) |
-| HUD timers | kinds `sense,magnet,bugle,spring,swing,decoy,wall,tracer` (95-100); drawn with `drawPowerIcon`; bar logic `updateTimer` 674-687 |
-| HUD update | cached DOM writes (688-877); hero special label/gauge, iron, repulsor, flash |
-| Market | `paintMarket` (158-367): 4 consumables (171-336) then upgrade rows from `SKILL_UPGRADE_CONFIG` (338-364) |
-| Missions panel | 390-420; toast/banner queue 421-437 |
+| HUD timers | HEAD sense…tracer bars (ui.js:855); all active bars wrap naturally; pause lists full names/seconds (ui.js:205) |
+| HUD update | HEAD top state/values (ui.js:869,995), x1 hidden, Bugle gold; retained pillView, r18 ability/core clocks and 4000ms gift sticker/strip; HEAD h-ironbar restored |
+| Market | #scr-market (index.html:207); paintMarket (ui.js:317) | bright 40px title + yellow coin wallet badge in one header (index.html:209, ui.css:924); fourteen rows with 60px round icon badge, 22px title, segmented level bar, value chip and 52px price (ui.css:943); landscape tabs beside title, rows in two columns (ui.css:962); preserved tab/scroll/focus and opening SARF reset |
+| Missions panel | original paintMissions (ui.js:382); three rows/stamp; HEAD hudFlash toast/banner queue (ui.js:525,541) |
 | Name | persisted on input, max 12 (107-120, 32) |
-| Start | requires non-empty name; first run opens help (440-467) |
-| Keyboard | game keys (538-556); Enter/Space start, Escape closes help; `BUTTON` targets are left to the native click |
+| Start | OYNA validates name and starts directly regardless of helpSeen (ui.js:553); optional comic never starts a run |
+| Keyboard | capture game keys (ui.js:799); help-focused arrows navigate; Enter/Space next/final, Escape closes without marking; BUTTON targets retain native click |
 | Scores | top 5 in `spidey.scores` (38-46, 559-578) |
 | Over screen | record flag, top-5 list (579-612); `gameover` listener feeds it (606) and emits `newRecord` on a record (608) |
 | Share | copies fallback text and uses `navigator.share` when present (614-656) |
-| Frame | own rAF: loader, screen, HUD (890-895) |
+| Frame | own rAF (ui.js:1133): loader, screen, guidance adapters, scheduler/paint, HUD; no event/district caption output or extra loop |
 
 `style.css` only handles the page frame; UI styling belongs in `ui.css` (style.css:1-2).
 
@@ -523,7 +526,7 @@ Power-ups without a `SOUNDS` entry (bugle, spring, swing, decoy, wall, tracer, f
 | Debug city | `?gun=<metres>` rounds to a 20 m city-only shift; score, generator and world distance stay unchanged |
 | Lighting | hemisphere + one directional sun, no shadow maps (`lights.js:1-2, 7-15`) |
 | Curved world | every material's shader patched (48-70); bend samples 36 × 6 m (24-26); `curve.update` 126; `curve.offsetAt` 157 |
-| Camera | follow, portrait fit, blocked-follow, shot blend, kick/shake (`camera.js:24-171`) |
+| Camera | chase follow/portrait fit/shot blend plus cached menu hero framing (src/camera.js:24,30,150); main owns view selection (src/main.js:221) |
 | X-ray | shared shader, `GreaterDepth`, player render group 10 (`xray.js:6-14, 35-69`) |
 | Resolution | adaptive steps `[2,1.5,1.25,1]` (`config.js:115-134`); algorithm `quality.js:9-49` |
 | Warm-up | fonts before city paint (`main.js:181`); all chunk/facade/dress/portal geometries and board shader instances, sky and all explicit city textures, every life geometry and preallocated bird/weather/spark instanceColor (`warmup.js:13`, `city-life.js:31`) |
@@ -552,13 +555,14 @@ Storage access is generally guarded; a broken save falls back to defaults. See t
 
 | Key | Writer | Reader | Shape |
 |---|---|---|---|
-| `spidey.skin` | ui.js:495 (skin button) | main.js:73-76; ui.js:28 | skin id string |
+| `spidey.skin` | ui.js:741 immediately on token tap | main.js:73-76 | unchanged skin ID string |
 | `spidey.name` | ui.js:113, 454 | ui.js:111 | string, max 12 |
-| `spidey.scores` | ui.js:568 | ui.js:40 | array of `{n,s,t}`, top 5 |
-| `spidey.helpSeen` | ui.js:465 | ui.js:456 | `'1'` |
+| `spidey.scores` | ui.js:570 | ui.js:40 | array of `{n,s,t}`, top 5 |
+| `spidey.helpSeen` | ui.js:688 final ANLADIM only, once | ui.js:91 | unchanged `'1'`; top close never writes |
+| spidey.seen.guidance | ui-onboarding.js:111,214 | ui-onboarding.js:98 | strict numeric 1 for eight guidance IDs; legacy/absent/malformed compatible, other root keys preserved |
 | `spidey.missions` | missions.js:139 on gameover/pause/visibility/pagehide (195-202) | missions.js:112 | `{set, level, items:[{id,goal,progress,done}]}` |
 | `spidey.music`, `spidey.sfx` | audio.js:23 via `saveSettings` | audio.js:17 via `loadSettings` (`audio-logic.js:1-11`) | `'1'` / `'0'`; an absent key falls back to the inverted legacy `spidey.muted`, and `spidey.muted` is rewritten on every save as `'1'` only when both toggles are off (`audio-logic.js:2-11`) |
-| `orumcek_kosusu_save` | shop.js:67 on start/gameover (204, 219) | shop.js:45; also web.js:109, ironspider.js:118 | `{totalCoins, upgrades, bankedHeroCharge, jetStarts, flashBoosters}` |
+| `orumcek_kosusu_save` | shop.js:68 `save()`; start transfer 237 / gameover 251 | shop.js:43 `load()` only; web.js/ironspider.js read the validated level via `getUpgradeBonus` (shop.js:99), no raw JSON | `{totalCoins, upgrades, bankedHeroCharge, jetStarts, flashBoosters}` |
 | `spidey.iron` | ironspider.js:49; shop.js:129 | ironspider.js:39; shop.js:8/109 | integer core count |
 | `orumcek_kosusu_iron_count` | ironspider.js:50; shop.js:130 | ironspider.js:39; shop.js:109 | legacy mirror |
 
@@ -647,7 +651,7 @@ These are assertion scripts, not a test runner: they print `OK` / `FAIL` and set
 - The music voice pool is sized by `navigator.hardwareConcurrency` (36 on ≤4 cores, else 44), so note density is device-dependent (`audio-logic.js:38`, `music.js:65`).
 - `music.js` keeps its own 25 ms `setInterval` running for the life of the page; it no-ops while the context is not running (`music.js:66, 349`).
 - Pickups without a `SOUNDS` key are silent; see §10.
-- The market upgrade list is driven by object key order; adding a key changes both menu order and save validation (`shop.js:12-23, 54-59`; `ui.js:337`).
+- The market upgrade panel follows config key order; adding a key affects menu order and save validation (src/shop.js:12,54; src/ui.js:274). Four consumables and ten upgrades are built once; purchases repaint in place, opening resets SARF (src/ui.js:235,269,309; index.html:215; ui.css:582).
 - `PLAN.md` §11.3-11.6 describes city/day-cycle/road-event roadmaps; this map only covers code that exists in `src/` (PLAN.md:213-266).
 - Not mapped in this pass: `README.md`, `AGENTS.md`, `viewer.html`, `tasarim/11-1-ses-muzik.md`, `tasarim/proto/*`, and the exact line ranges of `pickup-art.js` intermediate builders (247-810 were skimmed in the earlier pass, not re-read here).
 
@@ -658,14 +662,14 @@ This section is current code evidence, not implementation of the proposed 11.2 d
 | Correction / clarification | Verified source |
 |---|---|
 | Three costume-only skins (spider/gwen/mcu) retain common web zip, capacity3. Eight unique heroes replace web with a special; Raimi capacity2, cost1, others capacity1. A cartridge fills to the selected cap. | web.js:46–55,82–86,99–138; skillSpiderman2002.js:198–205 |
-| Double action prioritizes a charged unique hero ability; only otherwise Iron Spider. Existing help's unconditional “Çift dokun: Iron Spider” is misleading. Explicit h-iron click always calls iron.activate. | main.js:120–126; index.html:216; ui.js:531–533 |
-| Iron Spider duration upgrades ARE read: 12 s + level×0.5. Raw read checks finite positive level but does not clamp the direct saved value to shop max20. | ironspider.js:116–122 |
-| Hero duration upgrade is read in web.js, then partly lost at delegated skill entry: Iron Man fixed2.2, Panther fixed5.5, Raimi fixed phase clocks. Kitty/Batman receive dur; Hulk/Cap/Miles use parent dur. Parent Raimi remaining is not decremented in its mode branch. | web.js:107–137; hero-specials.js:401–435,493–503; skillIronMan.js:200–205; skillBlackPanther.js:115–122; skillSpiderman2002.js:198–218 |
-| shop.start transfers banked charge after run reset and clears ALL bank stock; no per-hero first-run gift currently exists. 11.2 proposes preserving untransferred paid stock. | shop.js:204–216; game.js:94–105,226–249 |
-| h-web empty tap silently attempts activation and does nothing today; no ready/empty explanatory state. | ui.js:514–523; web.js:99–105 |
-| OYNA currently opens help before first run if helpSeen!=1. Proposed opt-in comic is a behaviour change. | ui.js:450–466 |
-| Menu/skin are full-screen overlays on the chase scene; no dedicated selection stage camera exists. All11 roots are already built and reused. game.scene/camera/cameraRig are assigned. | main.js:71–79,127–137,176–178; camera.js:76–171 |
-| Existing index contains a repulsor img URL ironman-icon.png, contrary to the file-free art direction; 11.2 must replace this reference with existing drawn icon, not add an image. | index.html:133 |
-| Final narrow recheck during concurrent11.5 work: rowWarn/rowPass emitters now exist, and eventKind/eventTime/eventBonusTime plus mult.event are defined. No full event-director integration is claimed by11.2. Shared spidey.seen/component remain proposed11.2 work. | obstacles.js:342–351; game.js:33–45; tasarim/11-5-olaylar.md:D.4–D.6 |
+| Double action prioritizes a charged unique hero ability; otherwise Iron Spider. Task11 help now states the same rule; explicit h-iron always calls iron.activate. | main.js:120–126; index.html:229; ui.js:792 |
+| Iron Spider duration upgrades ARE read: 12 s + level×0.5. Since 11.2 task 1 the level comes from `getUpgradeBonus('ironSpider')` (shop.js:97), which reads the load()-validated 0..20 band — the old unclamped raw JSON read is gone. | ironspider.js:117; shop.js:97 |
+| Hero duration upgrade now reaches every delegated clock (11.2 task 1): web.js:109 adds `getUpgradeBonus('heroSpecial')`, Iron Man/Panther/Raimi `activate(dur)` set their own max/remaining (skillIronMan.js:201, skillBlackPanther.js:116, skillSpiderman2002.js:208), Kitty/Batman already received dur, Hulk/Cap/Miles use parent dur. Parent Raimi mirrors the delegated remaining AND max each frame (hero-specials.js:497-498); landing stays the authority. Raimi bought seconds hover as coast (skillSpiderman2002.js:259), anticipation/launch force fixed. | web.js:109,122-125; hero-specials.js:417,425,432,495-501; skillIronMan.js:201-210; skillBlackPanther.js:116-126; skillSpiderman2002.js:205-206,259 |
+| Since 11.2 task 3, shop.start (`applyStartGrants`) grants a once-per-hero first-run gift (+1; eight whitelisted heroes only, costumes none) BEFORE a bank-preserving transfer: the bank is decremented by the amount actually moved up to the selected cap (Raimi 2 / hero 1 / costume 3), never cleared wholesale. Gift result on `state.heroGift` (cleared every start); claims persist in `spidey.gifts`, separate from `spidey.seen`; corrupt/blocked storage degrades to empty claims + in-page dedup. | shop.js:66,214–247; ui-onboarding.js:8,15–17,31–41; game.js:94–105,226–249 |
+| Since 11.2 task 5 the h-web tap routes by truth state: ready calls tryActivate; empty shakes 180ms with ŞARJ YOK on the button; active/blocked do nothing. No empty caption after owner decision. | ui.js:681,686; ui-onboarding.js:28-56 |
+| Since 11.2 task7 OYNA validates name and starts directly regardless of helpSeen; help stays optional. Original paintMissions and mission data remain intact. | src/ui.js:374,555; index.html:168; ui.css:148; tools/test-ui-hud-qa.mjs:554 |
+| Since 11.2 task9 main owns game.setMenuView and reuses all eleven roots. Menu uses actual DOM band; old selection screen only previews in safe measured top space, otherwise skips until task10. FOV35, yaw envelope fit1.18, cached visible-mesh bounds, .08/.22 spin, .18s tween; transforms/visibility/FOV/viewport restored before intro. | src/main.js:219,221,274; src/camera.js:24,30,135; src/ui.js:169,548 |
+| Since 11.2 task 4 the jet button draws `drawPowerIcon('ironSpider')` into its canvas; no `<img>`/PNG reference remains (the unused root file `ironman-icon.png` was not deleted). | index.html:146; ui.js jet canvas |
+| 11.2 tasks10–12 retain eleven tokens and the optional comic. Owner decision removes district/event/row caption output and reserved title; optional hooks stay installed. 11.5 auto integration remains unenabled; row identity is no longer needed by HUD. | src/ui.js:514; tools/test-ui-hud-qa.mjs:809 |
 
-The duration values in §8 are nominal bases. They are not proof that every delegated clock consumes upgrades. §8's generic recipe “use getEffectiveSkillDuration” is a rule for new ground powers; current web/iron code instead reads saved levels directly.
+The duration values in §8 are nominal bases; since 11.2 task 1 every delegated hero clock and Iron Spider consume the bought level through `getUpgradeBonus` (shop.js:97), which reads the load()-validated 0..20 band rather than raw JSON. Raimi's §8 base is the measured phase sum (2.6 s), and its upgrade extends coast only. §8's generic recipe “use getEffectiveSkillDuration” remains the rule for new ground powers.

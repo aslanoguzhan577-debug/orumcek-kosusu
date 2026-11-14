@@ -2,6 +2,7 @@
 // Senior QA Simulation & Verification Test Suite for 8 Hero Special Abilities
 
 import * as THREE from 'three';
+import { mockCanvas } from './mock-canvas.mjs';
 
 // ------------------------------------------------------------------ BROWSER & DOM ENVIRONMENT MOCK
 class MockDOMElement {
@@ -56,20 +57,7 @@ global.addEventListener = () => {};
 global.removeEventListener = () => {};
 global.document = {
   createElement(tag) {
-    if (tag === 'canvas') {
-      return {
-        width: 128, height: 128,
-        getContext: () => ({
-          createRadialGradient: () => ({ addColorStop: () => {} }),
-          fillRect: () => {},
-          clearRect: () => {},
-          beginPath: () => {},
-          arc: () => {},
-          fill: () => {},
-          stroke: () => {},
-        }),
-      };
-    }
+    if (tag === 'canvas') return mockCanvas();
     return new MockDOMElement(tag);
   },
   getElementById(id) {
@@ -83,6 +71,11 @@ global.document = {
 };
 global.localStorage = mockStorage;
 global.matchMedia = () => ({ matches: false });
+
+// Seed a fat wallet before any src import: shop.js captures load() once at module init,
+// so the upgrade-buying matrix below must find coins already in storage. upgrades:{} keeps
+// every level at 0, so Sections 1-4 run exactly as before.
+mockStorage.setItem('orumcek_kosusu_save', JSON.stringify({ totalCoins: 5000000, upgrades: {}, bankedHeroCharge: 0, jetStarts: 0, flashBoosters: 0 }));
 
 // Catch and assert zero unexpected console.errors
 const capturedErrors = [];
@@ -98,12 +91,15 @@ const { WebPowerup } = await import('../src/powerups/web.js');
 const { IronSpiderPowerup } = await import('../src/powerups/ironspider.js');
 const { createHelloKittySkill, HEART_SVG_ICON } = await import('../src/powerups/skillHelloKitty.js');
 const { createBatmanSkill, BAT_SVG_ICON } = await import('../src/powerups/skillBatman.js');
-const { createSpiderman2002Skill, SLINGSHOT_SVG_ICON } = await import('../src/powerups/skillSpiderman2002.js');
+const { createSpiderman2002Skill, SLINGSHOT_SVG_ICON, SLINGSHOT_BASE_DURATION } = await import('../src/powerups/skillSpiderman2002.js');
 const { createIronManSkill, UNIBEAM_SVG_ICON } = await import('../src/powerups/skillIronMan.js');
 const { createBlackPantherSkill, VIBRANIUM_SVG_ICON } = await import('../src/powerups/skillBlackPanther.js');
 const { shatterObstacle, activeDebrisSystems } = await import('../src/vfxCore.js');
 const { game } = await import('../src/game.js');
 const { events } = await import('../src/events.js');
+// Same singleton web.js bound getUpgradeBonus to: buying here moves the real bonus.
+const shop = await import('../src/shop.js');
+const { CONFIG } = await import('../src/config.js');
 
 // ------------------------------------------------------------------ TEST HARNESS
 const results = [];
@@ -133,6 +129,13 @@ function assertEqual(actual, expected, message) {
 function assertInRange(val, min, max, message) {
   if (val < min || val > max || Number.isNaN(val)) {
     throw new Error(`${message || 'Out of range'}: expected [${min}, ${max}], got ${val}`);
+  }
+}
+
+// Bases like 2.6 / 2.2 / 5.5 are not exact binary floats: compare durations with a tolerance.
+function assertClose(actual, expected, message, epsilon = 1e-9) {
+  if (!(Math.abs(actual - expected) <= epsilon)) {
+    throw new Error(`${message || 'Not close'}: expected ${expected} ±${epsilon}, got ${actual}`);
   }
 }
 
@@ -190,7 +193,8 @@ function createMockGameEnvironment(initialSkin = 'spider') {
     generator: {
       addExtra() {},
     },
-    registerPickup() {},
+    _pickups: {},
+    registerPickup(kind, cfg) { this._pickups[kind] = cfg; },
     remove(ob) {
       const idx = this.active.indexOf(ob);
       if (idx !== -1) {
@@ -317,7 +321,7 @@ test('1. HULK: Smash activation, obstacle obliteration, stumble immunity, countd
   assert(hs.active === true, 'Hulk is active');
   assertEqual(hs.mode, 'hulk', 'Hulk mode');
   assertEqual(hs.timeRemaining, 6.0, 'Hulk duration 6.0s');
-  assert(hs.gammaAura.root.visible === true, 'Hulk gamma aura visible');
+  assert(hs.hulk.kTo === 1.12 && hs.hulk.model === env.player.model, 'Hulk smash scale engaged (kTo 1.12, model bound)');
   assertEqual(game.state.webCharges, 0, 'Hulk charges consumed to 0');
 
   // Key spam protection: immediate re-activation must fail safely
@@ -331,10 +335,14 @@ test('1. HULK: Smash activation, obstacle obliteration, stumble immunity, countd
   hs.update(0.1);
   assertEqual(env.player.overrideState, null, 'Stumble cleared by Hulk smash');
 
-  // Active smash radius obstacle obliteration test
+  // Active smash radius obstacle obliteration: the shipped Hulk crouches, hops, then slams on
+  // landing (beforePlayer drives the crouch timer); only the slam/run phase runs the smash reach.
+  hs.beforePlayer(0.12);          // crouch release -> power leap, phase 'air'
+  env.player.vy = -1;             // touchdown
+  env.player.grounded = true;
   const testObstacle = { x: 0, z: -3.0, length: 1.0, type: 'car' };
   env.obstacles.active.push(testObstacle);
-  hs.update(0.1);
+  hs.update(0.1);                 // slam flattens everything in reach
   assertEqual(env.obstacles.active.length, 0, 'Obstacle pulverized by Hulk active radius');
 
   // Direct absorbHit test (simulating head-on obstacle crash)
@@ -348,7 +356,7 @@ test('1. HULK: Smash activation, obstacle obliteration, stumble immunity, countd
   // Countdown & Clean Expiry
   hs.update(6.0);
   assert(hs.active === false, 'Hulk expired after 6s');
-  assert(hs.gammaAura.root.visible === false, 'Gamma aura hidden on expiry');
+  assert(hs.hulk.kTo === 1, 'Hulk smash scale released on expiry (kTo back to 1)');
   assert(env.obstacles.graceTime >= 0.5, 'Safety grace period 0.5s granted on Hulk expiry');
 
   // Memory cleanup
@@ -371,7 +379,7 @@ test('2. CAPTAIN AMERICA: 0.32m hover, arm shield toggle, obstacle absorption wi
   assert(hs.active === true, 'Cap active');
   assertEqual(hs.mode, 'cap', 'Cap mode');
   assertEqual(hs.timeRemaining, 8.0, 'Cap duration 8.0s');
-  assert(hs.shieldBoard.root.visible === true, 'Vibranium shield board visible');
+  assert(hs.shield.root.visible === true, 'Vibranium shield board visible');
   assert(armShield.visible === false, 'Arm shield hidden during surfing');
 
   // Key spam protection
@@ -396,6 +404,7 @@ test('2. CAPTAIN AMERICA: 0.32m hover, arm shield toggle, obstacle absorption wi
   assert(absorbed === true, 'Cap absorbHit returns true');
   assert(hs.active === false, 'Surfing safely terminated on impact');
   assertEqual(env.obstacles.active.length, 0, 'Crash obstacle cleared');
+  hs.update(0.4); // the 0.38s shield flip-up exit animation must finish before the forearm shield returns
   assert(armShield.visible === true, 'Arm shield restored to character forearm');
   assert(env.obstacles.graceTime >= 1.5, 'Cap 1.5s vibranium gong grace granted');
 
@@ -410,11 +419,15 @@ test('3. MILES: Speed boost (+10 m/s), lightning crackle, venom nova shockwave a
   game.state.webCharges = 1;
   game.state.speed = 18;
 
+  // the real game hands Miles a joint rig via prepare(); supply it so the arcs have a skeleton to trace
+  const j = () => new THREE.Object3D();
+  hs.milesFx.rig = { shoulderR: j(), elbowR: j(), hand: j(), shoulderL: j(), elbowL: j(), hipR: j(), kneeR: j(), hipL: j(), kneeL: j() };
+
   assert(env.webPowerup.tryActivate() === true, 'Miles activate success');
   assert(hs.active === true, 'Miles active');
   assertEqual(hs.mode, 'miles', 'Miles mode');
   assertEqual(hs.timeRemaining, 7.0, 'Miles duration 7.0s');
-  assert(hs.bioElectric.root.visible === true, 'Bio-electricity visible');
+  assert(hs.arcs.core.visible === true, 'Bio-electricity visible');
   assertEqual(game.speedOverride, 28, 'Speed boosted by exactly +10 m/s (18 -> 28)');
 
   // Key spam test
@@ -481,44 +494,50 @@ test('4. HELLO KITTY: Smoothstep rise to 3.6m floorY, barrier/train clearance, h
   hs.dispose();
 });
 
-// 5. BATMAN GECE PELERINI (800 METRE) SIMULATION
-test('5. BATMAN: Strictly distance-governed 800m glide, aerodynamic pitch 0.52 rad, obstacle strike & cleanup', () => {
+// 5. BATMAN GECE PELERINI (8 SANIYE) SIMULATION
+test('5. BATMAN: Time-governed 8s glide, aerodynamic pitch 0.52 rad, obstacle strike & cleanup', () => {
   const env = createMockGameEnvironment('batman');
   const hs = env.heroSpecials;
   game.state.webCharges = 1;
-  game.state.distance = 150; // starts at distance 150m
+
+  // the glide clock advances in beforePlayer(dt); update(dt) mirrors remaining/progress and expires
+  const advanceTo = (target) => {
+    while (hs.skills.batman.elapsed < target - 1e-9) {
+      const dt = Math.min(0.1, target - hs.skills.batman.elapsed);
+      hs.beforePlayer(dt);
+      hs.update(dt);
+    }
+  };
 
   assert(env.webPowerup.tryActivate() === true, 'Batman activate success');
   assert(hs.active === true, 'Batman active');
-  assertEqual(hs.skills.batman.startDistance, 150, 'Batman startDistance set to 150m');
-  assertEqual(hs.skills.batman.maxDistance, 800, 'Batman maxDistance set to 800m');
+  assertEqual(hs.skills.batman.maxTime, 8, 'Batman glide maxTime 8s');
+  assertEqual(hs.skills.batman.elapsed, 0, 'Batman elapsed starts at 0');
   assert(hs.skills.batman.capeGroup.visible === true, '24x12 Bat-wing mantle visible');
 
   // Key spam protection
   assert(env.webPowerup.tryActivate() === false, 'Batman spam blocked');
 
-  // Update frame with flight progression to complete takeoff and apply aerodynamic forward pitch
-  game.state.distance = 250;
-  for (let i = 0; i < 5; i++) hs.update(0.1);
+  // Takeoff completes (0.8s) and the aerodynamic forward pitch settles at ~0.52 rad
+  advanceTo(1.0);
   assertInRange(env.player.root.rotation.x, 0.45, 0.54, 'Batman aerodynamic forward pitch ~0.52 rad');
 
-  // Progress at 550m (traveled 400m -> exactly 50% progress remaining)
-  game.state.distance = 550;
-  hs.update(0.1);
-  assert(hs.active === true, 'Batman still gliding at 400m traveled');
-  assertInRange(hs.timeRemaining, 395, 405, 'Batman 400m distance remaining');
-  assertInRange(hs.skills.batman.getProgress(550), 0.49, 0.51, 'Batman progress 50%');
+  // At 4s elapsed (half of the 8s glide): exactly 50% progress remaining
+  advanceTo(4.0);
+  assert(hs.active === true, 'Batman still gliding at 4s elapsed');
+  assertInRange(hs.timeRemaining, 3.9, 4.1, 'Batman 4s of glide remaining');
+  assertInRange(hs.skills.batman.progress, 0.49, 0.51, 'Batman progress 50%');
 
-  // At 950m traveled (150 + 800 = 950m), glide must finish cleanly
-  game.state.distance = 950;
-  hs.update(0.1);
-  assert(hs.active === false, 'Batman glide finished at exactly 800m');
+  // At 8s elapsed the glide must finish cleanly
+  advanceTo(8.0);
+  hs.beforePlayer(0.016);
+  hs.update(0.016);
+  assert(hs.active === false, 'Batman glide finished at exactly 8s');
   assertEqual(env.player.root.rotation.x, 0, 'Player rotation smoothly restored to 0');
   assert(env.obstacles.graceTime >= 0.5, 'Batman expiry grace granted');
 
   // Reset and test collision absorption
   game.state.webCharges = 1;
-  game.state.distance = 1000;
   env.webPowerup.tryActivate();
   assert(hs.active === true, 'Batman activated for crash test');
 
@@ -546,7 +565,7 @@ test('6. RAIMI: 2 charges, slingshot anticipation (0.3s) & launch, parabolic cle
   assertEqual(hs.skills.raimi.charges, 1, 'Raimi charges decremented from 2 to 1');
   assertEqual(game.state.webCharges, 1, 'game.state.webCharges synced to 1');
   assertEqual(hs.skills.raimi.phase, 'anticipation', 'Raimi in anticipation phase');
-  assertInRange(env.player.root.rotation.x, -0.65, -0.55, 'Raimi lean backward tense catapult pose (-0.6)');
+  assertInRange(env.player.root.rotation.x, -0.4, -0.3, 'Raimi lean backward tense catapult pose (-0.35)');
 
   // Key spam protection during active slingshot jump: MUST return false
   assert(env.webPowerup.tryActivate() === false, 'Raimi spam during flight blocked');
@@ -617,19 +636,20 @@ test('7. IRON MAN: 3-layer Unibeam (200m sweep), arc reactor chest flare, obstac
   assert(env.webPowerup.tryActivate() === true, 'Iron Man activate success');
   assert(hs.active === true, 'Iron Man active');
   assertEqual(hs.timeRemaining, 2.2, 'Iron Man duration 2.2s');
-  assert(hs.skills.ironman.beam.root.visible === true, '3-layer Unibeam visible');
+  assert(hs.skills.ironman.root.visible === false, 'Unibeam held during the 0.3s lock-on');
 
   // Key spam protection
   assert(env.webPowerup.tryActivate() === false, 'Iron Man spam blocked');
 
-  // Continuous laser sweep: update visual and laser sweep
-  hs.skills.ironman.update(0.1, 0.05);
-  assert(hs.skills.ironman.chestGroup.visible === true, 'Arc reactor chest VFX visible');
+  // Lock-on ends at 0.3s: the beam fires, the arc reactor chest flare appears
+  hs.skills.ironman.update(0, 0.35);
+  assert(hs.skills.ironman.root.visible === true, '3-layer Unibeam visible after fire');
+  assert(hs.skills.ironman.flare.visible === true && hs.skills.ironman.flare.scale.x > 0, 'Arc reactor chest flare visible');
 
   const distantCar = { x: 0, z: -50, length: 2.0, type: 'car' };
   const nearBar = { x: 1.5, z: -10, length: 1.0, type: 'low' };
   env.obstacles.active.push(distantCar, nearBar);
-  hs.skills.ironman.update(0.1, 0.05);
+  hs.skills.ironman.update(0.4, 0.05);
   assertEqual(env.obstacles.active.length, 0, 'Obstacles swept and pulverized by 200m Unibeam');
 
   // Collision absorption test
@@ -642,7 +662,7 @@ test('7. IRON MAN: 3-layer Unibeam (200m sweep), arc reactor chest flare, obstac
 
   // Deactivate
   hs.skills.ironman.deactivate(true);
-  assert(hs.skills.ironman.beam.root.visible === false, 'Beam hidden on deactivation');
+  assert(hs.skills.ironman.root.visible === false, 'Beam hidden on deactivation');
   assert(env.obstacles.graceTime >= 1.5, 'Unibeam end grace period granted');
 
   hs.reset();
@@ -659,8 +679,8 @@ test('8. BLACK PANTHER: Expanding icosahedron dome, hex rings, lightning arcs, 1
   assert(hs.active === true, 'Panther active');
   assertEqual(hs.timeRemaining, 5.5, 'Panther duration 5.5s');
   assert(game.speedOverride != null, 'Panther speedOverride active');
-  assert(hs.skills.panther.root.visible === true, 'Vibranium shockwave root visible');
-  assert(hs.skills.panther.innerDomeMesh.visible === true, 'Icosahedron dome visible');
+  assert(hs.skills.panther.active === true, 'Vibranium kinetic shockwave engaged');
+  assert(hs.skills.panther.charge > 0 && hs.skills.panther.fade === 1, 'Kinetic charge building, overlay fully present');
 
   // Key spam protection
   assert(env.webPowerup.tryActivate() === false, 'Panther spam blocked');
@@ -692,7 +712,7 @@ test('8. BLACK PANTHER: Expanding icosahedron dome, hex rings, lightning arcs, 1
   hs.skills.panther.update(5.5);
   assert(hs.skills.panther.active === false, 'Panther expired cleanly after 5.5s');
   assert(game.speedOverride === null, 'Panther speedOverride cleared after expiry');
-  assert(hs.skills.panther.root.visible === false, 'Panther visual root hidden');
+  assert(hs.skills.panther.active === false && hs.skills.panther.timeRemaining === 0, 'Panther kinetic skill switched off on expiry');
 
   hs.reset();
   hs.dispose();
@@ -790,6 +810,212 @@ test('SVG Icons and unicode badges are valid and defined for all 8 heroes', () =
   assert(SLINGSHOT_SVG_ICON.includes('<svg') && SLINGSHOT_SVG_ICON.includes('</svg>'), 'SLINGSHOT_SVG_ICON is valid SVG');
   assert(UNIBEAM_SVG_ICON.includes('<svg') && UNIBEAM_SVG_ICON.includes('</svg>'), 'UNIBEAM_SVG_ICON is valid SVG');
   assert(VIBRANIUM_SVG_ICON.includes('<svg') && VIBRANIUM_SVG_ICON.includes('</svg>'), 'VIBRANIUM_SVG_ICON is valid SVG');
+});
+
+// ------------------------------------------------------------------ SECTION 4B: REAL UPGRADED DURATIONS
+// Task 11.2.1: the bought level must lengthen the real skill clock, not a label. These drive the
+// shipped skills end-to-end through web.tryActivate (which adds getUpgradeBonus) and the parent ring.
+console.log('\n--- TEST SECTION 4B: UPGRADED HERO DURATIONS, RING CLOCK & CHARGE COST ---');
+
+const HERO_BASE = { hulk: 6, cap: 8, miles: 7, kitty: 8, batman: 8, raimi: SLINGSHOT_BASE_DURATION, ironman: 2.2, panther: 5.5 };
+const HERO_ORDER = ['hulk', 'cap', 'miles', 'kitty', 'batman', 'raimi', 'ironman', 'panther'];
+const DELEGATED = ['kitty', 'batman', 'raimi', 'ironman', 'panther'];
+const DT = 1 / 60;
+
+// Read the ring (and the delegated skill) right after a real activation at the current bought level.
+function checkHeroDuration(skin, bonus, tag) {
+  const env = createMockGameEnvironment(skin);
+  const hs = env.heroSpecials;
+  game.state.webCharges = skin === 'raimi' ? 2 : 1;
+  assert(env.webPowerup.tryActivate() === true, `${tag}: ${skin} activates`);
+  const expected = HERO_BASE[skin] + bonus;
+  assertClose(hs.maxTime, expected, `${tag}: ${skin} ring maxTime`, 1e-6);
+  assertClose(hs.timeRemaining, expected, `${tag}: ${skin} ring remaining`, 1e-6);
+  if (DELEGATED.includes(skin)) {
+    const s = hs.skills[skin];
+    assertClose(s.maxTime, expected, `${tag}: ${skin} delegated maxTime`, 1e-6);
+    assertClose(s.timeRemaining, expected, `${tag}: ${skin} delegated remaining`, 1e-6);
+  }
+  hs.reset(); hs.dispose();
+}
+
+// Advance the parent ring (beforePlayer + update, the real loop order) down to a target remaining.
+// Fixed frame dt like the real loop: the last step overshoots and the source clamps to 0, so the
+// skill actually deactivates (an adaptive dt = remaining can leave float dust above 0 that never ends).
+function driveClock(hs, targetRemaining) {
+  let guard = 0;
+  while (hs.active && hs.timeRemaining > targetRemaining + 1e-9 && guard++ < 200000) {
+    hs.beforePlayer(DT);
+    hs.update(DT);
+  }
+}
+
+test('4B.1 Raimi base arc measures SLINGSHOT_BASE_DURATION (anticipation + flight + cushioned landing)', () => {
+  const env = createMockGameEnvironment('raimi');
+  const hs = env.heroSpecials, p = env.player;
+  game.state.webCharges = 2;
+  assert(hs.activate('raimi', SLINGSHOT_BASE_DURATION) === true, 'raimi base activates');
+  let elapsed = 0, guard = 0;
+  while (hs.active && guard++ < 2000) {
+    hs.beforePlayer(DT);
+    if (!p.grounded) { // the mock player has no update(): inject the real gravity step
+      p.vy -= CONFIG.gravity * p.gravityScale * DT;
+      p.y += p.vy * DT;
+      if (p.y <= p.floorY) { p.y = p.floorY; p.vy = 0; p.grounded = true; }
+    }
+    hs.update(DT);
+    elapsed += DT;
+  }
+  assert(!hs.active, 'raimi base arc completed');
+  assertClose(elapsed, SLINGSHOT_BASE_DURATION, 'measured arc == verified base phase sum', DT + 1e-9);
+  hs.reset(); hs.dispose();
+});
+
+test('4B.2 All 8 heroes report base / base+0.5 / base+10 at upgrade lv0 / lv1 / lv20', () => {
+  assertEqual(shop.getPlayerData().upgrades.heroSpecial, 0, 'heroSpecial starts lv0');
+  for (const skin of HERO_ORDER) checkHeroDuration(skin, 0, 'lv0');
+  assert(shop.buyUpgrade('heroSpecial') === true, 'buy heroSpecial lv1');
+  assertEqual(shop.getPlayerData().upgrades.heroSpecial, 1, 'heroSpecial now lv1');
+  for (const skin of HERO_ORDER) checkHeroDuration(skin, 0.5, 'lv1');
+  for (let i = 0; i < 19; i++) assert(shop.buyUpgrade('heroSpecial') === true, `buy heroSpecial lv${i + 2}`);
+  assertEqual(shop.getPlayerData().upgrades.heroSpecial, 20, 'heroSpecial now lv20');
+  for (const skin of HERO_ORDER) checkHeroDuration(skin, 10, 'lv20');
+  assert(shop.buyUpgrade('heroSpecial') === false, 'heroSpecial capped at lv20');
+});
+
+test('4B.3 Past original duration but before extended end: active; past new end: inactive (lv20)', () => {
+  for (const skin of HERO_ORDER) {
+    if (skin === 'raimi') continue; // the arc/landing is the authority for raimi, covered in 4B.4
+    const env = createMockGameEnvironment(skin);
+    const hs = env.heroSpecials;
+    game.state.webCharges = 1;
+    assert(env.webPowerup.tryActivate() === true, `${skin} lv20 activates`);
+    const base = HERO_BASE[skin], extended = base + 10;
+    driveClock(hs, extended - (base + 1)); // stop with 9s left: elapsed base+1, past the original end
+    assert(hs.active === true, `${skin} still active past its original duration`);
+    assertClose(hs.timeRemaining, 9, `${skin} ~9s remaining`, 0.05);
+    if (DELEGATED.includes(skin)) {
+      const s = hs.skills[skin];
+      assertClose(hs.timeRemaining, s.timeRemaining, `${skin} ring == delegated remaining`, DT + 1e-6);
+      assertClose(hs.maxTime, s.maxTime, `${skin} ring == delegated max`, DT + 1e-6);
+    }
+    driveClock(hs, 0);
+    assert(hs.active === false, `${skin} inactive past its extended end`);
+    hs.reset(); hs.dispose();
+  }
+});
+
+test('4B.4 Raimi bought seconds hover as coast: active past base, ring tracks delegated, lands clean (lv20)', () => {
+  const env = createMockGameEnvironment('raimi');
+  const hs = env.heroSpecials, s = hs.skills.raimi, p = env.player;
+  game.state.webCharges = 2;
+  assert(env.webPowerup.tryActivate() === true, 'raimi lv20 activates');
+  assertClose(s.maxTime, SLINGSHOT_BASE_DURATION + 10, 'raimi delegated maxTime = base+10', 1e-6);
+  assertClose(hs.maxTime, SLINGSHOT_BASE_DURATION + 10, 'raimi ring maxTime = base+10', 1e-6);
+  let guard = 0;
+  while (s.phase === 'anticipation' && guard++ < 200) { hs.beforePlayer(DT); hs.update(DT); }
+  assertEqual(s.phase, 'flight', 'raimi reached flight');
+  // force the descent condition that flips flight -> landing, then prime the coast hover
+  p.vy = -1; p.y = p.floorY + 0.5; p.grounded = false;
+  hs.beforePlayer(DT);
+  assertEqual(s.phase, 'landing', 'raimi entered landing');
+  hs.beforePlayer(DT);
+  assertEqual(p.gravityScale, 0, 'coast hover zeroes gravity while bought seconds remain');
+  let frames = 0;
+  while (p.gravityScale === 0 && frames++ < 3000) {
+    hs.beforePlayer(DT);
+    if (!p.grounded) {
+      p.vy -= CONFIG.gravity * p.gravityScale * DT;
+      p.y += p.vy * DT;
+      if (p.y <= p.floorY) { p.y = p.floorY; p.vy = 0; p.grounded = true; }
+    }
+    hs.update(DT);
+  }
+  assert(frames > 300, 'coast hovered for the bought seconds, not a single frame');
+  assert(s.active === true, 'raimi still active after the coast');
+  assert(hs.active === true, 'ring still active after the coast');
+  assertClose(hs.timeRemaining, s.timeRemaining, 'ring == delegated remaining during coast', DT + 1e-6);
+  assertClose(hs.maxTime, s.maxTime, 'ring == delegated max during coast', DT + 1e-6);
+  // the landing stays the authority that ends the arc
+  p.grounded = true; p.y = p.floorY; p.vy = -6;
+  hs.beforePlayer(DT);
+  hs.update(DT);
+  assert(s.active === false, 'raimi deactivated on landing');
+  assert(hs.active === false, 'ring deactivated on landing');
+  assertEqual(game.speedOverride, null, 'speed override cleared on landing');
+  hs.reset(); hs.dispose();
+});
+
+test('4B.5 Iron Spider runtime duration 12 / 12.5 / 22 at lv0 / lv1 / lv20', () => {
+  const env = createMockGameEnvironment('spider');
+  const ironModel = { root: new THREE.Group(), setGrabTarget() {} };
+  const iron = new IronSpiderPowerup({ player: env.player, obstacles: env.obstacles, chaser: env.chaser, ironModel });
+  const expected = [12, 12.5, 22];
+  assertEqual(shop.getPlayerData().upgrades.ironSpider, 0, 'ironSpider starts lv0');
+  for (let i = 0; i < 3; i++) {
+    if (i === 1) assert(shop.buyUpgrade('ironSpider') === true, 'buy ironSpider lv1');
+    if (i === 2) for (let k = 0; k < 19; k++) assert(shop.buyUpgrade('ironSpider') === true, `buy ironSpider lv${k + 2}`);
+    iron.reset();
+    game.state.mode = 'running'; game.halted = false;
+    env.player.controlsLocked = false;
+    game.state.ironCount = 5;
+    assert(iron.activate() === true, `iron activates at level index ${i}`);
+    assertClose(game.state.ironTime, expected[i], `iron runtime duration ${expected[i]}`, 1e-6);
+    iron.reset();
+  }
+  assert(shop.buyUpgrade('ironSpider') === false, 'ironSpider capped at lv20');
+  iron.reset();
+});
+
+test('4B.6 Blocked activation consumes 0 charges, success consumes exactly 1', () => {
+  let env = createMockGameEnvironment('hulk');
+  game.state.webCharges = 1;
+  assert(env.webPowerup.tryActivate() === true, 'hulk success');
+  assertEqual(game.state.webCharges, 0, 'hulk success consumed exactly 1');
+  assert(env.webPowerup.tryActivate() === false, 'hulk spam blocked while active');
+  assertEqual(game.state.webCharges, 0, 'hulk spam consumed 0');
+  env.heroSpecials.reset(); env.heroSpecials.dispose();
+
+  const blocks = [
+    ['halted', () => { game.halted = true; }],
+    ['controlsLocked', (e) => { e.player.controlsLocked = true; }],
+    ['verticalLocked', (e) => { e.player.verticalLocked = true; }],
+    ['no charges', () => { game.state.webCharges = 0; }],
+  ];
+  for (const [label, setup] of blocks) {
+    env = createMockGameEnvironment('cap');
+    game.state.webCharges = 1;
+    setup(env);
+    assert(env.webPowerup.tryActivate() === false, `cap blocked by ${label}`);
+    assertEqual(game.state.webCharges, label === 'no charges' ? 0 : 1, `cap ${label} consumed 0`);
+    env.heroSpecials.reset(); env.heroSpecials.dispose();
+  }
+
+  env = createMockGameEnvironment('cap');
+  game.state.webCharges = 1;
+  assert(env.webPowerup.tryActivate() === true, 'cap success');
+  assertEqual(game.state.webCharges, 0, 'cap success consumed exactly 1');
+  env.heroSpecials.reset(); env.heroSpecials.dispose();
+
+  env = createMockGameEnvironment('raimi');
+  game.state.webCharges = 2;
+  assert(env.webPowerup.tryActivate() === true, 'raimi success');
+  assertEqual(game.state.webCharges, 1, 'raimi success consumed exactly 1 (2 -> 1)');
+  env.heroSpecials.reset(); env.heroSpecials.dispose();
+});
+
+test('4B.7 Cartridge fills the correct cap per skin: hero 1, Raimi 2, costume 3', () => {
+  const cases = [['hulk', 1], ['raimi', 2], ['spider', 3], ['cap', 1], ['gwen', 3]];
+  for (const [skin, cap] of cases) {
+    const env = createMockGameEnvironment(skin);
+    game.state.webCharges = 0;
+    assertEqual(env.webPowerup.getMaxCharges(), cap, `${skin} max charges ${cap}`);
+    env.obstacles._pickups.web.onCollect();
+    assertEqual(game.state.webCharges, cap, `${skin} cartridge filled to ${cap}`);
+    env.obstacles._pickups.web.onCollect();
+    assertEqual(game.state.webCharges, cap, `${skin} second cartridge does not exceed cap`);
+    env.heroSpecials.reset(); env.heroSpecials.dispose();
+  }
 });
 
 // ------------------------------------------------------------------ FINAL CONSOLE & ERROR CHECK

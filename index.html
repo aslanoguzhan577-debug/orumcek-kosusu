@@ -59,13 +59,14 @@
         <symbol id="i-spider" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 9L4 4.5M9.5 11L3 11M9.5 13L4 17M10.5 15L7 21M14.5 9L20 4.5M14.5 11L21 11M14.5 13L20 17M13.5 15L17 21"/></g><ellipse cx="12" cy="9" rx="2.4" ry="2.2" fill="currentColor"/><ellipse cx="12" cy="14.6" rx="3.2" ry="4" fill="currentColor"/></symbol>
         <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 3L21 13H15.5V21H8.5V13H3Z" fill="currentColor" stroke="#0d0d14" stroke-width="2" stroke-linejoin="round"/></symbol>
         <symbol id="i-camera" viewBox="0 0 24 24"><rect x="8.8" y="3.6" width="6.4" height="3" rx="1.1" fill="currentColor" stroke="#0d0d14" stroke-width="1.6"/><rect x="2.4" y="6.2" width="19.2" height="14" rx="3.2" fill="currentColor" stroke="#0d0d14" stroke-width="1.9"/><circle cx="12" cy="13.2" r="4.5" fill="#fdf7e6" stroke="#0d0d14" stroke-width="1.7"/><circle cx="12" cy="13.2" r="1.9" fill="#0d0d14"/><circle cx="10.3" cy="11.5" r="0.9" fill="#ffffff"/><circle cx="18.4" cy="9.3" r="1" fill="#fdf7e6" stroke="#0d0d14" stroke-width="0.9"/></symbol>
+        <symbol id="i-spark" viewBox="0 0 24 24"><g stroke="#0d0d14" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m12 1 3 7 8 4-8 3-3 8-3-8-8-3 8-4Z" fill="#ffd23a"/></g></symbol>
       </defs>
     </svg>
 
     <!-- Başlangıç klibi ipucu (dokunmayı engellemez) -->
     <div id="intro-hint" class="intro-hint" hidden>Geçmek için dokun</div>
 
-    <!-- HUD (oyun sırasında) -->
+    <!-- HUD: HEAD top layout and the retained action dock. -->
     <div id="hud" class="hud" hidden>
       <div class="hud-top">
         <div class="pill mult" id="h-mult" hidden>x1</div>
@@ -74,18 +75,18 @@
         <button id="h-pause" class="round-btn" type="button" tabindex="-1" aria-label="Duraklat"><i class="pause-ico"></i></button>
       </div>
       <div class="hud-pow">
-        <button class="web-gauge" id="h-web" type="button" tabindex="-1" aria-label="Özel Yetenek">
-          <span class="lbl" id="h-web-lbl">AĞ</span>
-          <span class="slots" id="h-web-slots">
+        <button class="web-gauge" id="h-web-top" type="button" tabindex="-1" aria-label="Özel Yetenek">
+          <span class="lbl" id="h-web-lbl-top">AĞ</span>
+          <span class="slots" id="h-web-slots-top">
             <i class="slot"><svg><use href="#i-web"/></svg></i>
             <i class="slot"><svg><use href="#i-web"/></svg></i>
             <i class="slot"><svg><use href="#i-web"/></svg></i>
           </span>
-          <span class="key-hint" id="h-web-hint">E</span>
+          <span class="key-hint" id="h-web-hint-top">E</span>
         </button>
-        <button class="iron-badge" id="h-iron" type="button" tabindex="-1" hidden aria-label="Iron Spider">
+        <button class="iron-badge" id="h-iron-top" type="button" tabindex="-1" hidden aria-label="Iron Spider">
           <i class="iron-ico"><svg><use href="#i-spider"/></svg></i>
-          <b id="h-iron-n">0</b>
+          <b id="h-iron-n-top">0</b>
           <span class="hint" id="h-iron-hint">çift dokun</span>
         </button>
       </div>
@@ -128,24 +129,48 @@
           <div class="track"><div class="fill"></div></div>
         </div>
       </div>
-      <!-- Iron Man Repulsor Boost butonu (sol alt) -->
-      <button id="h-repulsor" class="repulsor-btn" type="button" tabindex="-1" hidden>
-        <img class="repulsor-img" src="ironman-icon.png" alt="Iron Man" width="44" height="44">
-        <span class="repulsor-txt">IRON MAN</span>
-        <span class="repulsor-timer" id="h-repulsor-timer"></span>
-      </button>
-      <!-- Flaş Fotoğraf butonu (sol alt, repulsorün üstü; C tuşu ile aynı iş) -->
-      <button id="h-flash" class="flash-btn" type="button" tabindex="-1" hidden aria-label="Flaş Fotoğraf">
-        <i class="flash-ico"><svg><use href="#i-camera"/></svg></i>
-        <span class="flash-txt">FLAŞ</span>
-        <span class="flash-timer" id="h-flash-timer"></span>
-      </button>
+      <aside class="caption ev-caption" id="h-caption" role="status" aria-live="polite" aria-atomic="true" hidden>
+        <span class="caption-tab">İLK KEZ!</span>
+        <span class="caption-icon" aria-hidden="true"><canvas width="96" height="96"></canvas><span class="caption-glyph"></span></span>
+        <div class="caption-copy"><b></b><span></span></div>
+      </aside>
+
+      <!-- Aksiyon rafı: flaş, jet, zırh, yetenek; gizli düğme kendi sütununu korur -->
+      <div class="action-dock" aria-label="Koşu güçleri">
+        <button id="h-flash" class="btn dock-btn dock-flash" type="button" tabindex="-1" hidden aria-label="Flaş Fotoğraf">
+          <svg class="svg-ico" aria-hidden="true"><use href="#i-camera"/></svg><b>FLAŞ</b><small id="h-flash-timer"></small>
+        </button>
+        <button id="h-repulsor" class="btn dock-btn dock-jet" type="button" tabindex="-1" hidden aria-label="Jet Başlangıcı">
+          <canvas class="dock-ico" width="96" height="96" aria-hidden="true"></canvas><b>JET</b><small id="h-repulsor-timer"></small>
+        </button>
+        <button id="h-iron" class="btn dock-btn dock-iron" type="button" tabindex="-1" hidden aria-label="Zırh">
+          <svg class="active-clock" viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="18"/><circle class="arc" cx="21" cy="21" r="18"/></svg>
+          <i class="iron-ico" aria-hidden="true"><svg><use href="#i-spider"/></svg></i><b>ZIRH</b><small id="h-iron-n">0</small>
+        </button>
+        <!-- Yetenek düğmesi: durum gerçeği (aktif > birazdan > boş > hazır), tasarim/11-2-kahraman.md -->
+        <button class="btn dock-btn ability" id="h-web" type="button" tabindex="-1" aria-label="Özel Yetenek">
+          <span class="gift-sticker sticker" id="h-gift" aria-hidden="true" hidden>HEDİYE ŞARJ!</span>
+          <svg class="active-clock" viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="18"/><circle class="arc" cx="21" cy="21" r="18"/></svg>
+          <span class="glyph" id="h-web-slots" aria-hidden="true"><svg class="svg-ico"><use href="#i-web"/></svg></span>
+          <b id="h-web-lbl">AĞ</b>
+          <small class="ability-count" id="h-web-hint" aria-live="polite">0 / 3</small>
+          <span class="state-stamp" aria-hidden="true">ŞARJ YOK</span>
+        </button>
+      </div>
+      <p class="gift-used" id="h-gift-used" hidden></p>
     </div>
 
     <!-- Ana menü -->
+    <div id="hero-preview" class="hero-preview" aria-hidden="true" hidden><div class="stage-burst"></div><div id="hero-puff" class="hero-puff" hidden><i></i><i></i><i></i><i></i><i></i><i></i><b>POF!</b></div></div>
     <section id="scr-menu" class="screen" hidden>
-      <div class="stack">
+      <div class="fit-screen menu-layout">
         <h1 class="logo"><span class="l1">ÖRÜMCEK</span><span class="l2">KOŞUSU</span></h1>
+        <div class="menu-sound"><button class="btn yellow" type="button" data-music aria-pressed="true">MÜZİK: AÇIK</button><button class="btn yellow" type="button" data-sfx aria-pressed="true">EFEKT: AÇIK</button></div>
+        <div class="menu-hero" id="m-hero" aria-hidden="true"><span class="sticker">MAHALLE SENİ BEKLİYOR!</span></div>
+        <div class="card mission-card">
+          <div class="ms-title" id="m-ms-title">GÖREVLER · SET 1 · x1</div>
+          <div class="ms-list" id="m-ms-list"></div>
+        </div>
         <div class="card menu-card">
           <label class="namebox" id="m-namebox">
             <span class="lbl">OYUNCU ADI</span>
@@ -153,71 +178,52 @@
           </label>
           <div class="bestline">EN İYİ SKOR <b id="m-best">0</b><small id="m-bestname"></small></div>
           <button id="b-play" class="btn big" type="button">OYNA!</button>
-          <div class="row">
-            <button id="b-help" class="btn small blue" type="button">NASIL OYNANIR?</button>
+          <div class="menu-tiles">
+            <button id="b-skin" class="btn tile blue" type="button"><svg class="svg-ico" aria-hidden="true"><use href="#i-spider"/></svg>KARAKTER</button>
+            <button id="b-market" class="btn tile ghost" type="button"><i class="coin-ico" aria-hidden="true"></i>MARKET</button>
+            <button id="b-help" class="btn tile blue wide" type="button"><svg class="svg-ico" aria-hidden="true"><use href="#i-arrow"/></svg>NASIL OYNANIR?</button>
           </div>
-          <div class="row">
-            <button id="b-skin" class="btn small blue" type="button">KARAKTER</button>
-            <button id="b-market" class="btn small ghost" type="button">MARKET</button>
-          </div>
-          <div class="row"><button class="btn small yellow" type="button" data-music aria-pressed="true">MÜZİK: AÇIK</button><button class="btn small yellow" type="button" data-sfx aria-pressed="true">EFEKT: AÇIK</button></div>
-        </div>
-        <div class="card mission-card">
-          <div class="ms-title" id="m-ms-title">GÖREVLER · SET 1 · x1</div>
-          <div class="ms-list" id="m-ms-list"></div>
         </div>
       </div>
     </section>
 
     <!-- Karakter seçimi -->
-    <section id="scr-skin" class="screen dim" hidden>
-      <div class="stack">
-        <h2 class="title">KARAKTER SEÇ</h2>
-        <div class="skin-row">
-          <button class="skin-card" type="button" data-skin="spider"><span class="skin-ico spider">🕷️</span><b>SPIDER-MAN</b></button>
-          <button class="skin-card" type="button" data-skin="kitty"><span class="skin-ico kitty">🎀</span><b>HELLO KITTY</b></button>
-          <button class="skin-card" type="button" data-skin="gwen"><span class="skin-ico gwen">🕸️</span><b>SPIDER-GWEN</b></button>
-          <button class="skin-card" type="button" data-skin="miles"><span class="skin-ico miles">🕷️</span><b>MILES MORALES</b></button>
-          <button class="skin-card" type="button" data-skin="raimi"><span class="skin-ico raimi">🕸️</span><b>SPIDER-MAN 2002</b></button>
-          <button class="skin-card" type="button" data-skin="mcu"><span class="skin-ico mcu">🕷️</span><b>SPIDER-MAN MCU</b></button>
-          <button class="skin-card" type="button" data-skin="ironman"><span class="skin-ico ironman">🤖</span><b>IRON MAN</b></button>
-          <button class="skin-card" type="button" data-skin="panther"><span class="skin-ico panther">🐾</span><b>BLACK PANTHER</b></button>
-          <button class="skin-card" type="button" data-skin="batman"><span class="skin-ico batman">🦇</span><b>BATMAN</b></button>
-          <button class="skin-card" type="button" data-skin="cap"><span class="skin-ico cap">🛡️</span><b>CAPTAIN AMERICA</b></button>
-          <button class="skin-card" type="button" data-skin="hulk"><span class="skin-ico hulk">💪</span><b>HULK</b></button>
-        </div>
-        <button id="b-skin-close" class="btn big" type="button">TAMAM</button>
-      </div>
+    <section id="scr-skin" class="screen" hidden>
+      <div class="fit-screen character-layout"><section class="hero-stage" aria-label="Seçili kahraman"><span class="stage-heading">KARAKTER SEÇ</span><button type="button" class="btn close" aria-label="Ana menüye dön" id="b-skin-back">×</button><div id="skin-hero-window" aria-hidden="true"></div><div id="skin-caption" aria-live="polite" aria-atomic="true"><h1 class="stage-name" id="stage-name">MILES MORALES</h1><div class="ribbon"><b id="stage-ability">VENOM PATLAMASI</b><span id="stage-description">Elektriği sal, hızla yolu aç.</span></div><div class="stage-note"><b id="stage-gift">İlk koşuna 1 hediye şarj!</b></div></div></section><section class="card character-sheet"><h2 class="sheet-title">KADRONU SEÇ <small>Hepsi senin. Kilit yok!</small></h2><div class="token-grid"><button type="button" class="hero-token" data-skin="spider" data-name="SPIDER-MAN" data-ability="AĞ USTASI" data-description="Klasik kostüm, bildiğin ağ numaraları!" data-costume="true" aria-label="SPIDER-MAN" aria-pressed="false"><span class="portrait skin-ico spider" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Spider-Man</span></button>
+<button type="button" class="hero-token" data-skin="kitty" data-name="HELLO KITTY" data-ability="UÇAN KALP" data-description="Kalbinle yüksel, engelleri geride bırak." aria-label="HELLO KITTY" aria-pressed="false"><span class="portrait skin-ico kitty" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Hello Kitty</span></button>
+<button type="button" class="hero-token" data-skin="gwen" data-name="SPIDER-GWEN" data-ability="AYNI AĞ, BAŞKA TARZ" data-description="Kostüm değişir, ağ keyfi değişmez!" data-costume="true" aria-label="SPIDER-GWEN" aria-pressed="false"><span class="portrait skin-ico gwen" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Spider-Gwen</span></button>
+<button type="button" class="hero-token" data-skin="miles" data-name="MILES MORALES" data-ability="VENOM PATLAMASI" data-description="Elektriği sal, hızla yolu aç." aria-label="MILES MORALES" aria-pressed="true"><span class="portrait skin-ico miles" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Miles</span></button>
+<button type="button" class="hero-token" data-skin="raimi" data-name="SPIDER-MAN 2002" data-ability="MANCINIK AĞ" data-description="Ağı ger, tek hamlede ileri fırla." aria-label="SPIDER-MAN 2002" aria-pressed="false"><span class="portrait skin-ico raimi" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Spidey 2002</span></button>
+<button type="button" class="hero-token" data-skin="mcu" data-name="SPIDER-MAN MCU" data-ability="MAHALLE MODASI" data-description="Özel güç yok; ortak ağın havası yeter!" data-costume="true" aria-label="SPIDER-MAN MCU" aria-pressed="false"><span class="portrait skin-ico mcu" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Spidey MCU</span></button>
+<button type="button" class="hero-token" data-skin="ironman" data-name="IRON MAN" data-ability="TEK IŞIN" data-description="Göğüs ışınıyla önündeki yolu temizle." aria-label="IRON MAN" aria-pressed="false"><span class="portrait skin-ico ironman" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Iron Man</span></button>
+<button type="button" class="hero-token" data-skin="panther" data-name="BLACK PANTHER" data-ability="VİBRANYUM ŞOKU" data-description="Biriken enerjiyi sal, yolu aç." aria-label="BLACK PANTHER" aria-pressed="false"><span class="portrait skin-ico panther" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Black Panther</span></button>
+<button type="button" class="hero-token" data-skin="batman" data-name="BATMAN" data-ability="GECE PELERİNİ" data-description="Pelerini aç, karanlığın içinden süzül." aria-label="BATMAN" aria-pressed="false"><span class="portrait skin-ico batman" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Batman</span></button>
+<button type="button" class="hero-token" data-skin="cap" data-name="CAPTAIN AMERICA" data-ability="KALKAN SÖRFÜ" data-description="Kalkanla kay, gelen engellere dikkat!" aria-label="CAPTAIN AMERICA" aria-pressed="false"><span class="portrait skin-ico cap" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Captain America</span></button>
+<button type="button" class="hero-token" data-skin="hulk" data-name="HULK" data-ability="HULK EZER!" data-description="SMASH! Önündeki engelleri parçala." aria-label="HULK" aria-pressed="false"><span class="portrait skin-ico hulk" aria-hidden="true"><span class="token-icon"></span><i>✓</i></span><span>Hulk</span></button><span class="grid-seal" aria-hidden="true">THWIP!</span></div><button type="button" class="btn" id="b-skin-close">TAMAM</button></section></div>
+
     </section>
 
-    <!-- Market: yetenek geliştirme -->
+    <!-- Market: sarf ve kalıcı yükseltmeler -->
     <section id="scr-market" class="screen dim" hidden>
-      <div class="stack">
-        <h2 class="title">YETENEK GELİŞTİRME</h2>
-        <div class="card market-card">
-          <div class="wallet"><i class="coin-ico"></i><b id="mk-coins">0</b><span>altın</span></div>
-          <div id="mk-list" class="mk-list"></div>
+      <div class="fit-screen market-layout">
+        <header class="market-title"><h2 title="Bir koşuluk numara mı, kalıcı güç mü?">MARKET</h2><div class="wallet-line" role="group" aria-label="Cüzdan, altın"><i class="coin-ico" aria-hidden="true"></i><span><small>CÜZDAN</small><b id="mk-coins">0</b></span></div></header>
+        <span id="mk-status" class="market-status" role="status" aria-live="polite"></span>
+        <div class="market-tabs" role="tablist" aria-label="Market bölümleri">
+          <button type="button" class="btn" id="mk-tab-sarf" role="tab" aria-selected="true" aria-controls="mk-panel-sarf">SARF</button>
+          <button type="button" class="btn" id="mk-tab-upgrade" role="tab" aria-selected="false" aria-controls="mk-panel-upgrade" tabindex="-1">YÜKSELTME</button>
         </div>
-        <button id="b-market-close" class="btn big" type="button">KAPAT</button>
+        <div id="mk-list" class="mk-list">
+          <section class="market-panel" id="mk-panel-sarf" role="tabpanel" aria-labelledby="mk-tab-sarf" tabindex="0"><div class="market-rows" id="mk-rows-sarf"></div></section>
+          <section class="market-panel" id="mk-panel-upgrade" role="tabpanel" aria-labelledby="mk-tab-upgrade" tabindex="0" hidden><div class="market-rows" id="mk-rows-upgrade"></div></section>
+        </div>
+        <button id="b-market-close" class="btn market-close" type="button">KAPAT</button>
       </div>
     </section>
 
     <!-- Kontroller kartı -->
     <section id="scr-help" class="screen" hidden>
-      <div class="stack">
-        <h2 class="title">NASIL OYNANIR?</h2>
-        <div class="card help-card">
-          <ul class="help-list">
-            <li><span class="chip"><svg class="arr l"><use href="#i-arrow"/></svg><svg class="arr r"><use href="#i-arrow"/></svg></span><span class="what"><b>Kaydır: şerit değiştir</b><small>← → veya A D</small></span></li>
-            <li><span class="chip"><svg class="arr u"><use href="#i-arrow"/></svg></span><span class="what"><b>Yukarı: zıpla</b><small>↑ veya W</small></span></li>
-            <li><span class="chip"><svg class="arr d"><use href="#i-arrow"/></svg></span><span class="what"><b>Aşağı: kay</b><small>↓ veya S</small></span></li>
-            <li><span class="chip"><svg class="arr u"><use href="#i-arrow"/></svg><svg class="arr u"><use href="#i-arrow"/></svg></span><span class="what"><b>Havada tekrar yukarı: ağ at</b><small>1 ağ şarjı harcar</small></span></li>
-            <li><span class="chip"><i class="tap-ico"></i></span><span class="what"><b>Çift dokun: Iron Spider</b><small>Bilgisayarda Space</small></span></li>
-          </ul>
-          <p class="help-note">P veya Esc: duraklat</p>
-        </div>
-        <button id="b-help-ok" class="btn big" type="button">TAMAM!</button>
-      </div>
+      <div class="fit-screen help-layout"><header class="page-header"><h1>CEP ÇİZGİ ROMANI <span class="page-count" id="page-count">1 / 4</span></h1><button type="button" class="btn close" aria-label="Kapat" id="b-help-close">×</button></header><article id="help-page-0" class="comic-page paper" aria-labelledby="page1-title"><h2 id="page1-title" tabindex="-1">1 · RAYLAR SENİN!</h2><p class="comic-kicker">Parmağın kahramanın direksiyonu.</p><div class="panels"><section class="panel blue"><div class="motion control-lanes" aria-hidden="true"><span class="mini-hero"></span><svg class="svg-ico" aria-hidden="true" style="transform:rotate(-90deg)"><use href="#i-arrow"/></svg><svg class="svg-ico" aria-hidden="true" style="transform:rotate(90deg)"><use href="#i-arrow"/></svg></div><h3>ŞERİT DEĞİŞTİR</h3><p>Sağa sola kaydır.</p><span class="bubble">Yol açın!</span></section><section class="panel yellow"><div class="motion jump-art" aria-hidden="true"><span class="mini-hero"></span><svg class="svg-ico" aria-hidden="true" style=""><use href="#i-arrow"/></svg></div><h3>HOP!</h3><p>Yukarı kaydır, zıpla.</p></section><section class="panel pink"><div class="motion slide-art" aria-hidden="true"><span class="mini-hero"></span><svg class="svg-ico" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-arrow"/></svg></div><h3>VIZZT!</h3><p>Aşağı kaydır, altından kay.</p></section><section class="panel "><div class="motion web-art" aria-hidden="true"><span class="mini-hero"></span><svg class="svg-ico" aria-hidden="true" style=""><use href="#i-web"/></svg><svg class="svg-ico"><use href="#i-arrow"/></svg><svg class="svg-ico"><use href="#i-arrow"/></svg><i class="comic-slot"></i></div><h3>THWIP!</h3><p>Havada yine yukarı: ağ at.</p><span class="bubble">Bir şarj gider!</span></section></div><p class="comic-note">Güç ağı değiştirir. Duraklat: II.</p><details><summary>TUŞLAR</summary>Şerit: ← → / A D · Zıpla: ↑ / W · Kay: ↓ / S · Güç: E / Q / F · Çift dokun: Space · Flaş: C · Duraklat: P / Esc</details></article><article id="help-page-1" class="comic-page paper" hidden inert aria-labelledby="page2-title"><h2 id="page2-title" tabindex="-1">2 · YOLDAN KAP!</h2><p class="comic-kicker">Dokunmana gerek yok; üstünden geç.</p><div class="panels powers-panels"><section class="panel yellow"><div class="motion" aria-hidden="true"><canvas class="svg-ico" data-help-power="magnet" width="48" height="48" aria-hidden="true"></canvas><canvas class="svg-ico" data-help-power="bugle" width="48" height="48" aria-hidden="true"></canvas></div><h3>MIKNATIS + MANŞET</h3><p>Altınlar sana koşar.<br>Mesafe puanı ×2.</p></section><section class="panel blue"><div class="motion" aria-hidden="true"><canvas class="svg-ico" data-help-power="sense" width="48" height="48" aria-hidden="true"></canvas><canvas class="svg-ico" data-help-power="spring" width="48" height="48" aria-hidden="true"></canvas></div><h3>HİS + YAY</h3><p>Otomatik kaçış.<br>Daha yüksek zıplayış.</p></section><section class="panel pink"><div class="motion" aria-hidden="true"><canvas class="svg-ico" data-help-power="swing" width="48" height="48" aria-hidden="true"></canvas><canvas class="svg-ico" data-help-power="wall" width="48" height="48" aria-hidden="true"></canvas></div><h3>SALIN + DUVARA ÇIK</h3><p>Salınış ve duvar koşusu yol açar.</p></section><section class="panel "><div class="motion" aria-hidden="true"><canvas class="svg-ico" data-help-power="decoy" width="48" height="48" aria-hidden="true"></canvas> <canvas class="svg-ico" data-help-power="tracer" width="48" height="48" aria-hidden="true"></canvas></div><h3>KUKLA + İZ</h3><p>Kukla bir hatayı yer.<br>İzi takip et, çarpanı büyüt.</p></section></div><p class="comic-note"><canvas class="note-icon" data-help-power="web" width="32" height="32" aria-hidden="true"></canvas>Kartuş: şarjı doldurur. <canvas class="note-icon" data-help-power="ironSpider" width="32" height="32" aria-hidden="true"></canvas>Çekirdek: zırhı açar.<br><b class="bubble collection-bubble">Halka bitince güç biter!</b></p><details><summary>KOŞU BAŞI SARFLARI</summary>Marketin flaşı çarpanı artırır, jeti ileri uçurur. Düğmeleri ilk 7 saniyede kullan.</details></article><article id="help-page-2" class="comic-page paper" hidden inert aria-labelledby="page3-title"><h2 id="page3-title" tabindex="-1">3 · ÜÇ ROZET, DAHA ÇOK PUAN!</h2><p class="comic-kicker">Görevler koşudan koşuya devam eder.</p><div class="panels two-panels"><section class="panel yellow"><div class="comic-badges"><span>20 altın topla<b>12/20</b></span><span>5 kez zıpla<b>5/5 ✓</b></span><span>3 kez kay<b>1/3</b></span></div><h3>ÜÇÜNÜ BİTİR → KALICI ÇARPAN +1</h3><span class="bubble">Yeni sette yeni hedefler!</span></section><section class="panel blue"><strong class="big-mult">×2</strong><h3>100 m → 200 puan</h3><p>Çarpan mesafe puanını büyütür.</p><p><i class="coin-ico" aria-hidden="true"></i> Altın puanı ayrıca eklenir.</p><span class="bubble">Manşet ×2'si geçicidir. Set çarpanı kalır.</span></section></div><p class="comic-note">Örnek rozetler · Kendi hedeflerin menüde.</p></article><article id="help-page-3" class="comic-page paper" hidden inert aria-labelledby="page4-title"><h2 id="page4-title" tabindex="-1">4 · GÜCÜNÜ GÖSTER!</h2><p class="comic-kicker">Karakterini seç, düğmesine dokun.</p><div class="panels two-panels"><section class="panel yellow"><span class="sticker">HEDİYE ŞARJ!</span><div class="motion comic-pill ready"><span class="comic-hero-icon" aria-hidden="true"></span> 1 / 1</div><h3>İLK KOŞUNA HEDİYE!</h3><p>Özel gücü olan her kahramana 1 şarj.</p><span class="bubble">Doluysa dokun, sahne senin!</span></section><section class="panel"><div class="motion comic-pill empty"><canvas class="svg-ico" data-help-power="web" width="48" height="48" aria-hidden="true"></canvas> → 75 <i class="coin-ico"></i></div><h3>ŞARJ YOK MU?</h3><p>Yoldan kartuş al. Ya da marketten 75 altına şarj kap.</p><span class="bubble">Aktifken halka süreyi gösterir.</span></section></div><p class="comic-note">Klasik kostümlerde düğme ağ atar.<br>Çift dokun: dolu kahraman gücü; yoksa zırh.</p></article><nav class="page-dots" aria-label="Çizgi roman sayfaları"><button type="button" data-page="0" aria-label="1. sayfa" aria-current="page"></button><button type="button" data-page="1" aria-label="2. sayfa"></button><button type="button" data-page="2" aria-label="3. sayfa"></button><button type="button" data-page="3" aria-label="4. sayfa"></button></nav><footer class="help-footer"><button type="button" class="btn action cream" id="b-help-prev" data-prev disabled>← GERİ</button><button type="button" class="btn action" id="b-help-ok" data-next>İLERİ →</button></footer></div>
+
     </section>
 
     <!-- Duraklatma menüsü -->
@@ -226,6 +232,7 @@
         <h2 class="title">DURAKLATILDI</h2>
         <div class="card pause-card">
           <button id="b-resume" class="btn big" type="button">DEVAM</button>
+          <p class="pause-powers" id="p-powers" hidden></p>
           <button id="b-restart" class="btn blue" type="button">YENİDEN BAŞLA</button>
           <div class="row"><button class="btn small yellow" type="button" data-music aria-pressed="true">MÜZİK: AÇIK</button><button class="btn small yellow" type="button" data-sfx aria-pressed="true">EFEKT: AÇIK</button></div>
           <button id="b-pause-menu" class="btn ghost" type="button">ANA MENÜ</button>

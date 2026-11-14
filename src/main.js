@@ -26,7 +26,7 @@ import { RepulsorBoost } from './powerups/repulsor.js';
 import { HERO_SPECIAL_TEXTURES } from './powerups/hero-specials.js';
 import { Intro } from './intro.js';
 import { createInput } from './input.js';
-import { CameraRig } from './camera.js';
+import { CameraRig, MenuView } from './camera.js';
 import { addLights } from './lights.js';
 import { createSpiderman } from './models/spiderman.js';
 import { createIronSpider } from './models/ironspider.js';
@@ -49,7 +49,7 @@ import { createXray } from './xray.js';
 import './audio.js';
 import './shop.js';
 import './missions.js';
-import './ui.js';
+import { syncMenuView } from './ui.js';
 
 // ---------- renderer / scene ----------
 const canvas = document.getElementById('game');
@@ -134,6 +134,7 @@ game.setSkin = (name) => {
   game.skin = name;
   iron.normalModel = skins[name];
   if (!iron.active) player.useModel(skins[name]);
+  if (menuView && menuView.active) { menuView.select(player.model); menuView.fit(); }
 };
 const sense = new SensePowerup({ player, obstacles }); // spider-sense auto-dodge
 game.addSystem(sense);
@@ -186,6 +187,7 @@ window.game = game; // handy in the console while developing
 // ---------- input ----------
 const input = createInput(canvas, (action) => game.handleAction(action));
 events.addEventListener('start', () => {
+  game.setMenuView(null);
   input.reset();
   cameraRig.snap(player);
 });
@@ -193,17 +195,40 @@ events.addEventListener('resume', () => input.reset());
 events.addEventListener('intro', (e) => { if (e.detail.phase === 'end') input.reset(); });
 
 // ---------- resize ----------
+let menuView = null;
+let vw = 1, vh = 1;
 function resize() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  vw = window.innerWidth;
+  vh = window.innerHeight;
   renderer.setPixelRatio(quality.ratio);
-  renderer.setSize(w, h, false);
-  cameraRig.resize(w, h);
+  renderer.setSize(vw, vh, false);
+  if (menuView && menuView.active) syncMenuView();
+  else cameraRig.resize(vw, vh);
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
 resize();
 cameraRig.snap(player);
+menuView = new MenuView(camera, player, skins);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+game.setMenuView = (mode, rect) => {
+  if (game.state.mode !== 'menu') mode = null;
+  if (!mode || !rect) {
+    if (menuView.restore()) {
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, vw, vh);
+      cameraRig.resize(vw, vh); cameraRig.snap(player);
+    }
+    return false;
+  }
+  const left = Math.max(0, rect.left), top = Math.max(0, rect.top);
+  const clipped = { left, top, width: Math.min(vw, rect.left + rect.width) - left, height: Math.min(vh, rect.top + rect.height) - top };
+  if (!(clipped.width > 0 && clipped.height > 0)) { game.setMenuView(null); return false; }
+  const hide = menuView.active ? [] : [chaser.root, chaser.shadow, shadow, repulsor.ironRoot,
+    ...Object.values(obstacles.art.kinds).flatMap(k => [k.mesh, k.outline]), ...obstacles.pickups.map(p => p.item.root)];
+  return menuView.set(mode, clipped, hide);
+};
+events.addEventListener('ready', syncMenuView);
+syncMenuView();
 
 // ---------- frame loop ----------
 let last = performance.now();
@@ -213,13 +238,15 @@ renderer.setAnimationLoop((now) => {
   if (game.ready && game.state.mode !== 'paused' && !document.hidden) quality.tick(now - last);
   last = now;
 
-  game.update(dt);
+  if (menuView.active && game.state.mode === 'menu') player.model.update(dt, game.state.speed);
+  else game.update(dt);
   game.city.updateIdle(dt);
   // curved world: fades out in the catch cam (it looks back across the track)
   curve.update(world.distance, game.state.speed, 1 - cameraRig.shotBlend);
   chaser.root.rotation.z = -curve.bank * CONFIG.curve.lean;
-  if (game.state.mode !== 'paused') cameraRig.update(dt, player);
-  xray.enabled = !game.state.intro && !game.halted && cameraRig.shotBlend < 0.05;
+  if (menuView.active) menuView.update(dt, reducedMotion.matches);
+  else if (game.state.mode !== 'paused') cameraRig.update(dt, player);
+  xray.enabled = !menuView.active && !game.state.intro && !game.halted && cameraRig.shotBlend < 0.05;
 
   // Blob shadow stays on the floor and shrinks / fades while in the air.
   const capHover = (web.heroSpecials && web.heroSpecials.active && web.heroSpecials.mode === 'cap') ? 0.32 : 0;
@@ -234,6 +261,20 @@ renderer.setAnimationLoop((now) => {
   shadow.scale.set(s, s, 1);
   shadow.material.opacity = s;
 
+  if (menuView.active) {
+    // Clear the full sky before drawing the measured menu preview.
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, vw, vh);
+    renderer.setClearColor(scene.background);
+    renderer.clear();
+    const r = menuView.rect, bottom = vh - r.top - r.height;
+    renderer.setViewport(r.left, bottom, r.width, r.height);
+    renderer.setScissor(r.left, bottom, r.width, r.height);
+    renderer.setScissorTest(true);
+  } else {
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, vw, vh);
+  }
   renderer.render(scene, camera);
 });
 

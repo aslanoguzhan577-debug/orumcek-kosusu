@@ -2,6 +2,11 @@
 // Senior QA HUD, UI & Shop Integration Test Suite for 8 Hero Characters
 
 import * as THREE from 'three';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { CONFIG } from '../src/config.js';
+import { createAnnouncer } from '../src/city-logic.js';
+import { mockCanvas } from './mock-canvas.mjs';
 
 // ------------------------------------------------------------------ DOM MOCK WITH QUERY SELECTORS
 class MockNode {
@@ -21,7 +26,7 @@ class MockNode {
       else this.classList.remove(c);
       return force;
     };
-    this.style = {};
+    this.style = { setProperty(k, v) { this[k] = v; } };
     this.textContent = '';
     this.innerHTML = '';
     this.hidden = false;
@@ -30,17 +35,18 @@ class MockNode {
     this.dataset = {};
   }
   get value() { return this._value; }
+  getBoundingClientRect() { return this.rect || { left: 0, top: 0, width: 360, height: 740, bottom: 740 }; }
+  get textContent() { return this._text || ''; }
+  set textContent(v) { this._text = String(v); this.children = []; }
   set value(v) { this._value = String(v); }
   querySelector(sel) {
-    if (sel === '.lbl') return new MockNode('span');
-    if (sel === '.slots') return new MockNode('div');
-    if (sel === '.key-hint') return new MockNode('span');
-    if (sel === '.iron-ico') return new MockNode('span');
-    if (sel === '.fill') return new MockNode('div');
     if (sel === 'canvas') return null;
-    return new MockNode('div');
+    // stable child per selector so a test can read back what ui.js wrote (e.g. a ring arc)
+    this._q = this._q || {};
+    return this._q[sel] || (this._q[sel] = new MockNode('div'));
   }
   querySelectorAll(sel) {
+    if (this.id === 'scr-help' && sel === '[data-page]') return helpDots;
     if (sel === '.slot') {
       const s1 = new MockNode('i');
       s1.classList.add('slot');
@@ -51,12 +57,22 @@ class MockNode {
     return [];
   }
   appendChild(child) {
+    if (child.parentNode) child.parentNode.children = child.parentNode.children.filter(c => c !== child);
+    child.parentNode = this;
     this.children.push(child);
   }
-  addEventListener() {}
+  append(...children) { this.children.push(...children); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this); }
+  contains(child) { return this === child || this.children.some(c => c.contains && c.contains(child)); }
+  addEventListener(name, fn) { (this.listeners ||= {})[name] ||= []; this.listeners[name].push(fn); }
+  dispatch(name, event = {}) { return Promise.all((this.listeners?.[name] || []).map(fn => fn({ currentTarget: this, preventDefault() {}, stopPropagation() {}, ...event }))); }
   removeEventListener() {}
-  blur() {}
-  focus() {}
+  setAttribute(k, v) { this[`attr:${k}`] = String(v); }
+  getAttribute(k) { return this[`attr:${k}`] ?? null; }
+  removeAttribute(k) { delete this[`attr:${k}`]; }
+  setPointerCapture(id) { this.capturedPointer = id; }
+  blur() { if (document.activeElement === this) document.activeElement = null; this.dispatch('blur'); }
+  focus() { document.activeElement = this; this.dispatch('focus'); }
 }
 
 const elementRegistry = new Map();
@@ -69,17 +85,32 @@ function getOrCreateElement(id, tag = 'div') {
 
 // Prepopulate required index.html UI IDs
 const REQUIRED_IDS = [
-  'hud', 'h-score', 'h-coins', 'h-pause', 'h-web', 'h-web-lbl', 'h-web-slots', 'h-web-hint',
-  'h-iron', 'h-iron-n', 'h-iron-hint', 'h-ironbar', 'h-ironfill', 'h-ironbar-lbl',
+  'hud', 'h-score', 'h-score-cell', 'h-coins', 'h-mult', 'h-bugle-tag', 'h-event-tag', 'h-pause',
+  'h-powers', 'h-more', 'h-event', 'p-powers', 'h-flash', 'h-flash-timer',
+  'help-page-0', 'help-page-1', 'help-page-2', 'help-page-3',
+  'page-count', 'b-help-close', 'b-help-prev', 'b-skin-back', 'skin-hero-window',
+  'stage-name', 'stage-ability', 'stage-description', 'stage-gift',
+  'h-web', 'h-web-lbl', 'h-web-slots', 'h-web-hint',
+  'h-iron', 'h-iron-n', 'h-gift', 'h-gift-used',
   'scr-menu', 'scr-market', 'mk-coins', 'mk-list', 'scr-skin', 'b-skin', 'b-skin-close',
   'b-market', 'b-market-close', 'scr-help', 'scr-pause', 'scr-over', 'b-over-market',
   'm-namebox', 'm-name', 'm-best', 'm-bestname', 'b-play', 'b-help', 'b-help-ok',
   'b-resume', 'b-restart', 'b-pause-menu', 'b-again', 'b-share', 'b-over-menu',
   'o-score', 'o-coins', 'o-dist', 'o-best', 'o-record', 'o-list', 'h-repulsor', 'h-repulsor-timer',
-  'intro-hint', 'h-sense', 'h-magnet'
+  'intro-hint', 'h-sense', 'h-magnet', 'mk-status', 'mk-tab-sarf', 'mk-tab-upgrade',
+  'mk-panel-sarf', 'mk-panel-upgrade', 'mk-rows-sarf', 'mk-rows-upgrade', 'm-ms-title', 'm-ms-list'
 ];
 
 REQUIRED_IDS.forEach(id => getOrCreateElement(id));
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const skinTokens = [...html.matchAll(/<button[^>]*data-skin="[^"]+"[^>]*>/g)].map(([markup]) => {
+  const node = new MockNode('button');
+  for (const [, key, value] of markup.matchAll(/data-([\w-]+)="([^"]*)"/g)) node.dataset[key] = value;
+  return node;
+});
+const helpDots = [...html.matchAll(/<button[^>]*data-page="(\d)"[^>]*>/g)].map(([, page]) => {
+  const node = new MockNode('button'); node.dataset.page = page; return node;
+});
 
 const mockStorage = {
   _store: {},
@@ -103,27 +134,15 @@ global.cancelAnimationFrame = () => {};
 global.document = {
   body: new MockNode('body'),
   createElement(tag) {
-    if (tag === 'canvas') {
-      return {
-        width: 128, height: 128,
-        getContext: () => ({
-          createRadialGradient: () => ({ addColorStop: () => {} }),
-          fillRect: () => {},
-          clearRect: () => {},
-          beginPath: () => {},
-          arc: () => {},
-          fill: () => {},
-          stroke: () => {},
-        }),
-      };
-    }
+    if (tag === 'canvas') { const cv = mockCanvas(); cv.setAttribute = () => {}; return cv; }
     return new MockNode(tag);
   },
+  createTextNode(text) { const node = new MockNode('#text'); node.textContent = text; return node; },
   getElementById(id) {
     return getOrCreateElement(id);
   },
-  querySelectorAll() {
-    return [];
+  querySelectorAll(sel) {
+    return sel === '[data-skin]' ? skinTokens : [];
   },
   addEventListener() {},
   removeEventListener() {},
@@ -140,7 +159,13 @@ const { SLINGSHOT_SVG_ICON } = await import('../src/powerups/skillSpiderman2002.
 const { UNIBEAM_SVG_ICON } = await import('../src/powerups/skillIronMan.js');
 const { VIBRANIUM_SVG_ICON } = await import('../src/powerups/skillBlackPanther.js');
 const shop = await import('../src/shop.js');
-await import('../src/ui.js');
+const uiToastTimers = [], nativeTimeout = global.setTimeout;
+global.setTimeout = (fn, ms, ...args) => ms === 1900 ? uiToastTimers.push(fn) : nativeTimeout(fn, ms, ...args);
+const { narrator, syncMenuView } = await import('../src/ui.js');
+const { MenuView, CameraRig, heroViewDistance } = await import('../src/camera.js');
+const { runViewport, bandHeight } = await import('../src/hud-layout.js');
+const { missions } = await import('../src/missions.js');
+const { emit: emitEvent } = await import('../src/events.js');
 function updateUi() {
   if (uiFrameCallback) uiFrameCallback(performance.now());
 }
@@ -169,22 +194,38 @@ function assertEqual(actual, expected, message) {
   if (actual !== expected) throw new Error(`${message}: expected ${expected}, got ${actual}`);
 }
 
-// ------------------------------------------------------------------ TEST SECTION 1: HUD CONFIG LABELS & ICONS
-test('HUD updates label and icon correctly when switching between all 8 heroes', () => {
-  const heroes = [
-    { skin: 'hulk', expectedLabel: 'HULK SMASH', iconSnippet: '👊' },
-    { skin: 'cap', expectedLabel: 'SHIELD SURF', iconSnippet: '🛡️' },
-    { skin: 'miles', expectedLabel: 'VENOM BLAST', iconSnippet: '⚡' },
-    { skin: 'kitty', expectedLabel: 'UÇAN KALP', iconSnippet: HEART_SVG_ICON },
-    { skin: 'batman', expectedLabel: 'GECE PELERİNİ', iconSnippet: BAT_SVG_ICON },
-    { skin: 'raimi', expectedLabel: 'MANCINIK AĞ', iconSnippet: SLINGSHOT_SVG_ICON },
-    { skin: 'ironman', expectedLabel: 'UNIBEAM', iconSnippet: UNIBEAM_SVG_ICON },
-    { skin: 'panther', expectedLabel: 'VİBRANYUM ŞOK', iconSnippet: VIBRANIUM_SVG_ICON },
-  ];
+// ------------------------------------------------------------------ SHARED HERO SETUP (real WebPowerup + hero specials)
+const qaPlayer = {
+  root: new THREE.Group(), model: { root: new THREE.Group(), update() {} },
+  x: 0, y: 0, floorY: 0, vy: 0, grounded: true, sliding: false,
+  override: null, overrideState: null, hooks: {},
+  setOverride(mode) { this.override = mode; },
+  clearOverride() { this.override = null; this.overrideState = null; },
+};
+const qaObstacles = { active: [], hooks: {}, grace() {}, registerPickup() {}, generator: { addExtra() {} } };
+const qaCameraRig = { camera: new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 1000), shake() {}, setTilt() {} };
+const webPowerup = new WebPowerup({ scene: new THREE.Scene(), player: qaPlayer, obstacles: qaObstacles, cameraRig: qaCameraRig, chaser: { hooks: {} } });
+game.web = webPowerup;
+game.heroSpecials = webPowerup.heroSpecials;
+const CLOCK_C = 113.097;
+const arcOf = (id) => getOrCreateElement(id).querySelector('.active-clock .arc');
 
+// ------------------------------------------------------------------ TEST SECTION 1: ABILITY BUTTON LABELS, ICONS & TRUTH STATES (11.2 task 5)
+test('Ability button shows the one-line label, icon and charges/cap for all 8 heroes and 3 costumes', () => {
+  const heroes = [
+    { skin: 'hulk', label: 'HULK EZER', name: 'Hulk ezer', iconSnippet: '👊', cap: 1 },
+    { skin: 'cap', label: 'KALKAN', name: 'Kalkan sörfü', iconSnippet: '🛡️', cap: 1 },
+    { skin: 'miles', label: 'VENOM GÜCÜ', name: 'Venom patlaması', iconSnippet: '⚡', cap: 1 },
+    { skin: 'kitty', label: 'UÇAN KALP', name: 'Uçan kalp', iconSnippet: HEART_SVG_ICON, cap: 1 },
+    { skin: 'batman', label: 'PELERİN', name: 'Gece pelerini', iconSnippet: BAT_SVG_ICON, cap: 1 },
+    { skin: 'raimi', label: 'MANCINIK', name: 'Mancınık ağ', iconSnippet: SLINGSHOT_SVG_ICON, cap: 2 },
+    { skin: 'ironman', label: 'TEK IŞIN', name: 'Tek ışın', iconSnippet: UNIBEAM_SVG_ICON, cap: 1 },
+    { skin: 'panther', label: 'VİBRANYUM', name: 'Vibranyum şoku', iconSnippet: VIBRANIUM_SVG_ICON, cap: 1 },
+  ];
   const webEl = getOrCreateElement('h-web');
   const webLbl = getOrCreateElement('h-web-lbl');
   const webSlots = getOrCreateElement('h-web-slots');
+  const webHint = getOrCreateElement('h-web-hint');
 
   game.state.mode = 'running';
   game.state.intro = false;
@@ -193,80 +234,108 @@ test('HUD updates label and icon correctly when switching between all 8 heroes',
 
   for (const h of heroes) {
     game.skin = h.skin;
-    game.state.webCharges = h.skin === 'raimi' ? 2 : 1;
+    game.state.webCharges = h.cap;
     updateUi();
+    assertEqual(webLbl.textContent, h.label, `${h.skin} pill label`);
+    assert(webEl.classList.contains(h.skin), `${h.skin} colour class on the button`);
+    assert(webSlots.innerHTML.includes(h.iconSnippet), `${h.skin} existing icon in the glyph`);
+    assert(webEl.classList.contains('ready'), `${h.skin} with stock is ready`);
+    assertEqual(webHint.textContent, `${h.cap} / ${h.cap} · E`, `${h.skin} count is charges / cap`);
+    assertEqual(webEl.getAttribute('aria-label'), `${h.name}, ${h.cap} şarj. Kullan.`, `${h.skin} ready aria-label`);
 
-    assertEqual(webLbl.textContent, h.expectedLabel, `${h.skin} HUD label`);
-    assert(webEl.classList.contains(h.skin), `${h.skin} web gauge class on container`);
-    assert(webSlots.innerHTML.includes(h.iconSnippet), `${h.skin} icon in slots HTML`);
+    game.state.webCharges = 0;
+    updateUi();
+    assert(webEl.classList.contains('empty') && !webEl.classList.contains('ready'), `${h.skin} with 0 stock is empty`);
+    assertEqual(webHint.textContent, `0 / ${h.cap}`, `${h.skin} empty count`);
+    assertEqual(webEl.getAttribute('aria-label'), 'Şarj yok. Yoldan kartuş al veya marketten 75 altına doldur.', `${h.skin} empty aria-label`);
+    assert(webPowerup.tryActivate() === false && game.state.webCharges === 0, `${h.skin} empty activation spends nothing`);
 
-    if (h.skin === 'raimi') {
-      // Raimi has 2 slot icons!
-      const count = (webSlots.innerHTML.match(/hero-ico/g) || []).length;
-      assertEqual(count, 2, 'Raimi has exactly 2 slot icons');
-    }
+    game.state.webCharges = 1;
+    game.halted = true;
+    updateUi();
+    assert(webEl.classList.contains('blocked'), `${h.skin} locked with stock is blocked, never empty`);
+    assertEqual(webHint.textContent, `BİRAZDAN · 1 / ${h.cap}`, `${h.skin} blocked keeps the count`);
+    assert(webPowerup.tryActivate() === false && game.state.webCharges === 1, `${h.skin} rejected activation keeps charges`);
+    game.halted = false;
+  }
+
+  for (const skin of ['spider', 'gwen', 'mcu']) {
+    game.skin = skin;
+    game.state.webCharges = 3;
+    updateUi();
+    assertEqual(webLbl.textContent, 'AĞ', `${skin} costume label`);
+    assert(webEl.classList.contains('costume') && webEl.classList.contains('ready'), `${skin} costume ready`);
+    assertEqual(webHint.textContent, '3 / 3 · E', `${skin} costume cap 3`);
+    webPowerup.zip = {}; // a running zip: costume is active without a fixed clock
+    updateUi();
+    assert(webEl.classList.contains('active'), `${skin} zipping is active`);
+    assertEqual(webHint.textContent, 'AĞDA', `${skin} zip shows AĞDA, no invented seconds`);
+    assertEqual(webEl.getAttribute('aria-label'), 'Yetenek aktif, ağda', `${skin} zip aria-label`);
+    webPowerup.zip = null;
   }
 });
 
-// ------------------------------------------------------------------ TEST SECTION 2: HUD DURATION & DISTANCE BAR (EL.IRONBAR)
-test('HUD Duration/Distance Bar (.ironbar) switches class & scale for each hero', () => {
-  const ironBar = getOrCreateElement('h-ironbar');
-  const ironFill = getOrCreateElement('h-ironfill');
-  const ironLbl = getOrCreateElement('h-ironbar-lbl');
+// ------------------------------------------------------------------ TEST SECTION 2: ABILITY + CORE RINGS READ THE REAL CLOCKS (HEAD top bar also retained)
+test('Ability ring (r18, C 113.097) follows the delegated skill clock; zırh ring runs concurrently', () => {
+  const webEl = getOrCreateElement('h-web');
+  const webHint = getOrCreateElement('h-web-hint');
+  const hs = webPowerup.heroSpecials;
 
-  // Setup game hero specials
-  const scene = new THREE.Scene();
-  const player = { root: new THREE.Group(), x: 0, y: 0, floorY: 0, hooks: {}, clearOverride() {} };
-  const obstacles = {
-    active: [],
-    hooks: {},
-    grace() {},
-    registerPickup() {},
-    generator: { addExtra() {} },
-  };
-  const cameraRig = { camera: { fov: 60, updateProjectionMatrix() {} }, shake() {}, setTilt() {} };
-  const chaser = { hooks: {} };
-  const webPowerup = new WebPowerup({ scene, player, obstacles, cameraRig, chaser });
-  game.web = webPowerup;
-  game.heroSpecials = webPowerup.heroSpecials;
-
-  // 1. Hulk Special Active: duration bar
+  // 1. Hulk special: active with 0 stock left is active, never empty
   game.state.mode = 'running';
   game.state.intro = false;
   game.skin = 'hulk';
-  webPowerup.tryActivate();
+  game.state.webCharges = 1;
+  assert(webPowerup.tryActivate() === true && game.state.webCharges === 0, 'Hulk activation spends exactly 1');
   updateUi();
-
-  assert(ironBar.hidden === false, 'Ironbar visible during Hulk Smash');
-  assert(ironBar.classList.contains('hulk'), 'Ironbar has hulk class');
-  assertEqual(ironLbl.textContent, 'HULK SMASH', 'Ironbar label for Hulk');
-
-  // Deactivate
-  webPowerup.heroSpecials.deactivate(false);
+  assert(webEl.classList.contains('active') && !webEl.classList.contains('empty'), 'active + 0 charges => active');
+  assertEqual(webHint.textContent, `AKTİF · ${Math.ceil(hs.timeRemaining)} sn`, 'Hulk active seconds from the real clock');
+  assertEqual(webEl.getAttribute('aria-label'), `Yetenek aktif, ${Math.ceil(hs.timeRemaining)} saniye kaldı`, 'active aria-label');
+  assertEqual(arcOf('h-web').style.strokeDashoffset, String(CLOCK_C * 0), 'ring full at activation');
+  hs.deactivate(false);
   updateUi();
-  assert(ironBar.hidden === true, 'Ironbar hidden after Hulk deactivation');
+  assert(webEl.classList.contains('empty'), 'after the Hulk special the empty button returns');
 
-  // 2. Batman Special Active: distance-based bar (800m)
+  // 2. Batman glide: time-based 8 s budget, ring mirrors remaining/max
   game.skin = 'batman';
-  game.state.distance = 200;
+  game.state.webCharges = 1;
+  const batman = hs.skills.batman;
   webPowerup.tryActivate();
   updateUi();
-
-  assert(ironBar.hidden === false, 'Ironbar visible during Batman glide');
-  assert(ironBar.classList.contains('batman'), 'Ironbar has batman class');
-  assertEqual(ironLbl.textContent, 'GECE PELERİNİ', 'Ironbar label for Batman');
-
-  // At distance 600m (400m traveled out of 800m): scaleX should be 0.50
-  game.state.distance = 600;
+  assert(webEl.classList.contains('active') && webEl.classList.contains('batman'), 'Batman glide active');
+  const advanceTo = (target) => {
+    let guard = 0;
+    while (batman.elapsed < target - 1e-9 && guard++ < 4000) {
+      const dt = Math.min(0.05, target - batman.elapsed);
+      qaPlayer.floorY = 0;
+      hs.beforePlayer(dt);
+      hs.update(dt);
+    }
+  };
+  advanceTo(4.0);
   updateUi();
-  assert(ironFill.style.transform.includes('scaleX(0.5)'), `Batman 50% scaleX (got ${ironFill.style.transform})`);
-
-  // At distance 960m (760m traveled -> 40m remaining, k = 40/800 = 0.05 < 0.20): low warning class toggled!
-  game.state.distance = 960;
+  assertEqual(arcOf('h-web').style.strokeDashoffset, String(CLOCK_C * (1 - 0.5)), 'Batman 50% ring at 4 s of 8 s');
+  advanceTo(7.0);
   updateUi();
-  assert(ironBar.classList.contains('low'), 'Ironbar has low warning class when < 20% remaining');
+  assertEqual(arcOf('h-web').style.strokeDashoffset, String(CLOCK_C * (1 - 0.125)), 'Batman 12.5% ring at 7 s of 8 s');
+  assertEqual(webHint.textContent, `AKTİF · ${Math.ceil(hs.timeRemaining)} sn`, 'Batman seconds ceil from the real clock');
 
-  webPowerup.heroSpecials.deactivate(false);
+  // 3. Zırh core ring at the same time as the hero ability (no mutually exclusive bar)
+  game.state.ironCount = 2;
+  game.state.ironTime = 6;
+  updateUi();
+  const ironEl = getOrCreateElement('h-iron');
+  assert(ironEl.hidden === false && ironEl.classList.contains('active'), 'zırh active ring shown');
+  assert(webEl.classList.contains('active'), 'hero ability still active alongside');
+  game.state.ironTime = 3;
+  updateUi();
+  assertEqual(arcOf('h-iron').style.strokeDashoffset, String(CLOCK_C * (1 - 0.5)), 'zırh ring half at 3 s of 6 s');
+  game.state.ironTime = 0;
+  updateUi();
+  assert(!ironEl.classList.contains('active'), 'zırh ring off when the suit ends');
+  game.state.ironCount = 0;
+  hs.deactivate(false);
+  updateUi();
 });
 
 // ------------------------------------------------------------------ TEST SECTION 3: SHOP PURCHASES FOR HERO CHARGES
@@ -306,6 +375,473 @@ test('Shop: buyHeroCharge correctly handles 1 charge limit for heroes, 2 for Rai
   const raimiBuy3 = shop.buyHeroCharge();
   assert(raimiBuy3 === false, 'Raimi cannot buy charge 3 beyond max 2');
 });
+
+// ------------------------------------------------------------------ OWNER DECISION: EXACT HEAD TOP HUD
+const headSource = file => execFileSync('git', ['show', 'HEAD:' + file], { encoding: 'utf8' }).replace(/\r\n/g, '\n');
+test('HEAD top markup/CSS and live bars return, with full-frame run rendering and the task-5 dock intact', () => {
+  const oldHtml = headSource('index.html'), css = readFileSync(new URL('../ui.css', import.meta.url), 'utf8');
+  let oldTop = oldHtml.slice(oldHtml.indexOf('      <div class="hud-top">'), oldHtml.indexOf('      <!-- Iron Man Repulsor'));
+  for (const id of ['h-web','h-web-lbl','h-web-slots','h-web-hint','h-iron','h-iron-n']) oldTop = oldTop.replaceAll('id="' + id + '"', 'id="' + id + '-top"');
+  assert(html.replace(/\r\n/g, '\n').includes(oldTop), 'all HEAD top markup copied exactly, only duplicate dock IDs renamed');
+  const oldCss = headSource('ui.css');
+  const rules = oldCss.slice(oldCss.indexOf('/* ---------- HUD ---------- */'), oldCss.indexOf('/* ---------- landscape / short screens ---------- */'));
+  for (const rule of rules.match(/[^{}]+\{[^{}]*\}/g)) {
+    if (/^\s*#ui \.(hud|pill|round-btn|pause-ico|iron|pgauge)/.test(rule)) assert(css.includes(rule.trim()), 'exact HEAD rule: ' + rule.trim().split('{')[0]);
+  }
+  assert(!/hud-band|h-more|h-powers|h-event-tag/.test(html), 'band, ring row and overflow removed');
+  assert(css.includes('#ui .web-gauge .key-hint { font-size: 12px; }'), 'legacy 11px key hint meets the required 12px label floor');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert(!/bandHeight|runViewport|runFramed|view\.height/.test(main), 'no band camera or road framing');
+  assert(main.includes('cameraRig.resize(vw, vh)') && main.includes('renderer.setViewport(0, 0, vw, vh)'), 'full window aspect and render');
+  assert(!main.includes('setScissor(0, 0'), 'no bottom road scissor');
+  assertEqual(readFileSync(new URL('../src/fx.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n'), headSource('src/fx.js'), 'HEAD particle sizing');
+  for (const id of ['h-web','h-iron','h-flash','h-repulsor','p-powers']) assert(html.includes('id="' + id + '"'), 'retained ' + id);
+  const st = game.state, keys = ['senseTime','magnetTime','bugleTime','springTime','swingTime','decoyTime','wallTime','tracerTime'];
+  game.state.mode = 'running'; game.state.intro = false;
+  keys.forEach(k => st[k] = 5); st.score = 12345; st.coins = 27; st.multiplier = 12; game.mult.factor = 2;
+  updateUi();
+  assertEqual(getOrCreateElement('h-score').textContent, (12345).toLocaleString('tr-TR'), 'HEAD score');
+  assertEqual(getOrCreateElement('h-coins').textContent, '27', 'live coins');
+  assertEqual(getOrCreateElement('h-mult').textContent, 'x12', 'HEAD multiplier');
+  assert(getOrCreateElement('h-mult').classList.contains('gold'), 'HEAD Bugle gold');
+  for (const key of keys) assert(!getOrCreateElement('h-' + key.slice(0,-4)).hidden, key + ' visible without overflow');
+  keys.forEach(k => st[k] = 2.5); updateUi();
+  for (const key of keys) assertEqual(getOrCreateElement('h-' + key.slice(0,-4)).querySelector('.fill').style.transform, 'scaleX(0.5)', key + ' live bar');
+  st.ironCount = 2; st.ironTime = 6; updateUi(); st.ironTime = 3; updateUi();
+  assertEqual(getOrCreateElement('h-iron-n-top').textContent, '2', 'top armour stock');
+  assert(!getOrCreateElement('h-ironbar').hidden, 'HEAD armour bar visible');
+  assertEqual(getOrCreateElement('h-ironfill').style.transform, 'scaleX(0.5)', 'HEAD armour bar updates');
+  keys.forEach(k => st[k] = 0); st.ironCount = st.ironTime = 0; st.multiplier = 1; game.mult.factor = 1; updateUi();
+  for (const key of keys) assert(getOrCreateElement('h-' + key.slice(0,-4)).hidden, key + ' expires');
+  assert(getOrCreateElement('h-mult').hidden, 'HEAD x1 hidden');
+});
+
+// ------------------------------------------------------------------ TEST SECTION 5: FIRST-RUN GIFT STICKER / CLAIMED STRIP (11.2 task 5)
+test('HEDİYE ŞARJ! sticker lasts 4000 ms of playable time; claimed hero and costume get their strip', () => {
+  const gift = getOrCreateElement('h-gift');
+  const strip = getOrCreateElement('h-gift-used');
+  let t = performance.now();
+  const frames = (ms) => { for (let left = ms; left > 0; left -= 16) { t += Math.min(16, left); uiFrameCallback(t); } };
+  window.game = game;
+  game.state.mode = 'running';
+  game.state.intro = false;
+  game.halted = false;
+
+  game.skin = 'miles';
+  game.state.webCharges = 0;
+  emitEvent('start');                       // shop grants the first-run gift (+1, claimed)
+  assertEqual(game.state.heroGift, 'miles', 'miles first start gifted');
+  frames(16);
+  assert(gift.hidden === false, 'gift sticker shows on the first HUD frame after the intro');
+  frames(3800);
+  assert(gift.hidden === false, 'sticker still up before 4000 ms');
+  game.state.mode = 'paused';
+  frames(5000);                              // pause freezes the playable clock
+  game.state.mode = 'running';
+  frames(16);
+  assert(gift.hidden === false, 'pause does not consume the sticker time');
+  frames(200);
+  assert(gift.hidden === true, 'sticker gone after 4000 ms of play');
+
+  emitEvent('start');                        // restart: claimed, bank empty => empty button + strip
+  assertEqual(game.state.heroGift, null, 'restart grants nothing');
+  game.state.webCharges = 0;
+  frames(16);
+  assert(gift.hidden === true, 'no sticker on a claimed start');
+  assert(strip.hidden === false, 'claimed strip shows while the button is empty');
+  assertEqual(strip.textContent, 'Hediyeni kullandın · Kartuş ya da market.', 'claimed strip copy');
+  frames(4100);
+  assert(strip.hidden === true, 'strip leaves after 4000 ms');
+
+  game.skin = 'gwen';
+  emitEvent('start');
+  game.state.webCharges = 0;
+  frames(16);
+  assertEqual(strip.textContent, 'Kostüm · ortak ağ · hediye verilmez', 'costume never promises a gift');
+  assert(strip.hidden === false, 'costume strip shows when empty');
+
+  game.skin = 'cap';
+  game.state.webCharges = 0;
+  emitEvent('start');
+  frames(16);
+  assert(gift.hidden === false, 'cap gift sticker');
+  assert(webPowerup.tryActivate() === true, 'gift charge activates');
+  frames(16);
+  assert(gift.hidden === true, 'using the gift removes the sticker');
+  webPowerup.heroSpecials.deactivate(false);
+  frames(16);
+  assert(gift.hidden === true, 'sticker does not return after use');
+});
+
+// ------------------------------------------------------------------ GUIDANCE ONCE PER SAVE
+// Timers are drained explicitly so the HEAD toast queue leaves no background jobs in this suite.
+test('Guidance alone uses the comic shell, once per save across runs; HEAD mission/set/flash toasts return', () => {
+  const capEl = getOrCreateElement('h-caption');
+  let t = performance.now();
+  const frames = ms => { for (let left = ms; left > 0; left -= 16) { t += Math.min(16,left); uiFrameCallback(t); } };
+  const has = id => narrator.active?.id === id || narrator.pending.some(p => p.id === id);
+  narrator.seen = { otherStage:1, 'control.lane':1, guidance:{} };
+  window.game = game; game.skin = 'spider'; game.halted = false;
+  game.state.mode = 'running'; game.state.intro = true; game.state.ironCount = 0; game.state.webCharges = 0;
+  const realFlash = game.flash, realJet = game.repulsor, timers = uiToastTimers;
+  const flash = {available:false,windowLeft:7,count:1}, jet = {available:false,windowLeft:7};
+  game.flash = flash; game.repulsor = jet;
+  while (timers.length) timers.shift()();
+  try {
+    emitEvent('start'); frames(16); assert(capEl.hidden, 'no guidance over intro');
+    game.state.intro = false; game.state.webCharges = 0; frames(16);
+    assert(narrator.active?.id === 'control.lane' && !capEl.hidden, 'old saves see lane guidance even with legacy seen ID');
+    assertEqual(capEl.querySelector('.caption-tab').textContent, 'İLK KEZ!', 'comic tab retained');
+    assert(narrator.isSeen('control.lane'), 'shown immediately persisted, even if run ends early');
+    emitEvent('start'); game.state.webCharges = 0; frames(16);
+    assert(!has('control.lane'), 'second run never repeats displayed lane lesson');
+    emitEvent('jump', {quiet:true}); assert(!has('control.jump'), 'quiet launch never teaches jump');
+    emitEvent('jump'); frames(16); assert(has('control.jump'), 'jump guidance'); frames(3100);
+    emitEvent('slide'); frames(16); assert(has('control.slide'), 'slide guidance'); frames(3100);
+    game.state.webCharges = 1; frames(16); assert(has('control.web'), 'costume web guidance'); frames(3100);
+    game.state.ironCount = 1; frames(16); assert(has('control.double'), 'armour double tap guidance'); frames(3100);
+    game.skin = 'hulk'; game.state.webCharges = 0; frames(16); game.state.webCharges = 1; frames(16);
+    assert(has('control.ability'), 'first ability tap guidance'); frames(3100);
+    flash.available = jet.available = true; frames(16);
+    assert(has('power.flash'), 'flash and jet availability guidance'); frames(3100);
+    assert(narrator.isSeen('power.flash') && narrator.isSeen('power.jet'), 'combined stock lesson persists both flags');
+    const saved = JSON.parse(mockStorage.getItem('spidey.seen'));
+    assertEqual(saved.otherStage, 1, 'foreign onboarding data preserved');
+    for (const id of ['control.lane','control.jump','control.slide','control.web','control.double','control.ability','power.flash','power.jet']) assertEqual(saved.guidance[id], 1, id + ' stored');
+    emitEvent('start'); frames(16); emitEvent('jump'); emitEvent('slide'); frames(16);
+    assert(!narrator.active && !narrator.pending.length && capEl.hidden, 'no guidance on a later run');
+    game.state.webCharges = 0; frames(16); getOrCreateElement('h-web').dispatch('click');
+    assert(getOrCreateElement('h-web').classList.contains('shaking'), 'empty tap still shakes');
+    const nonGuidance = [['pickup',{type:'web'}],['pickup',{type:'iron'}],['senseOn'],['magnetOn'],['bugleOn'],['springOn'],['swingOn'],['decoyOn'],['wallOn'],['tracerOn'],['specialOn',{mode:'hulk'}],['districtEnter',{id:'midtown',lap:1}],['eventStart',{kind:'venom',duration:12}],['eventReward',{kind:'venom',coins:45,mult:3}],['eventEnd',{kind:'venom'}],['eventBonusOff'],['rowWarn',{type:'gap'}],['pause'],['resume']];
+    for (const [name,detail] of nonGuidance) { emitEvent(name,detail); frames(16); assert(!narrator.active && !narrator.pending.length && capEl.hidden, name + ' never uses caption'); }
+    while (timers.length) timers.shift()();
+    for (const [name,detail,text,cls] of [['missionDone',{text:'x'},'✔ x','ms-toast'],['missionSet',{multiplier:3},'ÇARPAN x3!','ms-banner'],['flashBoost',{bonus:2},'FLAŞ · x2!','ms-banner']]) {
+      emitEvent(name, detail);
+      const toast = getOrCreateElement('hud').children.find(c => c.className === cls);
+      assert(toast && toast.textContent === text, name + ' exact HEAD toast');
+      assert(!narrator.active && capEl.hidden, name + ' bypasses caption');
+      while (timers.length) timers.shift()();
+    }
+    emitEvent('gameover',{score:0,coins:0,distance:0});
+    assert(!narrator.active && !narrator.pending.length && capEl.hidden, 'gameover clears shell');
+  } finally { while (timers.length) timers.shift()(); game.flash = realFlash; game.repulsor = realJet; }
+});
+
+test('Menu keeps all three original missions and TAMAM stamp; OYNA validates name and never forces help', () => {
+  const start = game.start, toMenu = game.toMenu;
+  const items = missions.items;
+  let starts = 0;
+  game.start = () => { starts++; emitEvent('start'); };
+  game.toMenu = () => { game.state.mode = 'menu'; };
+  missions.items = [{ id: 'coins', goal: 50, progress: 12, done: false }, { id: 'jump', goal: 30, progress: 30, done: true }, { id: 'slide', goal: 15, progress: 1, done: false }];
+  try {
+    getOrCreateElement('b-over-menu').dispatch('click');
+    updateUi();
+    const rows = getOrCreateElement('m-ms-list').children;
+    assertEqual(rows.length, 3, 'all three rows remain visible');
+    assert(rows.every(r => r.className.startsWith('ms-row') && r.children[0].className === 'ms-txt'), 'original row markup');
+    assertEqual(rows[1].children[1].textContent, 'TAMAM!', 'original done stamp');
+    assert(getOrCreateElement('m-ms-title').textContent.startsWith('GÖREVLER · SET '), 'original heading');
+    for (const seen of [null, '1']) {
+      if (seen) mockStorage.setItem('spidey.helpSeen', seen); else mockStorage.removeItem('spidey.helpSeen');
+      getOrCreateElement('m-name').value = '   ';
+      getOrCreateElement('b-play').dispatch('click');
+      assertEqual(starts, 0, 'empty name cannot start');
+      assert(document.activeElement === getOrCreateElement('m-name'), 'name receives focus');
+    }
+    for (const seen of [null, '1']) {
+      if (seen) mockStorage.setItem('spidey.helpSeen', seen); else mockStorage.removeItem('spidey.helpSeen');
+      const before = starts;
+      getOrCreateElement('m-name').value = 'Aslan';
+      getOrCreateElement('b-play').dispatch('click');
+      assertEqual(starts, before + 1, 'valid name starts exactly once regardless of helpSeen');
+    }
+  } finally { game.start = start; game.toMenu = toMenu; missions.items = items; }
+});
+
+// Opening is asynchronous because the production market imports the existing shop lazily.
+const claimsBeforeMarket = mockStorage.getItem('spidey.gifts');
+const bankBeforeMarket = shop.getPlayerData().bankedHeroCharge;
+await getOrCreateElement('b-market').dispatch('click');
+updateUi();
+test('Market tabs keep rows, exact levels, focus, scroll and one purchase listener; reopening resets SARF', () => {
+  const sarf = getOrCreateElement('mk-panel-sarf'), upgrade = getOrCreateElement('mk-panel-upgrade');
+  const sarfRows = getOrCreateElement('mk-rows-sarf').children;
+  const upgradeRows = getOrCreateElement('mk-rows-upgrade').children;
+  const price = row => row.children[2].children[0];
+  const level = row => row.children[1].children[1];
+  const pips = row => level(row).children[0].children;
+  assert(!sarf.hidden && upgrade.hidden, 'initial SARF only');
+  assertEqual(mockStorage.getItem('spidey.gifts'), claimsBeforeMarket, 'opening market does not grant gifts');
+  assertEqual(shop.getPlayerData().bankedHeroCharge, bankBeforeMarket, 'opening market does not transfer stock');
+  assertEqual(sarfRows.length, 4, 'all four consumables');
+  assertEqual(upgradeRows.length, 10, 'all ten upgrades');
+  const before = shop.getPlayerData().totalCoins;
+  assert(price(sarfRows[0]).disabled, 'insufficient funds disabled');
+  price(sarfRows[0]).dispatch('click');
+  assertEqual(shop.getPlayerData().totalCoins, before, 'false purchase leaves wallet untouched');
+  assertEqual(getOrCreateElement('mk-status').textContent, 'Şimdi alınamadı. Tekrar dene.', 'failure is announced');
+  emitEvent('gameover', { score: 0, distance: 0, coins: 100000000 });
+  getOrCreateElement('mk-tab-upgrade').dispatch('keydown', { key: 'ArrowRight' });
+  assert(!sarf.hidden && upgrade.hidden, 'arrow on upgrade goes to SARF');
+  getOrCreateElement('mk-tab-sarf').dispatch('keydown', { key: 'ArrowLeft' });
+  assert(sarf.hidden && !upgrade.hidden, 'arrow switches to upgrade');
+  assert(document.activeElement === getOrCreateElement('mk-tab-upgrade'), 'arrow focus follows tab');
+  const row = upgradeRows[3], buy = price(row);
+  assertEqual(level(row).textContent, 'Sv. 0/20', 'exact initial level');
+  assertEqual(pips(row).filter(p => p.classList.contains('on')).length, 0, 'level0 pips');
+  upgrade.scrollTop = 137;
+  buy.focus();
+  const firstCost = shop.getUpgradeCost('heroSpecial'), wallet = shop.getPlayerData().totalCoins;
+  buy.dispatch('click');
+  assertEqual(shop.getPlayerData().totalCoins, wallet - firstCost, 'one purchase, one spend');
+  assertEqual(level(row).textContent, 'Sv. 1/20', 'exact level1 retained');
+  assertEqual(pips(row).filter(p => p.classList.contains('on')).length, 0, 'level1 is below first fifth');
+  assertEqual(row.children[1].children[2].textContent, '+0,5 → +1 sn', 'Turkish bonus decimals');
+  assert(document.activeElement === buy && upgrade.scrollTop === 137 && sarf.hidden, 'purchase preserves focus, scroll and tab');
+  for (let i = 1; i < 20; i++) buy.dispatch('click');
+  assertEqual(level(row).textContent, 'Sv. 20/20', 'exact level20');
+  assertEqual(pips(row).filter(p => p.classList.contains('on')).length, 5, 'level20 fills five pips');
+  assertEqual(buy.textContent, 'EN ÜST', 'maximum state');
+  assertEqual(buy.listeners.click.length, 1, 'one callback after twenty repaints');
+  const cappedWallet = shop.getPlayerData().totalCoins;
+  buy.dispatch('click');
+  assertEqual(shop.getPlayerData().totalCoins, cappedWallet, 'full upgrade cannot spend');
+  assertEqual(getOrCreateElement('mk-coins').textContent, Math.floor(cappedWallet).toLocaleString('tr-TR'), 'wallet repainted');
+  getOrCreateElement('b-market-close').dispatch('click'); updateUi();
+});
+await getOrCreateElement('b-market').dispatch('click');
+updateUi();
+test('Market reopen resets both scrolls and preserves gift-bank leftovers and return paths', () => {
+  const sarf = getOrCreateElement('mk-panel-sarf'), upgrade = getOrCreateElement('mk-panel-upgrade');
+  assert(!sarf.hidden && upgrade.hidden && sarf.scrollTop === 0 && upgrade.scrollTop === 0, 'reopen resets SARF and scroll');
+  // A three-charge costume bank survives selecting a capacity-one hero; UI must show the whole stock.
+  game.skin = 'spider'; game.state.mode = 'menu';
+  while (shop.getPlayerData().bankedHeroCharge < 3) assert(shop.buyHeroCharge(), 'bank costume charge');
+  game.skin = 'hulk';
+  const buy = getOrCreateElement('mk-rows-sarf').children[1].children[2].children[0];
+  const wallet = shop.getPlayerData().totalCoins;
+  buy.dispatch('click');
+  assertEqual(shop.getPlayerData().totalCoins, wallet, 'full bank never spends');
+  assertEqual(getOrCreateElement('mk-rows-sarf').children[1].children[1].children[1].textContent, 'Stok: 3 · Bu koşuya en çok 1', 'bank leftovers and capacity remain truthful');
+  assertEqual(buy.textContent, 'DOLU', 'full consumable state');
+  getOrCreateElement('b-market-close').dispatch('click'); updateUi();
+});
+for (const mode of ['paused', 'over']) {
+  game.state.mode = 'running'; emitEvent('start');
+  game.state.mode = mode;
+  await getOrCreateElement('b-over-market').dispatch('click'); updateUi();
+  getOrCreateElement('b-market-close').dispatch('click');
+  // Force over card delay to have elapsed, using the existing frame callback.
+  uiFrameCallback(performance.now() + 1000);
+  test('Market returns to ' + mode, () => assert(!getOrCreateElement(mode === 'paused' ? 'scr-pause' : 'scr-over').hidden, 'original return screen'));
+}
+
+// Owner 2026-11-14 (mobile menu + market): geometry from the shipped CSS, no layout engine here.
+test('360x740: market title and coin wallet badge sit fully inside the viewport; OYNA is at least 72px', () => {
+  const css = readFileSync(new URL('../ui.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const rule = sel => (css.match(new RegExp('^' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}', 'm')) || [])[1] || '';
+  const px = (sel, prop) => Number((rule(sel).match(new RegExp('(?:^|[;\\s])' + prop + ':\\s*(?:[^;]*?\\s)?(\\d+)px')) || [])[1]);
+  const play = px('#ui #scr-menu .menu-card .btn.big', 'height');
+  assert(play >= 72 && px('#ui #scr-menu .menu-card .btn.big', 'min-height') >= 72, 'OYNA >= 72px');
+  assert(/grid-template-rows: 60px minmax\(18px, max-content\) 76px max-content/.test(rule('#ui #scr-menu .menu-card')), 'card track holds the 76px OYNA');
+  // Bangers glyphs measure ~0.41em in the browser; 0.5em keeps this conservative.
+  const head = 360 - 2 * 12 - 2 * 4, gap = px('#ui .market-title', 'gap');
+  const titleFont = Number(rule('#ui .market-title h2').match(/font: (\d+)px/)[1]), coinFont = Number(rule('#ui .wallet-line b').match(/font: (\d+)px/)[1]);
+  const title = 'MARKET'.length * titleFont * .5 + 6;
+  const badge = 8 + 14 + 2 * 3 + px('#ui .wallet-line .coin-ico', 'width') + px('#ui .wallet-line', 'gap') + '999.999'.length * coinFont * .5;
+  assert(titleFont >= 32 && coinFont >= 22 && px('#ui .wallet-line .coin-ico', 'width') >= 24, 'title >= 32, amount >= 22, coin >= 24');
+  assert(title + gap + badge <= head, 'title + badge fit the 360 header width: ' + (title + gap + badge) + ' <= ' + head);
+  assertEqual(Number(rule('#ui .market-layout').match(/grid-template-rows: (\d+)px/)[1]) >= px('#ui .wallet-line', 'height') + 4, true, 'header row holds the badge and its shadow');
+  assert(/background: var\(--yellow\)/.test(rule('#ui .wallet-line')) && /color: var\(--yellow\)/.test(rule('#ui .market-title h2')), 'yellow badge, bright title');
+  assert(/<header class="market-title"><h2[^>]*>MARKET<\/h2><div class="wallet-line"[^>]*>.*id="mk-coins"/.test(html), 'wallet badge lives in the title header');
+});
+
+test('MenuView fits eleven conservative bounds, ignores hidden effects, restores transforms and keeps one skin through twenty cycles', () => {
+  const dimensions = { spider: [2.4, 2.2, 1.8], kitty: [3, 2.8, 2], gwen: [2.6, 2.4, 1.8], miles: [2.4, 2.2, 1.8], raimi: [2.4, 2.2, 1.8], mcu: [2.4, 2.2, 1.8], ironman: [2.6, 2.6, 2], panther: [2.6, 2.4, 2], batman: [3, 3.6, 2.4], cap: [2.6, 2.6, 2.4], hulk: [3.2, 3.4, 2.6] };
+  const root = new THREE.Group(), skins = {}, material = new THREE.MeshBasicMaterial();
+  for (const [key, [h, w, d]] of Object.entries(dimensions)) {
+    const r = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material); body.position.y = h / 2; r.add(body);
+    const hidden = new THREE.Group(); hidden.visible = false;
+    hidden.add(new THREE.Mesh(new THREE.BoxGeometry(1000, 1000, 1000), material)); r.add(hidden);
+    r.visible = key === 'spider'; root.add(r);
+    skins[key] = { root: r, setState(s) { this.state = s; }, update() {} };
+  }
+  skins.cap.root.position.set(.1, 0, .1); skins.cap.root.scale.set(.9, 1.1, .9);
+  root.position.set(1, 2, 3); root.rotation.set(.1, .2, .3); root.scale.set(1.2, .8, 1.1);
+  const player = { root, model: skins.spider, x: 0, y: 0, floorY: 0 };
+  const camera = new THREE.PerspectiveCamera(61, .5, .1, 200); camera.position.set(0, 3, 6); camera.lookAt(0, 1, 0);
+  const view = new MenuView(camera, player, skins), rig = new CameraRig(camera);
+  const chaser = new THREE.Group(), alreadyHidden = new THREE.Group(); alreadyHidden.visible = false;
+  const snapshot = { position: root.position.clone(), quaternion: root.quaternion.clone(), scale: root.scale.clone() };
+  const modelQs = Object.values(skins).map(s => s.root.quaternion.clone());
+  const modelPs = Object.values(skins).map(s => s.root.position.clone());
+  const modelSs = Object.values(skins).map(s => s.root.scale.clone());
+  for (const aspect of [140 / 260, 336 / 132, 466 / 197, 344 / 336]) for (const [h, w, d] of Object.values(dimensions)) {
+    const distance = heroViewDistance(h, w, d, aspect), tan = Math.tan(35 * Math.PI / 360);
+    assert(distance * tan >= h / 2 * 1.18 - 1e-10, 'tallest extent fits');
+    assert(distance * tan * aspect >= Math.hypot(w, d) / 2 * 1.18 - 1e-10, 'widest yaw envelope fits');
+  }
+  assert(view.skins.every(e => e.box.max.y < 4), 'hidden effect subtree excluded');
+  const rect = { left: 12, top: 84, width: 336, height: 132 };
+  view.set('menu', rect, [chaser, alreadyHidden]);
+  assert(camera.fov === 35 && !chaser.visible && !alreadyHidden.visible, 'stage camera and hidden helpers');
+  view.update(.18, true);
+  assert(skins.spider.root.quaternion.angleTo(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI - .18)) < 1e-7, 'front-facing bias');
+  assertEqual(view.spin, 0, 'reduced motion stops spin');
+  view.update(1); assertEqual(view.spin, .08, 'menu spin .08');
+  view.restore();
+  assert(root.position.equals(snapshot.position) && root.quaternion.equals(snapshot.quaternion) && root.scale.equals(snapshot.scale), 'root transform restored exactly');
+  assert(camera.fov === 61 && camera.aspect === .5 && chaser.visible && !alreadyHidden.visible, 'FOV, aspect and visibility restored');
+  assert(Object.values(skins).every((s, i) => s.root.quaternion.equals(modelQs[i])), 'model quaternions restored');
+  assert(Object.values(skins).every((s, i) => s.root.position.equals(modelPs[i]) && s.root.scale.equals(modelSs[i]) && s.root.visible === (s === skins.spider)), 'model position, scale and visibility restored');
+  let objects = 0; root.traverse(() => objects++);
+  for (let cycle = 0; cycle < 20; cycle++) {
+    view.set('skin', rect, [chaser]);
+    view.update(1); assertEqual(view.spin, .22, 'selection spin .22');
+    for (const model of Object.values(skins)) {
+      player.model = model; view.select(model); view.fit(); view.update(.18);
+      assertEqual(Object.values(skins).filter(s => s.root.visible).length, 1, 'rapid select exactly one skin');
+      assert(Object.values(skins).filter(s => s !== model).every((s, i) => Math.abs(s.root.rotation.y) < 1e-12), 'hidden skins do not spin');
+    }
+    view.restore();
+    rig.resize(360, 740); rig.snap(player);
+    assertEqual(camera.aspect, 360 / 740, 'chase restores full frame');
+    assert(!rig._shotOn && rig.shotBlend === 0, 'no camera shot leak');
+    let count = 0; root.traverse(() => count++); assertEqual(count, objects, 'twenty cycles keep object count');
+  }
+});
+
+test('Menu screen hooks measure the real hero window and restore before start without granting gifts', () => {
+  const previous = { ready: game.ready, setMenuView: game.setMenuView, start: game.start, toMenu: game.toMenu };
+  const calls = [], gifts = mockStorage.getItem('spidey.gifts'), bank = shop.getPlayerData().bankedHeroCharge;
+  game.ready = true;
+  window.innerWidth = 360; window.innerHeight = 740;
+  getOrCreateElement('m-hero').rect = { left: 12, top: 84, width: 336, height: 132, bottom: 216 };
+  game.setMenuView = (mode, rect) => { calls.push({ mode, rect }); return !!mode; };
+  game.toMenu = () => { game.state.mode = 'menu'; };
+  try {
+    getOrCreateElement('b-over-menu').dispatch('click'); updateUi(); syncMenuView();
+    assert(calls.at(-1).mode === 'menu' && calls.at(-1).rect.height === 132, 'uses actual menu band');
+    getOrCreateElement('skin-hero-window').rect = { left: 36, top: 56, width: 288, height: 0, bottom: 56 };
+    getOrCreateElement('b-skin').dispatch('click'); updateUi();
+    assertEqual(calls.at(-1).mode, null, 'no reserved area safely skips selection preview');
+    getOrCreateElement('skin-hero-window').rect.height = 200;
+    syncMenuView(); assertEqual(calls.at(-1).mode, 'skin', 'available top area enables selection preview');
+    getOrCreateElement('b-skin-close').dispatch('click'); updateUi();
+    getOrCreateElement('b-help').dispatch('click'); updateUi();
+    assertEqual(calls.at(-1).mode, null, 'help releases menu camera');
+    getOrCreateElement('b-help-close').dispatch('click'); updateUi();
+    assertEqual(mockStorage.getItem('spidey.gifts'), gifts, 'menu/help/selection never claim a gift');
+    assertEqual(shop.getPlayerData().bankedHeroCharge, bank, 'preview never transfers bank stock');
+    game.start = () => { assertEqual(calls.at(-1).mode, null, 'restored before game.start/intro'); };
+    getOrCreateElement('m-name').value = 'Aslan'; getOrCreateElement('b-play').dispatch('click');
+    game.state.mode = 'running'; game.state.intro = false; assert(!readFileSync(new URL('../src/main.js', import.meta.url), 'utf8').includes('runFramed'), 'run uses full frame');
+    game.state.intro = true; assert(!readFileSync(new URL('../src/main.js', import.meta.url), 'utf8').includes('bandHeight'), 'intro uses full frame');
+  } finally { Object.assign(game, previous); }
+});
+
+test('Eleven tokens persist immediately, keep focus and show exact ribbons and truthful gift strips', () => {
+  const previous = { setSkin: game.setSkin, skin: game.skin, toMenu: game.toMenu };
+  game.toMenu = () => { game.state.mode = 'menu'; };
+  game.setSkin = skin => { game.skin = skin; };
+  getOrCreateElement('b-over-menu').dispatch('click'); updateUi();
+  getOrCreateElement('b-skin').dispatch('click'); updateUi();
+  const claims = mockStorage.getItem('spidey.gifts');
+  mockStorage.setItem('spidey.gifts', JSON.stringify({ hulk: 1 }));
+  try {
+    assertEqual(skinTokens.length, 11, 'eleven unique choices');
+    for (const token of skinTokens) {
+      token.focus(); token.dispatch('click');
+      assertEqual(mockStorage.getItem('spidey.skin'), token.dataset.skin, 'saved before return');
+      assertEqual(document.activeElement, token, 'token focus stays');
+      assertEqual(skinTokens.filter(t => t.getAttribute('aria-pressed') === 'true').length, 1, 'single check');
+      assertEqual(getOrCreateElement('stage-name').textContent, token.dataset.name, 'full name');
+      assertEqual(getOrCreateElement('stage-ability').textContent, token.dataset.ability, 'exact ribbon');
+      assertEqual(getOrCreateElement('stage-description').textContent, token.dataset.description, 'exact line');
+      assertEqual(getOrCreateElement('stage-gift').textContent, token.dataset.costume === 'true' ? 'Kostüm · ortak ağ' : token.dataset.skin === 'hulk' ? 'Kartuşla doldur · dokun, kullan' : 'İlk koşuna 1 hediye şarj!', 'truthful gift');
+      assert(token.classList.contains('popping'), 'selection pop');
+      assert(token.querySelector('.token-icon').innerHTML.length > 0, 'existing icon');
+    }
+    getOrCreateElement('b-skin-close').dispatch('click'); updateUi();
+    assertEqual(game.skin, 'hulk', 'TAMAM keeps immediate selection');
+    assertEqual(mockStorage.getItem('spidey.gifts'), JSON.stringify({ hulk: 1 }), 'no gift granted');
+  } finally {
+    if (claims === null) mockStorage.removeItem('spidey.gifts'); else mockStorage.setItem('spidey.gifts', claims);
+    Object.assign(game, previous);
+  }
+});
+
+test('Pocket comic clamps pages, cancels gestures, shares dot/arrow navigation and only final ANLADIM records completion', () => {
+  const previous = { start: game.start, toMenu: game.toMenu };
+  const setItem = mockStorage.setItem;
+  let starts = 0, writes = 0;
+  game.start = () => { starts++; };
+  game.toMenu = () => { game.state.mode = 'menu'; };
+  mockStorage.removeItem('spidey.helpSeen');
+  mockStorage.setItem = function(k, v) { if (k === 'spidey.helpSeen') writes++; setItem.call(this, k, v); };
+  const pages = [0, 1, 2, 3].map(i => getOrCreateElement('help-page-' + i));
+  const count = () => getOrCreateElement('page-count').textContent;
+  const click = id => { getOrCreateElement(id).dispatch('click'); updateUi(); };
+  const swipe = (dx, dy, interrupt) => {
+    const page = pages.find(p => !p.hidden);
+    page.dispatch('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, isPrimary: true });
+    if (interrupt === 'cancel') page.dispatch('pointercancel', { pointerId: 1 });
+    if (interrupt === 'second') page.dispatch('pointerdown', { pointerId: 2, clientX: 100, clientY: 100, isPrimary: false });
+    page.dispatch('pointerup', { pointerId: 1, clientX: 100 + dx, clientY: 100 + dy });
+    page.dispatch('pointerup', { pointerId: 1, clientX: 100 + dx, clientY: 100 + dy });
+  };
+  try {
+    click('b-over-menu'); click('b-help');
+    assertEqual(count(), '1 / 4', 'opens first page');
+    click('b-help-prev'); assertEqual(count(), '1 / 4', 'lower clamp');
+    swipe(-39, 0); assertEqual(count(), '1 / 4', '39px ignored');
+    swipe(-41, 40); assertEqual(count(), '1 / 4', 'mostly vertical ignored');
+    swipe(-80, 0, 'cancel'); assertEqual(count(), '1 / 4', 'cancel clears');
+    swipe(-80, 0, 'second'); assertEqual(count(), '1 / 4', 'second finger clears');
+    swipe(-41, 0); assertEqual(count(), '2 / 4', '41px one step despite duplicate up');
+    assertEqual(document.activeElement, pages[1].querySelector('h2'), 'navigation heading focus');
+    helpDots[3].dispatch('click'); assertEqual(count(), '4 / 4', 'dot to last');
+    getOrCreateElement('scr-help').dispatch('keydown', { key: 'ArrowRight' });
+    assertEqual(count(), '4 / 4', 'upper clamp, arrow does not complete');
+    getOrCreateElement('scr-help').dispatch('keydown', { key: 'ArrowLeft' });
+    assertEqual(count(), '3 / 4', 'arrow back');
+    helpDots[1].dispatch('click'); click('b-help-ok'); assertEqual(count(), '3 / 4', 'dot and next agree');
+    assertEqual(pages.filter(p => !p.hidden && !p.inert).length, 1, 'only selected exposed');
+    assertEqual(helpDots.filter(d => d.getAttribute('aria-current') === 'page').length, 1, 'one current dot');
+    click('b-help-close'); assertEqual(writes, 0, 'top close never marks seen');
+    assert(!getOrCreateElement('scr-menu').hidden, 'returns menu');
+    click('b-help'); assertEqual(count(), '1 / 4', 'reopen resets');
+    helpDots[3].dispatch('click');
+    assertEqual(getOrCreateElement('b-help-ok').textContent, 'ANLADIM!', 'last action exact copy');
+    click('b-help-ok'); click('b-help-ok');
+    assertEqual(writes, 1, 'one final write, double click safe');
+    assertEqual(mockStorage.getItem('spidey.helpSeen'), '1', 'legacy key');
+    click('b-help'); helpDots[3].dispatch('click'); click('b-help-ok'); assertEqual(writes, 1, 'repeated reading does not rewrite');
+    click('b-skin'); click('b-help'); click('b-help-close');
+    assert(!getOrCreateElement('scr-skin').hidden, 'original screen preserved');
+    click('b-skin-close'); assertEqual(starts, 0, 'comic never starts a run');
+  } finally { mockStorage.setItem = setItem; Object.assign(game, previous); }
+});
+
+test('Real district emitter and future event hooks stay installed without HUD output or state mutation', () => {
+  game.state.mode = 'running'; game.state.intro = false; game.halted = false;
+  narrator.reset(); narrator.seen = {guidance:{}};
+  const announcer = createAnnouncer(emitEvent), score = game.state.score, coins = game.state.coins;
+  for (const [,at] of CONFIG.city.districts) announcer.update(at);
+  for (const kind of ['venom','goblin','unknown']) {
+    emitEvent('eventStart',{kind,duration:12}); emitEvent('rowWarn',{type:'girder',open:2});
+    emitEvent('eventReward',{kind,coins:45,mult:3,clean:true}); emitEvent('eventEnd',{kind,aborted:true}); emitEvent('eventBonusOff');
+  }
+  assert(!narrator.active && !narrator.pending.length, 'districts, hazards and event captions stay silent');
+  assertEqual(game.state.score, score, 'UI never rewrites score'); assertEqual(game.state.coins, coins, 'UI pays zero');
+  assert(!/id="h-event(?:-warning|-tag)?"/.test(html), 'no permanent event space');
+  emitEvent('menu');
+});
+
+while (uiToastTimers.length) uiToastTimers.shift()();
+global.setTimeout = nativeTimeout;
 
 // ------------------------------------------------------------------ SUMMARY
 console.log('\n================================================================');

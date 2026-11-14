@@ -18,6 +18,7 @@ import { emit } from '../events.js';
 import { game } from '../game.js';
 import { laneX } from '../world.js';
 import { createWebPickup } from '../pickup-art.js';
+import { getUpgradeBonus } from '../shop.js';
 import { HeroSpecials } from './hero-specials.js';
 
 const W = CONFIG.web;
@@ -104,14 +105,8 @@ export class WebPowerup {
       // verticalLocked: Ağ Salınışı / Duvar Koşusu owns the height while they run
       if (game.halted || this.player.controlsLocked || this.player.verticalLocked) return false;
 
-      let bonusDur = 0;
-      try {
-        const saved = JSON.parse(localStorage.getItem('orumcek_kosusu_save'));
-        const lv = Number(saved?.upgrades?.heroSpecial);
-        if (Number.isFinite(lv) && lv > 0) bonusDur = lv * 0.5;
-      } catch (e) {}
       const cfg = this.heroSpecials.getHeroConfig(skin);
-      const dur = cfg ? (cfg.duration + bonusDur) : undefined;
+      const dur = cfg ? cfg.duration + getUpgradeBonus('heroSpecial') : undefined;
 
       if (skin === 'raimi') {
         if (this.heroSpecials.skills?.raimi) {
@@ -124,8 +119,10 @@ export class WebPowerup {
         return ok;
       }
 
+      // spend only once the skill accepted: activate() can still reject on a lock or halt
+      if (!this.heroSpecials.activate(skin, dur)) return false;
       game.state.webCharges--;
-      return this.heroSpecials.activate(skin, dur);
+      return true;
     }
     if (this.player.grounded && game.state.webCharges > 0 && !game.halted
       && !this.player.controlsLocked && !this.player.verticalLocked) {
