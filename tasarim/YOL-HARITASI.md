@@ -12,7 +12,11 @@ Yazıldığı gün: 2026-11-11. Yazan: yönetici (Fable 5.2). Bu belge, yönetic
 | 11.5 | Ray yarığı, sinyal kapısı, vinç kirişi, Venom Hamlesi, Yeşil Cin baskını | Tasarım tamam (`11-5-*.md`, 15 görev). Kod görevi 1-7 bitti, testler geçiyor. Üç engel yolda; olaylar henüz kapalı | Qwen kontrolü (`11-5-kontrol-1-7.md`), sonra görev 8-15 |
 | 11.2 | İlk karşılaşma ipuçları, kahraman düğmesi, karakter seçimi, çizgi roman "nasıl oynanır", telefon yerleşimi | Tasarım + 6 prototip yayında (245e314). Qwen 3.8 Max incelemesi: düzeltme gerek (`11-2-inceleme.md`, 2 engel + 5 hata). Düzeltme turu başlatıldı | Yeniden inceleme, Oğuzhan'ın onayı, sonra 12 kod görevi |
 | 11.3 | Bölgeler, gün döngüsü, kaplamalar, Bugle panoları, canlı ayrıntılar | Tasarım tamam (`11-3-*.md`, 8 belge, 11 sıralı kod görevi, prototipler). Fable başladı, Opus bitirdi. Hiçbir sayı ekranda görülmedi | Qwen 3.8 Max incelemesi, Oğuzhan'ın prototiplere bakması, sonra kod |
-| 11.4 | Oyun sonu çizgi roman sayfası, Venom'un yutma animasyonu, kapak albümü, mesafe rekoru, günün parkuru | Başlamadı | Tasarım (yön aşağıda, Bölüm 4) |
+| 11.4 | Bir koşu daha: dört bölüm, 20 kapak, 12 sıralı kod görevi | Tasarım bitti, sahip onayı bekliyor | `11-4-bir-kosu-daha.md`, `11-4-kapaklar.md`, `11-4-gorevler.md`; telefon prototipleri `proto/11-4-*.html` |
+| 11.4 A | Venom yutması ve gerçek ölüm nedenlerine kapanışlar | Tasarım bitti, sahip onayı bekliyor | `proto/11-4-yutma.html` |
+| 11.4 B | Son sayfa, koşu özeti ve kapak açılışı | Tasarım bitti, sahip onayı bekliyor | `proto/11-4-son-sayfa.html` |
+| 11.4 C | 20 kapaklı albüm, ödül ve eski kayıt uyumu | Tasarım bitti, sahip onayı bekliyor | `proto/11-4-album.html` |
+| 11.4 D | Mesafe rekoru, çarpan rozeti, günün parkuru ve paylaşım | Tasarım bitti, sahip onayı bekliyor | `proto/11-4-gunluk.html` |
 | 11.6 | Çevrimiçi skor tablosu | Karar bekliyor | Oğuzhan sunucu hesabına karar verecek |
 
 Her aşamanın ayrıntılı durumu kendi ilerleme dosyasında: `tasarim/ilerleme-<aşama>-<rol>.md`. İşe başlamadan önce ilgili ilerleme dosyası okunur.

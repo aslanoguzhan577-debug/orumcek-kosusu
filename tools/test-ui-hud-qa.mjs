@@ -662,6 +662,85 @@ test('360x740: market title and coin wallet badge sit fully inside the viewport;
   assert(/<header class="market-title"><h2[^>]*>MARKET<\/h2><div class="wallet-line"[^>]*>.*id="mk-coins"/.test(html), 'wallet badge lives in the title header');
 });
 
+test('Action dock clears every HEAD gauge in four safe-area viewports (all eight timers visible)', () => {
+  const source = readFileSync(new URL('../ui.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  for (const [width, height] of [[844, 390], [740, 360], [390, 844], [360, 740]]) {
+    const landscape = width > height, safe = landscape ? { l: 47, r: 47, t: 0, b: 0 } : { l: 0, r: 0, t: 47, b: 34 };
+    // Read the shipped rules, including active media blocks; no browser/layout dependency.
+    let css = '', cursor = 0;
+    for (const match of source.matchAll(/@(?:media|keyframes)[^{]*\{/g)) {
+      if (match.index < cursor) continue;
+      css += source.slice(cursor, match.index);
+      let end = match.index + match[0].length, depth = 1;
+      const start = end;
+      while (depth && end < source.length) { if (source[end] === '{') depth++; if (source[end] === '}') depth--; end++; }
+      const query = match[0];
+      const enabled = query.startsWith('@media') && !/prefers-reduced-motion/.test(query)
+        && [...query.matchAll(/(min|max)-(width|height):\s*(\d+)px/g)].every(([, limit, axis, n]) => limit === 'min' ? ({ width, height })[axis] >= +n : ({ width, height })[axis] <= +n)
+        && (!/orientation:\s*landscape/.test(query) || landscape);
+      if (enabled) css += source.slice(start, end - 1);
+      cursor = end;
+    }
+    css += source.slice(cursor);
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const style = (...selectors) => {
+      const props = {};
+      for (const [, names, body] of rules) if (names.split(',').some(n => selectors.includes(n.trim()))) {
+        for (const declaration of body.split(';')) {
+          const colon = declaration.indexOf(':');
+          if (colon > 0) props[declaration.slice(0, colon).trim()] = declaration.slice(colon + 1).trim();
+        }
+      }
+      return props;
+    };
+    const px = value => { assert(/^[-.\d]+px$/.test(value), 'expected CSS px dimension: ' + value); return parseFloat(value); };
+    const nums = value => value.match(/[.\d]+px/g).map(px);
+    const pad = value => { const n = nums(value); return [n[0], n[1] ?? n[0], n[2] ?? n[0], n[3] ?? n[1] ?? n[0]]; };
+    const boxHeight = (s, content) => { const p = pad(s.padding); return content + p[0] + p[2] + 2 * px(s.border.split(' ')[0]); };
+    const rect = (name, left, top, w, h, degrees = 0) => {
+      const a = degrees * Math.PI / 180, rw = Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a)), rh = Math.abs(h * Math.cos(a)) + Math.abs(w * Math.sin(a));
+      return { name, left: left + (w - rw) / 2, right: left + (w + rw) / 2, top: top + (h - rh) / 2, bottom: top + (h + rh) / 2 };
+    };
+    const hud = style('#ui .hud'), dock = style('#ui .action-dock'), button = style('#ui .btn', '#ui .dock-btn');
+    assert(hud['flex-direction'] === 'column' && dock.position === 'absolute', 'HEAD column and anchored dock contract');
+    assert(/safe-area-inset-top/.test(hud.padding) && /safe-area-inset-left/.test(hud.padding) && /safe-area-inset-right/.test(hud.padding), 'HEAD honours safe-area padding');
+    assert(/var\(--sl\)/.test(dock.left) && /var\(--sr\)/.test(dock.right) && /var\(--sb\)/.test(dock.bottom), 'dock honours safe areas');
+    const left = Math.max(nums(dock.left)[0], safe.l), right = Math.max(nums(dock.right)[0], safe.r), inner = width - left - right;
+    const columns = nums(dock['grid-template-columns']), gap = px(dock.gap), h = Math.max(px(button.height), px(button['min-height']));
+    assertEqual(columns.length, 4, 'four dock columns');
+    assert(columns.reduce((a, b) => a + b, 0) + gap * 3 <= inner, 'all buttons fit safe width');
+    const spacing = (inner - columns.reduce((a, b) => a + b, 0)) / 3;
+    assertEqual(dock['justify-content'], 'space-between', 'dock distributes its columns');
+    for (const [i, sel] of ['#ui .dock-flash', '#ui .dock-jet', '#ui .dock-iron', '#ui .ability'].entries()) assertEqual(Number(style(sel)['grid-column']), i + 1, 'action keeps its own column');
+    const tilt = Number(button.transform.match(/rotate\(([-.\d]+)deg\)/)[1]);
+    let x = left;
+    const actions = columns.map((w, i) => { const b = rect(['flash', 'jet', 'armour', 'ability'][i], x, height - safe.b - nums(dock.bottom)[0] - px(dock.height), w, h, tilt); x += w + spacing; return b; });
+    const top = Math.max(nums(hud.padding)[0], safe.t), hudGap = px(hud.gap), topInner = width - 2 * Math.max(12, safe.l);
+    const score = style('#ui .pill', '#ui .pill.score'), coin = style('#ui .pill', '#ui .pill.coin');
+    const scoreH = boxHeight(score, px(style('#ui .pill.score .lbl')['font-size']) + px(style('#ui .pill b')['font-size'])) + 2;
+    const coinH = boxHeight(coin, px(style('#ui .pill.coin b')['font-size'])) + px(coin['margin-top']);
+    const multH = boxHeight(style('#ui .pill', '#ui .pill.mult'), px(style('#ui .pill.mult')['font-size'])) + 2;
+    const topH = Math.max(scoreH, coinH, multH, px(style('#ui .round-btn').height));
+    // Full-row envelopes conservatively include large score/coin/multiplier text and their tilt.
+    const upper = ['score', 'coins', 'multiplier'].map(name => rect(name, Math.max(12, safe.l), top, topInner, topH + 6));
+    const powH = Math.max(44, boxHeight(style('#ui .web-gauge'), px(style('#ui .slot').height)), boxHeight(style('#ui .iron-badge'), px(style('#ui .iron-ico').height)));
+    const ironH = px(style('#ui .ironbar .lbl')['font-size']) + px(style('#ui .ironbar').gap) + px(style('#ui .ironbar .track').height);
+    const gauge = style('#ui .pgauge'), canvas = style('#ui .pgauge canvas'), track = style('#ui .pgauge .track'), p = pad(gauge.padding);
+    const gw = px(canvas.width) + px(track.width) + px(gauge.gap) + p[1] + p[3] + 2 * px(gauge.border.split(' ')[0]);
+    const gh = boxHeight(gauge, Math.max(px(canvas.height), px(track.height))), gaps = nums(style('#ui .hud-timers').gap);
+    const perRow = Math.floor((topInner + gaps[1]) / (gw + gaps[1]));
+    assert(perRow > 0, 'timer fits available width');
+    const timerTop = top + topH + hudGap + powH + hudGap + ironH + hudGap;
+    for (let i = 0; i < 8; i++) upper.push(rect('power timer ' + i, Math.max(12, safe.l) + (i % perRow) * (gw + gaps[1]), timerTop + Math.floor(i / perRow) * (gh + gaps[0]), gw, gh, i % 2 ? 1 : -1));
+    for (let i = 0; i < actions.length; i++) {
+      const a = actions[i];
+      assert(a.left >= 0 && a.right <= width && a.top >= 0 && a.bottom <= height, `${width}x${height}: ${a.name} stays in viewport after tilt`);
+      for (const b of [...actions.slice(i + 1), ...upper]) assert(!overlaps(a, b), `${width}x${height}: ${a.name} overlaps ${b.name}`);
+    }
+  }
+});
+
 test('MenuView fits eleven conservative bounds, ignores hidden effects, restores transforms and keeps one skin through twenty cycles', () => {
   const dimensions = { spider: [2.4, 2.2, 1.8], kitty: [3, 2.8, 2], gwen: [2.6, 2.4, 1.8], miles: [2.4, 2.2, 1.8], raimi: [2.4, 2.2, 1.8], mcu: [2.4, 2.2, 1.8], ironman: [2.6, 2.6, 2], panther: [2.6, 2.4, 2], batman: [3, 3.6, 2.4], cap: [2.6, 2.6, 2.4], hulk: [3.2, 3.4, 2.6] };
   const root = new THREE.Group(), skins = {}, material = new THREE.MeshBasicMaterial();

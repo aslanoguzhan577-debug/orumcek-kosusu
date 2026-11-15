@@ -110,14 +110,15 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `tools/serve.py` | local no-cache server on port 5173 | 5-12 |
 | `tools/check-patterns.mjs` | fairness/solvability invariant test | 1-20 contract; 22-23 imports |
 | `tools/check-quality.mjs` | adaptive-resolution assertion script | 1-23 |
-| `tools/test-skills.mjs` | powers/audio/city fairness, life/weather/celebration soak, festival K6 cadence and resource bounds | 25 task10 pure rules; 250 deterministic150 seeds x30km; 627 real Venom camera projection (390×844/844×390, all warning frames/lanes/jump/curves), finite entry/exit, pause and ownership; later ink/city/resource assertions retained |
+| `tools/test-skills.mjs` | powers/audio/city fairness, real model bounds, life/weather/celebration soak and resource bounds | 27 real dragon: 12 phases × two sides, merged-part connectivity, lane corridor and exact recipe triangles (design only gives head ceiling); 95 real Batman cape: 20 opening samples against torso/shoulder boxes; 151 task10 pure rules; 751 real Venom camera projection; 3937 CSS-derived menu/market sizes; all prior fairness/ink/city/resource assertions retained |
 | `tools/test-audio.mjs` | fake `AudioContext` lifecycle + music/stinger/leak soak; imported by `test-skills.mjs`, also runnable alone | 24-79 fake context; 81-95 pump + cap asserts; 97-202 behaviour asserts |
-| `tools/test-ui-hud-qa.mjs` | DOM-mocked HUD/market/hero/comic QA | 381 exact HEAD markup/CSS, live values, full frame; 479 guidance once across runs + HEAD toasts; 809 real districts/future hooks silent; 641 360x740 market header/OYNA geometry from CSS; all ability/gift/market/preview/comic checks retained |
+| `tools/test-ui-hud-qa.mjs` | DOM-mocked HUD/market/hero/comic QA and CSS geometry | 381 exact HEAD markup/CSS; 479 guidance + HEAD toasts; 646 360x740 market header/OYNA; 665 four-viewport action/HUD separation with 47px landscape sides and 47/34px portrait top/bottom, all eight timers visible; 912 district/future hooks silent; all prior integration checks retained |
 | `tools/test-hero-specials-qa.mjs` | simulation QA of 8 specials | 1-2 |
 | `tools/test-qa-deep-audit.mjs` | regression suite for 3 hero fixes | 1-2 |
 | `tools/stub-hooks.mjs` | node resolver stubs for `three`, world, curve, pickup/obstacle art | 1-6; 8-67 |
 | `PLAN.md` | product plan; section list only used here | 30-82 sections 1-9; 177-211 §10; 213-266 §11 |
-| `README.md` | run notes | not mapped |
+| `README.md` | Turkish current-game guide with code source links | 7 run/controls; 31 eleven characters/eight specials and upgraded clocks; 86 powers/Iron Spider; 109 market/upgrades; 141 missions; 151 districts/Bugle; 172 road events; 185 guidance/comic; 202 audio; 212 server; 224 tests |
+| `tasarim/ilerleme-temizlik.md` | cleanup evidence, decisions and final check gate | per-item source lines, before/after and headless limits |
 | `AGENTS.md` | lazy-senior working rules | not mapped |
 | `viewer.html`, `audio-test.html` | model/audio sandboxes | `audio-test.html` 47-48 imports `isSfxOn/setSfxOn`, 107-108 toggles them; `viewer.html` not mapped |
 | `tasarim/11-1-ses-muzik.md`, `tasarim/proto/*` | design notes/prototypes | not mapped |
@@ -648,9 +649,9 @@ No `package.json` and no `node_modules` at the repo root (root glob). Browser im
 | `python tools/serve.py` | serves the game at `http://localhost:5173` with `Cache-Control: no-store` (serve.py:1-12) |
 | `node tools/check-patterns.mjs [seeds] [metres] [marginSeeds]` | independent solvability model, 20-minute speed curve, reaction margin, static/train overlap, coin placement, pool capacity (1-20) |
 | `node tools/check-quality.mjs` | adaptive ratio steps down/up, locks, hidden-tab gaps, failed probe backoff (1-23) |
-| `node tools/test-skills.mjs` | powers/audio/fairness; city/weather/festival and 403-loop bounds retained; D.6 goals/listeners535; M4-M6 builders2528; M7 recipe2630; M8 callbacks2704; full budget2768; real generated zone crossing3069. Full computed bound148 calls/198036 triangles/45962574 texture bytes; phone measurements pending |
+| `node tools/test-skills.mjs` | powers/audio/fairness and existing city/weather/festival/403-loop budgets retained. New real-geometry checks at27 (dragon: all parts linked ≤0.02m, outside CONFIG lanes; 1996 head+jaw /2468 model /4792 with ink triangles) and95 (Batman: 20 opening samples outside 90% torso/shoulder boxes); menu/market minimum targets read CSS at3937. Full computed bound148 calls/198036 triangles/45962574 texture bytes; phone measurements pending |
 | `node tools/test-audio.mjs` | audio only: a fake `AudioContext` proves gesture gating, hidden-tab silence, per-bus mute, ladder/coalescing behaviour, stinger timing, voice caps and a simulated 20-minute leak soak (1-208) |
-| `node tools/test-ui-hud-qa.mjs` | HUD/market/shop integration for 8 heroes with a DOM mock (1-2) |
+| `node tools/test-ui-hud-qa.mjs` | HUD/market/shop integration for 8 heroes with a DOM mock; CSS-reading geometry at665 covers 844×390 /740×360 /390×844 /360×740, four action buttons and top HUD/timers with safe-area insets |
 | `node tools/test-hero-specials-qa.mjs` | simulation/verification of 8 hero specials with DOM mock (1-2) |
 | `node tools/test-qa-deep-audit.mjs` | regression suite for 3 critical hero fixes and global integrity (1-2) |
 | `tools/stub-hooks.mjs` | node resolver hooks: stubs `three`, `world.js` (`laneX`), `curve.js`, `pickup-art.js`, `obstacle-art.js` (no-op drawing) so real obstacles/player/power-ups import headless (1-67) |
@@ -685,7 +686,7 @@ These are assertion scripts, not a test runner: they print `OK` / `FAIL` and set
 - Pickups without a `SOUNDS` key are silent; see §10.
 - The market upgrade panel follows config key order; adding a key affects menu order and save validation (src/shop.js:12,54; src/ui.js:274). Four consumables and ten upgrades are built once; purchases repaint in place, opening resets SARF (src/ui.js:235,269,309; index.html:215; ui.css:582).
 - `PLAN.md` §11.3-11.6 describes city/day-cycle/road-event roadmaps; this map only covers code that exists in `src/` (PLAN.md:213-266).
-- Not mapped in this pass: `README.md`, `AGENTS.md`, `viewer.html`, `tasarim/11-1-ses-muzik.md`, `tasarim/proto/*`, and the exact line ranges of `pickup-art.js` intermediate builders (247-810 were skimmed in the earlier pass, not re-read here).
+- Not mapped in this pass: `AGENTS.md`, `viewer.html`, `tasarim/11-1-ses-muzik.md`, `tasarim/proto/*`, and the exact line ranges of `pickup-art.js` intermediate builders (247-810 were skimmed in the earlier pass, not re-read here).
 
 ## 17 11.2 source verification addendum (2026-11-10)
 
@@ -702,6 +703,6 @@ This section is current code evidence, not implementation of the proposed 11.2 d
 | Since 11.2 task7 OYNA validates name and starts directly regardless of helpSeen; help stays optional. Original paintMissions and mission data remain intact. | src/ui.js:374,555; index.html:168; ui.css:148; tools/test-ui-hud-qa.mjs:554 |
 | Since 11.2 task9 main owns game.setMenuView and reuses all eleven roots. Menu uses actual DOM band; old selection screen only previews in safe measured top space, otherwise skips until task10. FOV35, yaw envelope fit1.18, cached visible-mesh bounds, .08/.22 spin, .18s tween; transforms/visibility/FOV/viewport restored before intro. | src/main.js:219,221,274; src/camera.js:24,30,135; src/ui.js:169,548 |
 | Since 11.2 task 4 the jet button draws `drawPowerIcon('ironSpider')` into its canvas; no `<img>`/PNG reference remains (the unused root file `ironman-icon.png` was not deleted). | index.html:146; ui.js jet canvas |
-| 11.2 tasks10–12 retain eleven tokens and the optional comic. Owner decision removes district/event/row caption output and reserved title; optional hooks stay installed. 11.5 auto integration remains unenabled; row identity is no longer needed by HUD. | src/ui.js:514; tools/test-ui-hud-qa.mjs:809 |
+| 11.2 tasks10–12 retain eleven tokens and the optional comic. Owner decision removes district/event/row caption output and reserved title; optional hooks stay installed. Road events start automatically at generated zone entry; their HUD caption hooks remain silent. | src/ui.js:514; src/road-events.js:99; tools/test-ui-hud-qa.mjs:912 |
 
 The duration values in §8 are nominal bases; since 11.2 task 1 every delegated hero clock and Iron Spider consume the bought level through `getUpgradeBonus` (shop.js:97), which reads the load()-validated 0..20 band rather than raw JSON. Raimi's §8 base is the measured phase sum (2.6 s), and its upgrade extends coast only. §8's generic recipe “use getEffectiveSkillDuration” remains the rule for new ground powers.

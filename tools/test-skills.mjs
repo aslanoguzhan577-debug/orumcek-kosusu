@@ -24,6 +24,130 @@ const eq = (a, b, msg) => { checks++; assert.equal(a, b, msg); };
 const ok = (c, msg) => { checks++; assert.ok(c, msg); };
 const json = (v) => JSON.stringify(v);
 
+// Cleanup 3: real merged parts and instance transforms, before the lightweight THREE resolver.
+{
+  const THREE = await import('three');
+  const { readFile } = await import('node:fs/promises');
+  const { runInNewContext } = await import('node:vm');
+  const { mockCanvas } = await import('./mock-canvas.mjs');
+  const { fin, pBox, pCyl, merge } = await import('../src/city-pieces.js');
+  const { TRACK, laneX } = await import('../src/world.js');
+  const { getToonGradient, addOutline } = await import('../src/models/toon.js');
+  const savedDocument = globalThis.document;
+  globalThis.document = { createElement: () => mockCanvas() };
+  try {
+    const parts = new Map();
+    const source = await readFile(new URL('../src/city-dragon.js', import.meta.url), 'utf8');
+    const { createDragon } = runInNewContext(source.replace(/^import .*$/gm, '').replaceAll('export ', '') + '\n({ createDragon });', {
+      THREE, CONFIG, TRACK, districtAt, loopMetre, fin, pBox, pCyl, getToonGradient, addOutline,
+      document: globalThis.document, drawDragonScales: cityTex.drawDragonScales,
+      merge(list) { const g = merge(list); parts.set(g, list); return g; },
+    });
+    const scene = new THREE.Scene(), dragon = createDragon({ scene, state: { mode: 'running' } }, []);
+    const gap = (a, b) => Math.hypot(...['x', 'y', 'z'].map(k => Math.max(0, a.min[k] - b.max[k], b.min[k] - a.max[k])));
+    const box = (mesh, i, geometry = mesh.geometry) => {
+      geometry.computeBoundingBox();
+      const matrix = new THREE.Matrix4(); mesh.getMatrixAt(i, matrix);
+      matrix.premultiply(mesh.matrixWorld);
+      return geometry.boundingBox.clone().expandByScalar(mesh.material.userData.outlineThickness?.value || 0).applyMatrix4(matrix);
+    };
+    const corridor = [laneX(0) - CONFIG.laneWidth / 2, laneX(CONFIG.laneCount - 1) + CONFIG.laneWidth / 2];
+    let maxGap = 0;
+    for (const seed of [12, 13]) for (let sample = 0; sample < 12; sample++) {
+      // The 2 rad/s lateral wave repeats after PI seconds; jaw also completes a full cycle here.
+      const t = sample * Math.PI / 12;
+      dragon.update(1700 + seed % 100, t, seed); scene.updateMatrixWorld(true);
+      const head = box(dragon.head, 0), jaw = box(dragon.jaw, 0);
+      const connects = (child, parent, name) => {
+        const distance = gap(child, parent); maxGap = Math.max(maxGap, distance);
+        ok(distance <= .02, `dragon ${name}, side ${seed % 2}, sample ${sample}: gap ${distance.toFixed(4)}m <= 0.02m`);
+      };
+      connects(jaw, head, 'jaw/head');
+      // Merging must not hide detached mane slices/tips or facial parts in an aggregate head AABB.
+      for (const mesh of [dragon.head, dragon.jaw, dragon.fan]) {
+        const boxes = parts.get(mesh.geometry).map(g => box(mesh, 0, g));
+        const attached = new Set([0]);
+        for (let pass = 0; pass < boxes.length; pass++) for (let i = 1; i < boxes.length; i++) {
+          if ([...attached].some(j => gap(boxes[i], boxes[j]) <= .02)) attached.add(i);
+        }
+        eq(attached.size, boxes.length, `all merged ${mesh === dragon.head ? 'head/mane' : mesh === dragon.jaw ? 'jaw/beard' : 'tail fan'} parts connect at sample ${sample}`);
+      }
+      let parent = head;
+      for (let i = 0; i < dragon.ring.count; i++) {
+        const child = box(dragon.ring, i); connects(child, parent, `ring ${i}/previous`); parent = child;
+      }
+      connects(box(dragon.fan, 0), parent, 'tail fan/last ring');
+      // The city shader bends scenery and lane corridor by the same x(z); compare in track space.
+      for (const mesh of [...dragon.meshes, ...dragon.outlines]) for (let i = 0; i < mesh.count; i++) {
+        const b = box(mesh, i);
+        ok(b.max.x < corridor[0] || b.min.x > corridor[1], `whole dragon stays outside run corridor at sample ${sample}`);
+      }
+    }
+    const triangles = g => (g.index ? g.index.count : g.attributes.position.count) / 3;
+    eq(triangles(dragon.geometry.head) + triangles(dragon.geometry.jaw), 1996, 'full K1-K3 dancing head/jaw recipe: 1996 triangles');
+    ok(triangles(dragon.geometry.head) + triangles(dragon.geometry.jaw) <= 3000, 'design 3b head ceiling');
+    eq(dragon.meshes.reduce((n, m) => n + triangles(m.geometry) * m.count, 0), 2468, 'complete dance recipe including 12 rings, five-cone fan and six poles');
+    eq([...dragon.meshes, ...dragon.outlines].reduce((n, m) => n + triangles(m.geometry) * m.count, 0), 4792, 'complete outlined dance triangle count');
+    console.log('Dragon real bounds: 12 phases x 2 sides; maximum connected gap', maxGap.toFixed(4), 'm; 2468 / 4792 triangles without/with ink');
+  } finally { globalThis.document = savedDocument; }
+}
+
+// Cleanup 4: the actual glider opening against the model's original torso and upper-arm meshes.
+{
+  const THREE = await import('three');
+  const { readFile } = await import('node:fs/promises');
+  const { runInNewContext } = await import('node:vm');
+  const { mockCanvas } = await import('./mock-canvas.mjs');
+  const body = await import('../src/models/spiderman.js');
+  const kit = await import('../src/models/heroKit.js');
+  const { BatmanSkill } = await import('../src/powerups/skillBatman.js');
+  const { game: liveGame } = await import('../src/game.js');
+  const savedDocument = globalThis.document, savedState = { ...liveGame.state };
+  globalThis.document = { createElement: () => mockCanvas() };
+  try {
+    let parts, torsoCount;
+    const source = await readFile(new URL('../src/models/batman.js', import.meta.url), 'utf8');
+    const createBatman = runInNewContext(source.replace(/^import .*$/gm, '').replaceAll('export ', '') + '\ncreateBatman;', {
+      THREE, ...body, ...kit,
+      createSpiderCharacter(look, extras) {
+        return body.createSpiderCharacter(look, { ...extras, build(p) {
+          parts = p; torsoCount = p.torso.geometry.attributes.position.count; extras.build(p);
+        } });
+      },
+    });
+    const model = createBatman(), scene = new THREE.Scene(); scene.add(model.root);
+    const player = { root: model.root, x: 0, y: 0, floorY: 0, vy: 0, grounded: true,
+      clearOverride() { this.override = null; }, setOverride(s) { this.override = s; } };
+    const skill = new BatmanSkill({ scene, player, obstacles: { grace() {} }, cameraRig: { shake() {}, camera: new THREE.PerspectiveCamera() } });
+    liveGame.state.mode = 'running'; liveGame.state.speed = 11;
+    ok(skill.activate(8), 'real Batman cape opening starts');
+    // The default cape is merged into the torso. Measure only its original body vertices.
+    const targets = [[parts.torso, torsoCount], ...[parts.shoulderL, parts.shoulderR].map(s => {
+      const mesh = s.children.find(c => c.isMesh); return [mesh, mesh.geometry.attributes.position.count];
+    })];
+    const point = new THREE.Vector3(); let checked = 0;
+    for (let sample = 0; sample < 20; sample++) {
+      const dt = sample ? .26 / 19 : 0;
+      skill.beforePlayer(dt); model.setState(player.override || 'run'); model.update(dt, 11);
+      if (sample) skill.update(dt);
+      model.root.position.y = player.y; scene.updateMatrixWorld(true);
+      const boxes = targets.map(([mesh, count]) => {
+        const b = new THREE.Box3(), positions = mesh.geometry.attributes.position;
+        for (let i = 0; i < count; i++) b.expandByPoint(point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld));
+        return b.expandByVector(b.getSize(new THREE.Vector3()).multiplyScalar(-.05));
+      });
+      const positions = skill.capeGeo.attributes.position;
+      for (let i = 0; i < positions.count; i++) {
+        point.fromBufferAttribute(positions, i).applyMatrix4(skill.capeMesh.matrixWorld);
+        ok(boxes.every(b => !b.containsPoint(point)), `cape vertex ${i} stays outside 90% torso/shoulder boxes at opening sample ${sample}`);
+        checked++;
+      }
+    }
+    skill.reset();
+    console.log('Batman cape real bounds: 20 opening samples,', checked, 'vertices outside torso and both shoulder boxes');
+  } finally { globalThis.document = savedDocument; Object.assign(liveGame.state, savedState); }
+}
+
 // Task 10: the fixed first three nights and deterministic later-loop distribution.
 eq(json([1,2,3].map(loopFlavor)), json([{weather:null,festival:false},{weather:'rain',festival:true},{weather:'snow',festival:false}]), 'first three loop flavours');
 ok(loopFlavor(4).festival, 'fourth loop is a festival');
@@ -3812,21 +3936,40 @@ await import('./test-audio.mjs');
 
 // 11.2 task 7: cover tracks and the original, unique UI anchors.
 {
-  eq(14 + 2 + 44, 60, 'name label, gap and touch target fit the name track');
-  eq(740 - 24 - 64 - 296 - 200 - 24, 132, '360x740 cover hero height');
-  eq(805 - 24 - 64 - 296 - 200 - 24, 197, '490x805 cover hero height');
-  eq(140 + 12 + 296 + 12 + 256, 716, 'landscape columns fit');
-  ok(13 * .55 * 20 + 12 * 1.2 + 20 + 8 <= 290, 'help stays on one line');
+  const css = (await readFile(new URL('../ui.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const rule = sel => css.match(new RegExp('^' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}', 'm'))?.[1] || '';
+  const px = (sel, prop) => Number(rule(sel).match(new RegExp('(?:^|[;\\s])' + prop + ':\\s*(\\d+)px'))?.[1]);
+  const dimensions = (sel, prop) => [...rule(sel).match(new RegExp('(?:^|[;\\s])' + prop + ':\\s*([^;]+)'))[1].matchAll(/(\d+)px/g)].map(m => Number(m[1]));
+  const play = '#ui #scr-menu .menu-card .btn.big', tiles = '#ui #scr-menu .menu-tiles .btn';
+  ok(px(play, 'height') >= 72 && px(play, 'min-height') >= 72, 'OYNA stays at least 72px tall');
+  ok(px(tiles, 'height') >= 56 && px(tiles, 'min-height') >= 56, 'menu tiles stay at least 56px tall');
+  const nameTracks = [...rule('#ui #scr-menu .namebox').matchAll(/(\d+)px/g)].map(m => Number(m[1]));
+  eq(nameTracks.reduce((a, b) => a + b, 0), Number(rule('#ui #scr-menu .menu-card').match(/grid-template-rows: (\d+)px/)[1]), 'name label, gap and touch target fit the name track');
+  ok(rule('#ui #scr-menu .menu-layout').includes('minmax(96px, 1fr)'), 'hero keeps a minimum preview track as the menu grows');
+  const landscape = css.slice(css.indexOf('@media (orientation: landscape) and (max-height: 500px)'));
+  const columns = landscape.match(/grid-template-columns: minmax\((\d+)px, 1fr\) minmax\((\d+)px, \d+px\) (\d+)px/);
+  const fitPadding = dimensions('#ui .fit-screen', 'padding');
+  ok(columns && columns.slice(1).reduce((n, v) => n + Number(v), 0) + 2 * Number(landscape.match(/grid-template-rows: minmax\(0, 1fr\); gap: (\d+)px/)[1]) <= 740 - fitPadding[1] - fitPadding[3], 'landscape minimum columns and gaps fit');
+  ok(px(tiles, 'height') >= px(tiles, 'font-size') * 1.2 + 8, 'menu help text fits its tile');
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
   eq(new Set(ids).size, ids.length, 'all original and new IDs unique');
   for (const id of ['m-ms-title', 'm-ms-list', 'm-name', 'b-play', 'b-help']) ok(ids.includes(id), `original ${id} retained`);
+  // Task 8: keep usable badges/buttons and readable text, while upgrades can scroll.
+  ok(px('#ui .item-icon', 'width') >= 56 && px('#ui .item-icon', 'height') >= 56, 'market icon badges stay at least 56px');
+  ok(px('#ui .market-layout .price', 'height') >= 48 && px('#ui .market-layout .price', 'min-height') >= 48, 'market price targets stay at least 48px');
+  const row = rule('#ui .market-row');
+  const columnsPx = [...row.match(/grid-template-columns: ([^;]+)/)[1].matchAll(/(\d+)px/g)].map(m => Number(m[1]));
+  const panelBorder = dimensions('#ui .market-panel', 'border')[0] * 2, panelPadding = px('#ui .market-panel', 'padding') * 2;
+  const rowPadding = dimensions('#ui .market-row', 'padding'), rowBorder = dimensions('#ui .market-row', 'border')[0] * 2;
+  const textWidth = 360 - fitPadding[1] - fitPadding[3] - panelBorder - panelPadding - rowBorder - rowPadding[1] - rowPadding[3] - columnsPx.reduce((a, b) => a + b, 0) - 2 * px('#ui .market-row', 'gap');
+  ok(textWidth >= 100, '360px market leaves readable item text');
+  const panelHeight = 740 - fitPadding[0] - fitPadding[2] - dimensions('#ui .market-layout', 'grid-template-rows').reduce((a, b) => a + b, 0) - 4 * px('#ui .market-layout', 'gap');
+  const sarf = 4 * px('#ui .market-row', 'min-height') + 3 * px('#ui .market-rows', 'gap') + panelBorder + panelPadding;
+  const upgrades = 10 * px('#ui #mk-panel-upgrade .market-row', 'min-height') + 9 * px('#ui .market-rows', 'gap') + panelBorder + panelPadding;
+  ok(sarf <= panelHeight, 'four consumables fit the CSS-sized panel');
+  ok(upgrades > panelHeight && /overflow-y: auto/.test(rule('#ui .market-panel')), 'ten upgrades deliberately scroll');
 }
-
-// 11.2 task 8: columns leave readable text, five pips do not replace exact levels.
-eq(294 - 36 - 76 - 16, 166, '360px market text width');
-eq(4 * 88 + 3 * 8 + 22, 398, 'four consumables fit the 520px panel');
-eq(10 * 96 + 9 * 8 + 22 - 520, 534, 'ten upgrades deliberately scroll');
 
 // 11.2 task 10: the complete roster fits without turning tokens into cards.
 {
