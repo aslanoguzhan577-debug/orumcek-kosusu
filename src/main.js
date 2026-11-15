@@ -28,6 +28,7 @@ import { HERO_SPECIAL_TEXTURES } from './powerups/hero-specials.js';
 import { Intro } from './intro.js';
 import { createInput } from './input.js';
 import { CameraRig, MenuView } from './camera.js';
+import { DeathCloser } from './death-closer.js';
 import { addLights } from './lights.js';
 import { createSpiderman } from './models/spiderman.js';
 import { createIronSpider } from './models/ironspider.js';
@@ -199,6 +200,7 @@ events.addEventListener('start', () => {
   cameraRig.snap(player);
 });
 events.addEventListener('resume', () => input.reset());
+events.addEventListener('runClosing', () => input.reset());
 events.addEventListener('intro', (e) => { if (e.detail.phase === 'end') input.reset(); });
 
 // ---------- resize ----------
@@ -209,6 +211,7 @@ function resize() {
   vh = window.innerHeight;
   renderer.setPixelRatio(quality.ratio);
   renderer.setSize(vw, vh, false);
+  if (game.deathCloser?.active) { game.deathCloser.resize(vw, vh); return; }
   if (menuView && menuView.active) syncMenuView();
   else cameraRig.resize(vw, vh);
 }
@@ -216,7 +219,8 @@ window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
 resize();
 cameraRig.snap(player);
-menuView = new MenuView(camera, player, skins);
+menuView = new MenuView(camera, player, { ...skins, armor: iron.ironModel });
+game.deathCloser = new DeathCloser(game, menuView);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 game.setMenuView = (mode, rect) => {
   if (game.state.mode !== 'menu') mode = null;
@@ -242,11 +246,20 @@ let last = performance.now();
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(Math.max((now - last) / 1000, 0), CONFIG.dtCap);
   // adaptive resolution: only real, running frames count (not loading, pause or a hidden tab)
-  if (game.ready && game.state.mode !== 'paused' && !document.hidden) quality.tick(now - last);
+  if (game.ready && game.state.mode !== 'paused' && !game.state.runClosing && !document.hidden) quality.tick(now - last);
   last = now;
 
   if (menuView.active && game.state.mode === 'menu') player.model.update(dt, game.state.speed);
   else game.update(dt);
+  if (game.state.runClosing && game.deathCloser) {
+    game.deathCloser.update(now);
+    if (game.state.lastPageReady) return;
+    if (!game.deathCloser.pendingSnapshot && game.deathCloser.pose.beat === 5) return;
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, vw, vh);
+    renderer.render(scene, camera);
+    game.deathCloser.afterRender(now);
+    return;
+  }
   game.city.updateIdle(dt);
   // curved world: fades out in the catch cam (it looks back across the track)
   curve.update(world.distance, game.state.speed, 1 - cameraRig.shotBlend);
@@ -283,6 +296,7 @@ renderer.setAnimationLoop((now) => {
     renderer.setViewport(0, 0, vw, vh);
   }
   renderer.render(scene, camera);
+  game.city.afterRender();
 });
 
 // Start-up warm-up (behind the loading screen): shaders, textures, pooled objects.

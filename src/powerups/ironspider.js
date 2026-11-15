@@ -101,7 +101,7 @@ export class IronSpiderPowerup {
     const [d0, d1] = ctx.routeFree;
     const d = d0 + (d1 - d0) * 0.25;
     if (d1 - d0 < 8 || ctx.A - this._lastPickupD < I.pickupMinGap || !ctx.farFromPickup(d)) return;
-    const full = game.state.ironCount >= I.maxCount;
+    const full = !ctx.daily && game.state.ironCount >= I.maxCount;
     if (roll >= (full ? I.pickupChanceFull : I.pickupChance)) return;
     ctx.push({ type: 'pickup', kind: 'iron', lane: ctx.route, d, y: I.pickupY });
     this._lastPickupD = ctx.A;
@@ -155,6 +155,7 @@ export class IronSpiderPowerup {
   }
 
   _suitOff(withEvent) {
+    if (game.deathCloser && game.state.runClosing && !game.deathCloser.cleaningPowers) return;
     this.active = false;
     game.state.ironTime = 0;
     this.player.useModel(this.normalModel);

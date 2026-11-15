@@ -45,6 +45,7 @@ const node = () => ({ position: vec(), rotation: vec(), scale: { setScalar() {} 
 const item = () => ({ root: node(), update() {} });
 export const createSwingPickup = item;
 export const createSensePickup = item;
+export const createMagnetPickup = item;
 export const createWebPickup = item;
 export const createIronPickup = item;
 export const createBuglePickup = item;

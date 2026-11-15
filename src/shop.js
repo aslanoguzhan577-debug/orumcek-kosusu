@@ -3,6 +3,7 @@
 
 import { events } from './events.js';
 import { CONFIG } from './config.js';
+import { pendingRun, runNumber, validRunId } from './run-results.js';
 import { giftEligible, readGifts, GIFT_KEY, GIFT_SKINS } from './ui-onboarding.js';
 
 const SAVE_KEY = 'orumcek_kosusu_save';
@@ -37,13 +38,23 @@ function defaults() {
     bankedHeroCharge: 0,
     jetStarts: 0,
     flashBoosters: 0,
+    lastRunCreditId: null,
+    coverPaid: [],
   };
 }
 
-function load() {
+let savedRaw = {};
+let walletReadable = true;
+function load(source) {
   const d = defaults();
+  let raw = source;
+  if (source === undefined) try { raw = localStorage.getItem(SAVE_KEY); }
+  catch { walletReadable = false; return d; }
   try {
-    const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
+    const saved = source === undefined ? JSON.parse(raw) : source;
+    if (saved && !Array.isArray(saved) && typeof saved === 'object') savedRaw = saved;
+    d.lastRunCreditId = validRunId(saved?.lastRunCreditId) ? saved.lastRunCreditId : null;
+    if (Array.isArray(saved?.coverPaid)) d.coverPaid = CONFIG.album.covers.map(c => c[0]).filter(id => saved.coverPaid.includes(id));
     const coins = Number(saved?.totalCoins);
     if (Number.isFinite(coins) && coins >= 0) d.totalCoins = coins;
     const heroCharge = Number(saved?.bankedHeroCharge);
@@ -63,11 +74,64 @@ function load() {
 }
 
 const data = load();
+let durableCoverPaid = data.coverPaid.slice(), writeFailed = false;
 const giftClaims = readGifts(typeof localStorage !== 'undefined' ? localStorage : null);
 
 function save() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* yoksay */ }
+  // shortcut: unreadable startup wallet stays in RAM, reload after storage access returns.
+  if (!walletReadable) { writeFailed = true; return false; }
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ ...savedRaw, ...data }));
+    durableCoverPaid = data.coverPaid.slice();
+    writeFailed = false;
+    return true;
+  } catch (e) { writeFailed = true; return false; }
 }
+
+export function getCoverLedger() {
+  return { paid: data.coverPaid.slice(), durable: durableCoverPaid.slice(), writeFailed };
+}
+
+export function creditCover(issue, reward) {
+  const cover = CONFIG.album.covers.find(c => c[0] === issue);
+  if (!cover || reward !== cover[3]) return false;
+  // Re-read before credit: a second tab may already have paid this issue or bought an upgrade.
+  if (!writeFailed) try {
+    const raw = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (raw && !Array.isArray(raw) && typeof raw === 'object') {
+      const paid = data.coverPaid;
+      Object.assign(data, load(raw));
+      durableCoverPaid = data.coverPaid.slice();
+      data.coverPaid = CONFIG.album.covers.map(c => c[0]).filter(id => paid.includes(id) || data.coverPaid.includes(id));
+    }
+  } catch { /* keep the current session wallet */ }
+  if (data.coverPaid.includes(issue)) { save(); return false; }
+  data.totalCoins = Math.min(Number.MAX_SAFE_INTEGER, data.totalCoins + reward);
+  data.coverPaid.push(issue);
+  save(); // wallet and paid ledger are one atomic localStorage write, also on retry
+  return true;
+}
+
+export function creditRun(id, coins) {
+  if (!validRunId(id)) return false;
+  // A single active run and monotone IDs also reject an older recovered intent.
+  if (data.lastRunCreditId === id || (id.startsWith('v1:') && data.lastRunCreditId?.startsWith('v1:')
+    && Number(id.slice(3)) <= Number(data.lastRunCreditId.slice(3)))) { save(); return false; }
+  data.totalCoins = Math.min(Number.MAX_SAFE_INTEGER, data.totalCoins + runNumber(coins));
+  data.lastRunCreditId = id;
+  save();
+  return true;
+}
+
+const recovered = pendingRun();
+if (recovered) creditRun(recovered.id, recovered.coins);
+let finalizedId = null;
+events.addEventListener('runFinalized', e => {
+  if (!validRunId(e.detail?.runId) || e.detail?.result?.id !== e.detail.runId
+    || !['finished', 'abandoned'].includes(e.detail.result.status)) return;
+  finalizedId = e.detail.runId;
+  creditRun(finalizedId, e.detail.result?.coins);
+});
 
 export function getPlayerData() {
   return {
@@ -247,6 +311,5 @@ events.addEventListener('start', () => {
 });
 
 events.addEventListener('gameover', (e) => {
-  data.totalCoins += Math.max(0, Math.floor(Number(e.detail?.coins) || 0));
-  save();
+  creditRun(e.detail?.runId || finalizedId, e.detail?.coins);
 });

@@ -161,8 +161,10 @@ export class PatternGenerator {
     this.reset(seed);
   }
 
-  reset(seed) {
+  reset(seed, course = null) {
     this.seed = seed >>> 0;
+    this.daily = course?.kind === 'daily';
+    this.zoneSerial = 0;
     this.lastPickupD = -Infinity;            // distance of the last pickup of any kind
     this.rng = createRng(this.seed);
     this.cursor = 0;                         // generated up to here
@@ -334,7 +336,7 @@ export class PatternGenerator {
     if (due || B > this.nextEventD - v * CONFIG.events.pickupClear) routeFree = null;
     if (this.extras.length) {
       const ctx = {
-        rng, A, B, speed: v, difficulty: diff, route, routeFree, pickups: 0,
+        rng, A, B, speed: v, difficulty: diff, route, routeFree, pickups: 0, daily: this.daily,
         // false when a pickup at metre d would sit within CONFIG.pickups.minGapAny of the last
         farFromPickup: (d) => d - this.lastPickupD >= CONFIG.pickups.minGapAny,
         push: (desc) => {
@@ -405,7 +407,7 @@ export class PatternGenerator {
     for (let base = d - loopMetre(d); base <= end; base += CONFIG.city.loop) {
       if (d < base + districts[tunnel + 1][1] && end > base + districts[tunnel][1]) return null;
     }
-    out.push({ type: 'event', kind, d, len: end - d });
+    out.push({ type: 'event', kind, d, len: end - d, serial: ++this.zoneSerial });
     this.laneFree.fill(end + 1);
     this.routeNext = end + v * CONFIG.patterns.reactionTime;
     this.nextEventD = end + lerp(E.gapMin, E.gapMax, this.rng()) * lerp(1, E.gapEndless, k);

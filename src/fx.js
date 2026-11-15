@@ -1482,7 +1482,7 @@ export function initFx(game) {
     // game.toMenu() emits no event: clear the ink splash, nano swirl, vignette etc. here
     if (st.mode === 'menu' && prevMode !== 'menu') clearAll();
     prevMode = st.mode;
-    if (st.mode === 'paused') return;
+    if (st.mode === 'paused' || st.runClosing) return;
     const running = st.mode === 'running';
     const dz = running && !game.halted ? st.speed * dt : 0;
     const pl = player();

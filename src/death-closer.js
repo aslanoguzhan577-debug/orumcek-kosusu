@@ -1,0 +1,409 @@
+// One presentation clock, advanced only by main's existing loop. Art is task 8's load-time pool.
+import * as THREE from 'three';
+import { CONFIG } from './config.js';
+import { DEATH_CAUSES } from './game.js';
+import { emit } from './events.js';
+import { rigOf } from './vfxCore.js';
+
+const C = CONFIG.deathClose;
+const clamp = n => Math.max(0, Math.min(1, n));
+const progress = (t, a, b) => clamp((t - a) / (b - a));
+const smooth = n => n * n * (3 - 2 * n);
+const mix = (a, b, t) => t === 0 ? a : t === 1 ? b : a + (b - a) * t;
+const rad = Math.PI / 180;
+const HOOKS = ['venomLunge', 'venomGoo', 'venomWrap', 'jawSnap', 'gulp'];
+
+// Invert the x component; interpolating bezier y directly is a different easing.
+export function closeBezier(t, x1, y1, x2, y2) {
+  if (t <= 0 || t >= 1) return clamp(t);
+  let lo = 0, hi = 1, u = t;
+  for (let i = 0; i < 24; i++) {
+    const v = 1 - u, x = 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u;
+    if (x < t) lo = u; else hi = u;
+    u = (lo + hi) / 2;
+  }
+  const v = 1 - u;
+  return 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u;
+}
+
+export function sampleDeathClose(p, t, reduced, venom, W, H, D = W) {
+  const b = reduced ? C.reducedBeats : C.beats;
+  p.ms = t; p.reduced = reduced; p.venom = venom; p.W = W; p.H = H;
+  p.beat = t < b[1] ? 1 : t < b[2] ? 2 : t < b[3] ? 3 : t < b[4] ? 4 : 5;
+  p.timeScale = reduced ? 0 : 1 - progress(t, 0, C.freezeMs);
+  p.lunge = reduced ? 0 : smooth(progress(t, 0, b[1]));
+  const melt = reduced ? 1 : smooth(progress(t, b[1], b[2]));
+  p.melt = melt; p.venomY = mix(1, C.meltY, melt); p.venomXZ = mix(1, C.meltXZ, melt);
+  p.wobble = reduced || t < b[1] || t >= b[2] ? 0 : C.wobbleWidth * W;
+  p.wobblePhase = reduced ? 0 : t * C.wobbleRate;
+  p.gooRadius = mix(C.gooStart, C.gooEnd, melt) * W; p.gooThickness = C.gooThickness * H;
+  p.gooOpacity = t < b[1] ? 0 : reduced ? progress(t, b[1], b[2]) : 1;
+  p.wrap = reduced ? 1 : smooth(progress(t, b[2], C.wrapEnd));
+  p.wrapOpacity = t < b[2] ? 0 : reduced ? progress(t, b[2], b[3]) : 1;
+  p.cocoonHeight = reduced ? H + C.cocoonExtra : mix(C.cocoonStart * H, H + C.cocoonExtra, smooth(progress(t, C.wrapEnd, b[3])));
+  p.cocoonRadius = Math.max(W, D) / 2 + C.cocoonMargin;
+  p.shake = reduced || t < C.shakeStart || t >= C.shakeEnd ? 0 : Math.sin((t - C.shakeStart) / C.shakePeriod * 2 * Math.PI);
+  p.arm = p.shake * C.armDegrees * rad; p.yaw = p.shake * C.yawDegrees * rad; p.x = p.shake * C.shakeWidth * W;
+  p.heroOpacity = reduced ? 1 - p.wrapOpacity : t < C.hideHero ? 1 : 0;
+  p.venomOpacity = reduced ? 1 - p.gooOpacity : t < b[2] ? 1 : 0;
+  p.jaw = reduced ? 1 : closeBezier(progress(t, b[3], C.jawSnapMs), .4, 0, .2, 1);
+  p.jawOpacity = t < b[3] ? 0 : reduced ? progress(t, b[3], b[4]) : 1;
+  const seal = reduced ? progress(t, C.reducedJawSnapMs, b[4]) : progress(t, C.jawSnapMs, b[4]);
+  p.jawGap = mix(C.jawOpen, C.jawClosed, p.jaw) * (1 - seal);
+  p.iris = C.irisRadius * (1 - seal); p.black = seal;
+  p.tongue = t >= (reduced ? C.reducedJawSnapMs : C.jawSnapMs) ? 0 : C.tongueHeight;
+  p.salivaLength = mix(C.salivaStart, C.salivaEnd, p.jaw);
+  p.salivaWidth = mix(C.salivaWidthStart, C.salivaWidthEnd, p.jaw);
+  p.salivaOpacity = reduced ? C.salivaAlpha * p.jawOpacity * (1 - seal) : t < C.salivaFadeMs ? C.salivaAlpha * p.jawOpacity : 0;
+  const wordFade = b[5] - (reduced ? C.reducedWordFadeOutMs : C.fadeMs);
+  p.wordOpacity = t < b[4] ? 0 : t >= wordFade ? 1 - progress(t, wordFade, b[5]) : reduced ? progress(t, b[4], b[4] + C.reducedWordFadeInMs) : 1;
+  const pop = closeBezier(progress(t, b[4], b[4] + C.popTurnMs), .2, 1.2, .4, 1);
+  p.wordScale = reduced ? 1 : t < b[4] + C.popTurnMs ? mix(C.popStart, C.popPeak, pop)
+    : mix(C.popPeak, 1, closeBezier(progress(t, b[4] + C.popTurnMs, b[4] + C.popMs), .2, 1.2, .4, 1));
+  p.wordShake = reduced || t < b[4] || t >= b[4] + C.wordShakeMs ? 0 : Math.sin((t - b[4]) / C.wordPeriod * 2 * Math.PI);
+  p.rise = reduced ? 1 : smooth(progress(t, b[1], C.gagPeakMs));
+  p.settle = reduced ? 1 : smooth(progress(t, C.gagPeakMs, C.inkStartMs));
+  p.gagOpacity = t < b[1] || t >= b[3] ? 0 : reduced ? progress(t, b[1], b[2]) : 1;
+  p.edges = venom || t < b[3] ? 0 : reduced ? progress(t, b[3], b[4]) : smooth(progress(t, b[3], b[4]));
+  return p;
+}
+
+export function deathFitDistance(W, H, aspect) {
+  const tan = Math.tan(C.fov * rad / 2);
+  return Math.max(C.fitMin, C.fitMargin * H / tan, C.fitMargin * W / (aspect * tan));
+}
+
+function makeOverlay(doc) {
+  const layer = doc.createElement('div');
+  layer.id = 'death-close'; layer.hidden = true;
+  layer.setAttribute('role', 'button'); layer.setAttribute('aria-label', 'Kapanış, 250 milisaniyeden sonra dokunarak geç');
+  layer.tabIndex = 0;
+  layer.style.cssText = 'position:fixed;inset:0;z-index:1000;touch-action:none;overflow:hidden;';
+  const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+  layer.appendChild(svg);
+  const path = () => { const n = doc.createElementNS(svg.namespaceURI, 'path'); svg.appendChild(n); return n; };
+  const gag = Array.from({ length: 4 }, path), edges = Array.from({ length: 4 }, path);
+  const black = doc.createElement('div'); black.style.cssText = `position:absolute;inset:0;background:${C.black};pointer-events:none`;
+  layer.appendChild(black);
+  const punch = doc.createElementNS(svg.namespaceURI, 'svg');
+  punch.setAttribute('viewBox', '0 0 320 180');
+  punch.style.cssText = 'position:absolute;left:50%;top:50%;overflow:visible;pointer-events:none;';
+  const star = doc.createElementNS(svg.namespaceURI, 'polygon');
+  let points = '';
+  for (let i = 0; i < C.starPoints * 2; i++) {
+    const a = i * Math.PI / C.starPoints - Math.PI / 2, r = i % 2 ? .52 : 1;
+    points += `${160 + Math.cos(a) * 155 * r},${90 + Math.sin(a) * 85 * r} `;
+  }
+  star.setAttribute('points', points); star.setAttribute('fill', C.yellow); star.setAttribute('stroke', C.ink); star.setAttribute('stroke-width', C.outline);
+  punch.appendChild(star); layer.appendChild(punch);
+  const word = doc.createElement('strong');
+  word.style.cssText = `position:absolute;left:50%;top:50%;display:grid;place-items:center;font-family:Bangers,Impact,cursive;color:${C.cream};-webkit-text-stroke:${C.outline}px ${C.ink};paint-order:stroke fill;pointer-events:none;white-space:nowrap;line-height:1;`;
+  layer.appendChild(word); doc.body.appendChild(layer);
+  return { layer, svg, gag, edges, black, punch, word };
+}
+
+export class DeathCloser {
+  constructor(game, view, doc = document, win = window) {
+    this.game = game; this.view = view; this.doc = doc; this.win = win;
+    this.overlay = makeOverlay(doc);
+    this.snapshot = doc.createElement('canvas'); this.snapshot.width = C.snapshotWidth; this.snapshot.height = C.snapshotHeight;
+    this.context = this.snapshot.getContext('2d'); this.slowCopy = false; this.snapshotFallback = false;
+    this.pose = {}; sampleDeathClose(this.pose, 0, false, true, 1, 1);
+    Object.assign(this.pose, { heroX: 0, heroZ: 0, floor: 0, jawDistance: 0, jawHeight: 0, jawWidth: 0, mouthBack: C.mouthBack });
+    this.L = new THREE.Vector3(); this.C0 = new THREE.Vector3(); this.C1 = new THREE.Vector3(); this.look0 = new THREE.Vector3();
+    this.look = new THREE.Vector3(); this.direction = new THREE.Vector3(); this.q0 = new THREE.Quaternion(); this.q1 = new THREE.Quaternion();
+    this.lookMatrix = new THREE.Matrix4(); this.roll0 = new THREE.Quaternion(); this.roll = new THREE.Quaternion(); this.identity = new THREE.Quaternion();
+    this.box = new THREE.Box3(); this.size = new THREE.Vector3(); this.point = new THREE.Vector3();
+    this.nodes = [];
+    for (const root of [game.player.root, game.chaser.root, game.chaser.shadow]) root.traverse(node => {
+      this.nodes.push({ node, position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone(), visible: node.visible });
+    });
+    this.heroSaved = this.nodes[0];
+    this.venomSaved = this.nodes.find(e => e.node === game.chaser.root);
+    const materials = new Set();
+    for (const root of [game.player.root, game.chaser.root]) root.traverse(n => {
+      if (n.isMesh) for (const m of Array.isArray(n.material) ? n.material : [n.material]) materials.add(m);
+    });
+    this.materials = Array.from(materials, material => ({ material, depthTest: material.depthTest }));
+    this.rigs = view.skins.map(e => ({ model: e.model, rig: rigOf(e.model) }));
+    this.armL = new THREE.Quaternion(); this.armR = new THREE.Quaternion();
+    const rig = game.cameraRig;
+    this.rigKeys = Object.keys(rig).filter(k => typeof rig[k] === 'number' || typeof rig[k] === 'boolean');
+    this.rigValues = this.rigKeys.map(k => rig[k]);
+    this.rigVectors = ['_pos', '_look', '_shotPos', '_shotLook'].map(k => ({ k, value: rig[k].clone() }));
+    this.soundDetail = { runId: null, closer: true }; this.soundIndex = 0;
+    this.active = this.pendingSnapshot = false; this.pointer = null; this.skipAt = null; this.closerRAF = 0;
+    this.onDown = e => {
+      if (!this.active || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.preventDefault(); e.stopImmediatePropagation(); this.pointer = e.pointerId;
+    };
+    this.onUp = e => {
+      if (!this.active) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.type !== 'pointercancel' && this.pointer === e.pointerId) this.skip();
+      this.pointer = null;
+    };
+    this.onKey = e => {
+      if (!this.active) return;
+      if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) this.skip(); }
+      else if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); e.stopImmediatePropagation(); this.finish(); }
+    };
+    this.onHidden = () => { if (doc.hidden && this.active) this.finish(); };
+    this.onPageHide = () => { if (this.active) this.finish(); };
+    this.onClick = e => { if (this.active) { e.preventDefault(); e.stopImmediatePropagation(); } };
+    win.addEventListener('pointerdown', this.onDown, true); win.addEventListener('pointerup', this.onUp, true);
+    win.addEventListener('pointercancel', this.onUp, true); win.addEventListener('keydown', this.onKey, true);
+    doc.addEventListener('visibilitychange', this.onHidden); win.addEventListener('pagehide', this.onPageHide);
+    win.addEventListener('click', this.onClick, true);
+    game.renderer.domElement.addEventListener('webglcontextlost', this.onPageHide);
+  }
+
+  begin() {
+    if (this.active) return;
+    const g = this.game, camera = g.camera, rig = g.cameraRig;
+    this.runId = g.state.runId; this.cause = g.state.deathCause;
+    this.venom = this.cause === 'venom' || this.cause === 'venomEvent';
+    this.reduced = this.win.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.active = this.pendingSnapshot = true; this.startAt = performance.now(); this.skipAt = this.pointer = null;
+    this.soundIndex = 0; this.soundDetail = { runId: this.runId, closer: true };
+    this.xrayEnabled = g.xray?.enabled;
+    for (const e of this.materials) e.depthTest = e.material.depthTest;
+    this.C0.copy(camera.position); this.q0.copy(camera.quaternion); this.fov0 = camera.fov; this.aspect0 = camera.aspect;
+    camera.getWorldDirection(this.look0).multiplyScalar(this.C0.distanceTo(rig._look)).add(this.C0);
+    this.lookMatrix.lookAt(this.C0, this.look0, camera.up);
+    this.roll0.setFromRotationMatrix(this.lookMatrix).invert().multiply(this.q0);
+    this.side = g.chaser._pickShotSide();
+    this.model = g.player.model;
+    this.heroRig = this.rigs.find(e => e.model === this.model).rig;
+    if (this.heroRig) { this.armL.copy(this.heroRig.shoulderL.quaternion); this.armR.copy(this.heroRig.shoulderR.quaternion); }
+    for (let i = 0; i < this.rigKeys.length; i++) this.rigValues[i] = rig[this.rigKeys[i]];
+    for (const e of this.rigVectors) e.value.copy(rig[e.k]);
+    for (const e of this.nodes) { const n = e.node; e.position.copy(n.position); e.quaternion.copy(n.quaternion); e.scale.copy(n.scale); e.visible = n.visible; }
+    const entry = this.view.skins.find(e => e.model === g.player.model);
+    g.player.root.updateMatrixWorld(true);
+    this.box.copy(entry.box).applyMatrix4(g.player.root.matrixWorld); this.box.getSize(this.size);
+    this.W = this.size.x; this.H = this.size.y; this.D = this.size.z;
+    this.floor = g.player.floorY;
+    this.L.set(g.player.root.position.x, this.floor + .5 * this.H, g.player.root.position.z);
+    g.player.controlsLocked = true; rig.owner = 'close';
+    this.overlay.word.textContent = this.venom ? 'GULP!' : DEATH_CAUSES[this.cause].word;
+    this.overlay.layer.hidden = false; this.overlay.layer.style.opacity = '1';
+    this.overlay.black.style.opacity = this.overlay.punch.style.opacity = this.overlay.word.style.opacity = '0';
+    this.resize(this.win.innerWidth, this.win.innerHeight);
+    if (this.doc.hidden) this.finish();
+  }
+
+  // Called immediately after the next NORMAL render, before any closer pose writes.
+  afterRender(now) {
+    if (!this.active || !this.pendingSnapshot) return;
+    this.pendingSnapshot = false;
+    const canvas = this.snapshot, source = this.game.renderer.domElement, ctx = this.context;
+    canvas.width = this.slowCopy ? C.slowWidth : C.snapshotWidth; canvas.height = this.slowCopy ? C.slowHeight : C.snapshotHeight;
+    const before = performance.now(); this.snapshotFallback = false;
+    try {
+      if (!ctx || this.game.renderer.getContext?.().isContextLost()) throw new Error('snapshot unavailable');
+      const scale = Math.min(canvas.width / source.width, canvas.height / source.height);
+      ctx.fillStyle = C.body; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(source, (canvas.width - source.width * scale) / 2, (canvas.height - source.height * scale) / 2, source.width * scale, source.height * scale);
+    } catch (e) { this.drawFallback(); }
+    this.copyMs = performance.now() - before;
+    if (this.copyMs > C.copyBudgetMs) this.slowCopy = true; // The next copy shrinks; never make a second T0 copy.
+    // Stop gameplay powers once, after the photograph; keep the captured visual rig until cleanup.
+    gSilentCleanup(this.game, this.model, this.nodes);
+    for (const e of this.materials) e.material.depthTest = false;
+    if (this.game.xray) this.game.xray.enabled = false;
+    this.game.camera.position.copy(this.C0); this.game.camera.quaternion.copy(this.q0); this.game.camera.fov = this.fov0; this.game.camera.updateProjectionMatrix();
+    if (this.venom) this.game.deathArt?.acquire(this.runId, this.W, this.H, this.D);
+    this.update(now);
+  }
+
+  drawFallback() {
+    this.snapshotFallback = true;
+    const c = this.context, w = this.snapshot.width, h = this.snapshot.height;
+    if (!c) return;
+    c.fillStyle = C.cream; c.fillRect(0, 0, w, h); c.strokeStyle = C.ink; c.lineWidth = C.outline;
+    c.strokeRect(12, 12, w - 24, h - 24); c.fillStyle = C.yellow;
+    c.beginPath(); c.arc(w / 2, h * .42, h * .26, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = C.ink; c.textAlign = 'center'; c.font = "72px Bangers, Impact, cursive";
+    c.fillText(DEATH_CAUSES[this.cause].word, w / 2, h * .48);
+    c.font = "20px 'Baloo 2', system-ui"; c.fillText('SON KARE ÇİZERDE KALDI.', w / 2, h * .8);
+  }
+
+  resize(w, h) {
+    if (!this.active) return;
+    this.width = w; this.height = h;
+    this.game.camera.aspect = w / Math.max(1, h); this.game.camera.updateProjectionMatrix();
+    const D = deathFitDistance(this.W, this.H, this.game.camera.aspect);
+    this.C1.copy(this.direction.set(C.fitSide * this.side, C.fitUp, C.fitBack).normalize().multiplyScalar(D)).add(this.L);
+    const o = this.overlay, small = w <= C.smallViewport;
+    o.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    o.word.style.fontSize = `${small ? C.smallFont : C.font}px`;
+    o.word.style.width = `${small ? C.smallWordWidth : C.wordWidth}px`; o.word.style.height = `${small ? C.smallWordHeight : C.wordHeight}px`;
+    o.punch.style.width = `${small ? C.smallStarWidth : C.starWidth}px`; o.punch.style.height = `${small ? C.smallStarHeight : C.starHeight}px`;
+    if (!this.pendingSnapshot) this.paint(performance.now());
+  }
+
+  skip(now = performance.now()) {
+    if (!this.active || this.pendingSnapshot || now - this.startAt < C.skipAfterMs || this.skipAt !== null) return false;
+    this.skipAt = now; this.skipBlack = this.pose.black;
+    emit('deathCloseCancel', this.soundDetail);
+    return true;
+  }
+
+  update(now) {
+    if (!this.active || this.pendingSnapshot) return;
+    if (this.skipAt !== null) {
+      const k = progress(now, this.skipAt, this.skipAt + C.skipFadeMs);
+      this.overlay.black.style.background = C.black;
+      this.overlay.black.style.opacity = String(mix(this.skipBlack, 1, k));
+      this.overlay.punch.style.opacity = this.overlay.word.style.opacity = String(this.pose.wordOpacity * (1 - k));
+      if (k === 1) this.finish();
+      return;
+    }
+    const t = Math.max(0, now - this.startAt);
+    if (t >= (this.reduced ? C.reducedBeats[5] : C.beats[5])) { this.finish(); return; }
+    this.paint(now);
+    const b = this.reduced ? C.reducedBeats : C.beats;
+    if (this.venom) {
+      while (this.soundIndex < 5) {
+        const at = this.soundIndex === 3 ? (this.reduced ? C.reducedJawSnapMs : C.jawSnapMs) : b[this.soundIndex];
+        if (t < at) break;
+        emit(HOOKS[this.soundIndex++], this.soundDetail);
+      }
+    } else if (!this.soundIndex && t >= b[1]) {
+      this.soundIndex = 1;
+      const sound = C.gags[this.cause][9]; if (sound) emit(sound, this.soundDetail);
+    }
+  }
+
+  paint(now) {
+    const t = Math.max(0, now - this.startAt), g = this.game, camera = g.camera;
+    const p = sampleDeathClose(this.pose, t, this.reduced, this.venom, this.W, this.H, this.D);
+    p.heroX = this.L.x; p.heroZ = this.L.z; p.floor = this.floor;
+    if (!this.reduced) {
+      if (this.venom) {
+        const k = t < C.beats[1] ? C.firstCameraFraction * smooth(progress(t, 0, C.beats[1]))
+          : mix(C.firstCameraFraction, 1, smooth(progress(t, C.beats[1], C.beats[2])));
+        camera.position.copy(this.C0).lerp(this.C1, k);
+        this.look.copy(this.look0).lerp(this.L, k); camera.lookAt(this.look);
+        camera.quaternion.multiply(this.roll.copy(this.roll0).slerp(this.identity, k));
+        if (k === 0) camera.quaternion.copy(this.q0);
+        camera.fov = mix(this.fov0, C.fov, k);
+        if (t >= C.beats[3]) {
+          camera.position.addScaledVector(this.direction.subVectors(this.L, this.C1).normalize(), C.mouthDolly * p.jaw);
+          camera.lookAt(this.L); camera.fov = mix(C.fov, C.mouthFov, p.jaw);
+        }
+      } else {
+        const a = C.gags[this.cause], k = p.rise;
+        camera.position.copy(this.C0);
+        if (this.cause === 'gap') this.point.set(this.L.x, this.floor + a[1], this.L.z + a[2]).sub(this.C0);
+        else this.point.set(a[0] * this.side, a[1], a[2]);
+        camera.position.addScaledVector(this.point, k);
+        if (t >= C.beats[1]) { camera.lookAt(this.L); this.q1.copy(camera.quaternion); camera.quaternion.copy(this.q0).slerp(this.q1, k); }
+        camera.fov = this.fov0;
+      }
+      camera.updateProjectionMatrix(); this.poseRoots();
+    }
+    p.jawDistance = camera.near + C.jawNear;
+    p.jawHeight = 2 * p.jawDistance * Math.tan(camera.fov * rad / 2) * C.jawFrustum;
+    p.jawWidth = p.jawHeight * camera.aspect; p.mouthBack = C.mouthBack;
+    if (this.venom) g.deathArt?.update(p, camera);
+    this.paintOverlay();
+  }
+
+  poseRoots() {
+    const p = this.pose, g = this.game, root = g.player.root, r = this.heroSaved;
+    root.position.copy(r.position); root.quaternion.copy(r.quaternion); root.scale.copy(r.scale); root.visible = r.visible;
+    if (this.venom) {
+      root.position.x += p.x; root.rotateY(p.yaw); root.visible = r.visible && p.heroOpacity > 0;
+      if (this.heroRig) {
+        this.heroRig.shoulderL.quaternion.copy(this.armL); this.heroRig.shoulderL.rotateZ(p.arm);
+        this.heroRig.shoulderR.quaternion.copy(this.armR); this.heroRig.shoulderR.rotateZ(-p.arm);
+      }
+      const v = g.chaser.root, saved = this.venomSaved;
+      v.position.copy(saved.position).lerp(this.point.set(root.position.x, root.position.y, root.position.z + C.lungeGap), p.lunge);
+      v.quaternion.copy(saved.quaternion); v.rotateX(C.lungePitch * rad * p.lunge);
+      v.scale.copy(saved.scale); v.scale.x *= p.venomXZ; v.scale.z *= p.venomXZ; v.scale.y *= p.venomY;
+      v.visible = p.venomOpacity > 0;
+    } else {
+      const a = C.gags[this.cause], k = p.rise, bounce = this.cause === 'barrier' ? k * (1 - p.settle) : k;
+      root.position.x += a[3] * this.side * k; root.position.y += a[4] * bounce; root.position.z += a[5] * k;
+      root.rotateX(a[6] * bounce); root.rotateY(a[7] * k * (this.cause === 'bomb' ? 1 - p.settle : 1));
+      if (this.cause === 'gap') { root.scale.multiplyScalar(mix(1, C.gapScale, k)); if (p.ms >= C.inkStartMs) root.visible = false; }
+    }
+  }
+
+  paintOverlay() {
+    const o = this.overlay, p = this.pose, w = this.width, h = this.height;
+    o.black.style.opacity = String(p.black);
+    o.black.style.background = this.venom && !this.reduced && p.beat === 4
+      ? `radial-gradient(circle at center,transparent ${p.iris * Math.hypot(w, h)}px,${C.black} ${p.iris * Math.hypot(w, h)}px)` : C.black;
+    o.word.style.opacity = o.punch.style.opacity = String(p.wordOpacity);
+    const transform = `translate(calc(-50% + ${p.wordShake * C.wordShakeX}px),calc(-50% + ${p.wordShake * C.wordShakeY}px)) scale(${p.wordScale})`;
+    o.word.style.transform = o.punch.style.transform = transform;
+    for (let i = 0; i < 4; i++) {
+      const n = o.edges[i]; n.setAttribute('fill', C.black); n.setAttribute('opacity', String(p.edges > 0 ? 1 : 0));
+      n.setAttribute('d', i === 0 ? `M0 0H${w}V${h * p.edges / 2}L0 ${h * p.edges * .4}Z`
+        : i === 1 ? `M0 ${h}H${w}V${h * (1 - p.edges / 2)}L0 ${h * (1 - p.edges * .4)}Z`
+        : i === 2 ? `M0 0V${h}L${w * p.edges / 2} ${h}L${w * p.edges * .4} 0Z`
+        : `M${w} 0V${h}L${w * (1 - p.edges / 2)} ${h}L${w * (1 - p.edges * .4)} 0Z`);
+    }
+    const a = C.gags[this.cause], cx = w / 2, cy = h / 2;
+    for (let i = 0; i < 4; i++) {
+      const n = o.gag[i]; n.setAttribute('opacity', String(!this.venom && i < a[8] ? p.gagOpacity : 0));
+      if (this.venom || i >= a[8]) continue;
+      n.setAttribute('fill', 'none'); n.setAttribute('stroke', C.cream); n.setAttribute('stroke-width', C.outline);
+      if (this.cause === 'car') {
+        const r = C.hornRadii[i]; n.setAttribute('stroke', C.yellow); n.setAttribute('d', `M${cx - r} ${cy}Q${cx} ${cy - 2 * r} ${cx + r} ${cy}`);
+      } else if (this.cause === 'overhead' || this.cause === 'gate') {
+        const x = cx + (i - 1) * C.headStarSpacing, y = cy - C.bubbleHeight, r = C.headStarRadius;
+        n.setAttribute('fill', C.yellow); n.setAttribute('stroke', C.ink);
+        n.setAttribute('d', `M${x} ${y - r}l${r / 3} ${r * .7}l${r * .7} 0l${-r * .5} ${r * .5}l${r * .2} ${r * .8}l${-r * .7} ${-r * .5}l${-r * .7} ${r * .5}l${r * .2} ${-r * .8}l${-r * .5} ${-r * .5}l${r * .7} 0Z`);
+      } else if (this.cause === 'bomb') {
+        const r = mix(C.smokeStart, C.smokeEnd, p.rise), x = cx + (i - 1) * r;
+        if (i < 3) { n.setAttribute('fill', C.smokeColors[i]); n.setAttribute('stroke', C.smokeColors[i]); n.setAttribute('d', `M${x - r} ${cy}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0`); }
+        else { n.setAttribute('stroke', C.ink); n.setAttribute('d', `M${cx - r} ${cy - r}q${r} ${-r} ${r * 2} 0`); }
+      } else if (this.cause === 'gap') n.setAttribute('d', `M12 ${h * .84}H${w - 12}`);
+      else if (this.cause === 'barrier' || this.cause === 'unknown') {
+        n.setAttribute('fill', C.cream); n.setAttribute('stroke', C.ink);
+        const letters = this.cause === 'unknown' ? `M${cx - 10} ${cy - 38}q0 -14 17 -10q20 9 -5 23v5m0 5v3`
+          : `M${cx - 28} ${cy - 10}v-30h10q14 0 0 15h-10M${cx - 4} ${cy - 10}l10 -30l10 30m-16 -10h12M${cx + 18} ${cy - 40}h24m-12 0v30`;
+        n.setAttribute('d', `M${cx - C.bubbleWidth / 2} ${cy - C.bubbleHeight}h${C.bubbleWidth}v${C.bubbleHeight}h${-C.bubbleWidth}Z${letters}`);
+      } else if (this.cause === 'girder') n.setAttribute('d', `M${cx - 40} ${cy + (i ? 20 : -20)}l80 ${i ? -40 : 40}`);
+      else n.setAttribute('d', `M${cx - 40} ${cy + i * 28}q-30 -20 -40 10`);
+    }
+  }
+
+  finish(show = true) {
+    if (!this.active) return;
+    const g = this.game;
+    try {
+      if (this.pendingSnapshot) this.drawFallback();
+      g.deathArt?.release();
+    }
+    finally {
+      this.active = this.pendingSnapshot = false; this.pointer = this.skipAt = null;
+      for (const e of this.nodes) { const n = e.node; n.position.copy(e.position); n.quaternion.copy(e.quaternion); n.scale.copy(e.scale); n.visible = e.visible; }
+      for (const e of this.materials) e.material.depthTest = e.depthTest;
+      if (g.xray) g.xray.enabled = this.xrayEnabled;
+      const rig = g.cameraRig;
+      for (let i = 0; i < this.rigKeys.length; i++) rig[this.rigKeys[i]] = this.rigValues[i];
+      for (const e of this.rigVectors) rig[e.k].copy(e.value);
+      g.camera.position.copy(this.C0); g.camera.quaternion.copy(this.q0); g.camera.fov = this.fov0; g.camera.aspect = this.aspect0; g.camera.updateProjectionMatrix();
+      rig.owner = 'run'; g.player.override = null; g.player.overrideTimer = 0; g.player.controlsLocked = false;
+      this.overlay.layer.hidden = true;
+      this.overlay.word.style.opacity = this.overlay.punch.style.opacity = this.overlay.black.style.opacity = '0';
+      emit('deathCloseCancel', this.soundDetail);
+      if (show) g.readyLastPage();
+    }
+  }
+}
+
+function gSilentCleanup(g, model, nodes) {
+  g.deathCloser.cleaningPowers = true;
+  try { g.heroSpecials?.reset(); g.iron?.reset(); }
+  finally { g.deathCloser.cleaningPowers = false; }
+  g.player.model = model;
+  for (const e of nodes) { const n = e.node; n.position.copy(e.position); n.quaternion.copy(e.quaternion); n.scale.copy(e.scale); n.visible = e.visible; }
+}

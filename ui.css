@@ -373,6 +373,13 @@
 #ui .top5 .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #ui .top5 .sc { font-family: var(--font-h); font-weight: 400; letter-spacing: .04em; font-size: 20px; }
 #ui .top5 .empty { justify-content: center; opacity: .5; font-weight: 600; background: transparent; border-style: dashed; }
+#ui .top5 .nm small { display: block; font-size: 12px; white-space: normal; }
+#ui .record-status { font-size: 12px; line-height: 16px; margin: 4px 0; }
+#ui .record-archive { background: #fdf7e6; border: 3px solid var(--ink); padding: 8px; font-size: 12px; line-height: 16px; }
+#ui .record-archive summary { min-height: 56px; display: flex; align-items: center; cursor: pointer; font: 22px var(--font-h); }
+#ui .record-archive p { white-space: pre-line; border-bottom: 1px solid var(--ink); padding-bottom: 8px; }
+#ui .record-archive textarea { display: block; width: 100%; min-height: 112px; font-size: 12px; color: var(--ink); background: #fdf7e6; }
+#ui .record-archive .btn { min-height: 56px; width: 100%; }
 #ui .btns { display: flex; flex-direction: column; gap: 12px; width: 100%; }
 
 /* ---------- HUD ---------- */

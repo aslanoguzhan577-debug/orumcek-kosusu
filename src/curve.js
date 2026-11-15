@@ -20,6 +20,7 @@
 
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
+import { createRng, speedAt } from './patterns.js';
 
 const C = CONFIG.curve;
 const N = 36;                         // samples, C.sampleStep apart (0 .. 210 m)
@@ -76,7 +77,8 @@ THREE.Material.prototype.customProgramCacheKey = function () {
 
 // ---------- curvature profile ----------
 const smooth = (t) => t * t * (3 - 2 * t);
-const rand = (a, b) => a + Math.random() * (b - a);
+let rng = Math.random, daily = false;
+const rand = (a, b) => a + rng() * (b - a);
 
 const pieces = [];       // { s0, s1, k0, k1 } back to back, k eases k0 -> k1
 let cursor = 0;
@@ -89,13 +91,14 @@ function push(len, k0, k1) {
 
 // one straight stretch followed by one curve (or S-bend); lengths from seconds at speed v
 function plan(v) {
+  if (daily) v = speedAt(pieces.length ? pieces[pieces.length - 1].s1 : 0);
   push(rand(C.straightMin, C.straightMax) * v, 0, 0);
-  const dir = Math.random() < 0.5 ? -1 : 1;
+  const dir = rng() < 0.5 ? -1 : 1;
   let k = dir / rand(C.radiusMin, C.radiusMax);
   const ease = C.easeTime * v;
   push(ease, 0, k);
   push(rand(C.holdMin, C.holdMax) * v, k, k);
-  if (Math.random() < C.sBendChance) {
+  if (rng() < C.sBendChance) {
     const k2 = -dir / rand(C.radiusMin, C.radiusMax);
     push(ease * 1.6, k, k2);
     push(rand(C.holdMin, C.holdMax) * v * 0.8, k2, k2);
@@ -122,6 +125,14 @@ function reset() {
 export const curve = {
   bank: 0,
   uniforms: U,
+
+  reset(course) {
+    daily = course?.kind === 'daily';
+    rng = daily ? createRng((course.seed ^ 0x85ebca6b) >>> 0) : Math.random;
+    lastDistance = 0;
+    this.bank = 0;
+    reset();
+  },
 
   update(distance, speed, amp = 1) {
     if (distance < lastDistance || !pieces.length) reset(); // new run (world.reset)

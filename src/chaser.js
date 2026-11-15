@@ -25,7 +25,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { emit, events } from './events.js';
-import { game } from './game.js';
+import { game, deathCauseForHit } from './game.js';
 import { createBlobShadow } from './world.js';
 
 const C = CONFIG.chaser;
@@ -54,8 +54,8 @@ export class Chaser {
     this.height = CONFIG.playerHeight * C.heightFactor;
     this.setModel(model);
 
-    obstacles.hooks.onSideStumble = () => this.onStumble();
-    obstacles.hooks.onCrash = () => this.catchPlayer();
+    obstacles.hooks.onSideStumble = (hit) => this.onStumble(hit);
+    obstacles.hooks.onCrash = (hit) => this.catchPlayer(deathCauseForHit(hit));
     events.addEventListener('start', () => this._startIntro());
 
     this.reset();
@@ -146,7 +146,7 @@ export class Chaser {
     }
   }
 
-  onStumble() {
+  onStumble(hit) {
     if (CATCHING.has(this.mode)) return;
     if (this.mode === 'near' && this.spare > 0) { this.spare--; return; }
     if (this.mode === 'near') {
@@ -154,7 +154,7 @@ export class Chaser {
         this._dropBack();
         return;
       }
-      this.catchPlayer();
+      this.catchPlayer(deathCauseForHit(hit));
       return;
     }
     this.mode = 'near';
@@ -169,8 +169,9 @@ export class Chaser {
   }
 
   // Front crash or second stumble: halt the world, rush in, grab.
-  catchPlayer() {
-    if (CATCHING.has(this.mode)) return;
+  catchPlayer(cause) {
+    if (CATCHING.has(this.mode) || !game.sealDeathCause(cause)) return;
+    if (game.deathCloser) return; // Production uses one 1500/800ms clock; retain the legacy headless caller.
     game.halt();
     this.player.setOverride('caught', Infinity);
     this.player.controlsLocked = true;
@@ -233,6 +234,7 @@ export class Chaser {
   }
 
   update(dt) {
+    if (game.deathCloser && game.state.runClosing) return;
     const near = this._nearGap();
     let target = C.farGap;
 

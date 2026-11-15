@@ -914,14 +914,15 @@ export function triggerFlashLight(scene, position, color = 0xffffff, intensity =
 }
 
 let activeFovTween = null;
+events.addEventListener('runClosing', () => { activeFovTween = null; });
 
 export function triggerCameraFov(camera, targetFov, duration = 0.35, onComplete = null) {
-  if (!camera) return;
+  if (!camera || game.state.runClosing) return;
   activeFovTween = { camera, startFov: camera.fov, targetFov, duration, elapsed: 0, onComplete };
 }
 
 export function updateCameraFov(dt) {
-  if (!activeFovTween) return;
+  if (!activeFovTween || game.state.runClosing) return;
   const tw = activeFovTween;
   tw.elapsed += dt;
   const t = Math.min(1.0, tw.elapsed / tw.duration);

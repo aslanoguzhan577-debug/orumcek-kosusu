@@ -22,6 +22,8 @@
 import { CONFIG } from '../src/config.js';
 import { PatternGenerator, speedAt, difficultyAt, endlessK, descLanes, girderOffset } from '../src/patterns.js';
 import { districtAt, ROW_HOME } from '../src/city-logic.js';
+import { dailySeed, planDailyRows } from '../src/daily-course.js';
+import { floorW } from '../src/event-logic.js';
 
 const P = CONFIG.patterns;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -73,6 +75,8 @@ for (let m = 0; m <= MINUTES; m++) minuteD.push(runDistance(m * 60).d);
 const SEEDS = Number(process.argv[2] || 150);
 const LENGTH = Number(process.argv[3] || Math.ceil(minuteD[MINUTES]));
 const MARGIN_SEEDS = Math.min(SEEDS, Number(process.argv[4] || 40));
+const DAILY_SEEDS = [0, 1, 0xffffffff, ...['2026-11-15', '2026-11-16', '2028-02-29'].map(dailySeed)];
+const seeds = Array.from({ length: SEEDS }, (_, i) => (i + 1) * 7919 + 13).concat(DAILY_SEEDS);
 const STEP = 0.25;
 const LANES = CONFIG.laneCount;
 const MARGIN_R = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7];
@@ -99,6 +103,7 @@ let cover2 = 0, coverN = 0, cover3 = 0;
 
 function checkSeed(seed, withMargin) {
   const gen = new PatternGenerator(seed);
+  if (DAILY_SEEDS.includes(seed)) gen.reset(seed, { kind: 'daily' });
   // Exercise the same routeFree contract used by every real pickup extra.
   gen.addExtra((ctx) => {
     if (ctx.routeFree) ctx.push({ type: 'pickup', lane: ctx.route, d: (ctx.routeFree[0] + ctx.routeFree[1]) / 2, y: 1 });
@@ -327,6 +332,14 @@ function checkSeed(seed, withMargin) {
   }
   for (let n = 0; n < zones.length; n++) {
     const z = zones[n], E = CONFIG.events, v = speedAt(z.d), endD = z.d + z.len;
+    const planned = Array.from({ length: 8 }, () => ({ deadly: [false, false, false] }));
+    planDailyRows(seed, z, planned);
+    if (z.serial !== n + 1) fail(seed, 'daily zone serial is not stable');
+    for (const row of planned) for (let lane = 0; lane < 3; lane++) {
+      let delta = 3;
+      for (let safe = 0; safe < 3; safe++) if (!row.deadly[safe]) delta = Math.min(delta, Math.abs(lane - safe));
+      if (row.warn + 1e-9 < floorW(delta, z.d) || row.warn - delta * (CONFIG.laneSwitchTime + E.switchSlack) - E.inputSlack < P.minReaction - 1e-9) fail(seed, 'daily row warning violates reaction floor');
+    }
     for (let l = 0; l < LANES; l++) empty(l, z.d - v * P.checkGapTime, endD, 'C8');
     if ([...coins, ...pickups, ...statics].some((o) => o.d >= z.d - v * P.checkGapTime && o.d <= endD)) fail(seed, `C8 occupied zone at ${z.d}`);
     const T = E[z.kind].duration;
@@ -408,8 +421,8 @@ function checkSeed(seed, withMargin) {
 
 const totals = {};
 const t0 = Date.now();
-for (let s = 1; s <= SEEDS; s++) {
-  const counts = checkSeed(s * 7919 + 13, s <= MARGIN_SEEDS);
+for (let s = 0; s < seeds.length; s++) {
+  const counts = checkSeed(seeds[s], s < MARGIN_SEEDS || s >= SEEDS);
   for (const k in counts) totals[k] = (totals[k] || 0) + counts[k];
 }
 
@@ -421,13 +434,13 @@ for (let w = 0; w < W; w++) {
   const m = marginMin[w] >= top ? `>=${top}` : marginMin[w].toFixed(2);
   console.log(`${String(w + 1).padStart(3)}  ${(d / 1000).toFixed(1).padStart(5)}  ${speedAt(d).toFixed(1).padStart(5)}  ` +
     `${difficultyAt(d).toFixed(2)}  ${endlessK(difficultyAt(d)).toFixed(2)}  ${m.padStart(6)}     ` +
-    `${(perWin.obst[w] / SEEDS / ((d - windows[w]) / 1000)).toFixed(1).padStart(5)}         ${(perWin.train[w] / SEEDS / ((d - windows[w]) / 1000)).toFixed(1).padStart(4)}`);
+    `${(perWin.obst[w] / seeds.length / ((d - windows[w]) / 1000)).toFixed(1).padStart(5)}         ${(perWin.train[w] / seeds.length / ((d - windows[w]) / 1000)).toFixed(1).padStart(4)}`);
   if (marginMin[w] < P.minReaction - 1e-9) fail('-', `minute ${w + 1}: reaction margin ${marginMin[w].toFixed(2)} s < ${P.minReaction} s`);
 }
 const perKm = {};
-for (const k in totals) perKm[k] = (totals[k] / SEEDS / (LENGTH / 1000)).toFixed(1);
-console.log(`checked ${SEEDS} seeds x ${LENGTH} m (${((Date.now() - t0) / 1000).toFixed(1)} s); per km:`, perKm);
-console.log(`row obstacles/km: ${((totals.gap + totals.gate + totals.girder) / SEEDS / (LENGTH / 1000)).toFixed(1)}; event zones/km: ${perKm.event}`);
+for (const k in totals) perKm[k] = (totals[k] / seeds.length / (LENGTH / 1000)).toFixed(1);
+console.log(`checked ${SEEDS} deterministic + ${DAILY_SEEDS.length} explicit daily seeds x ${LENGTH} m (${((Date.now() - t0) / 1000).toFixed(1)} s); per km:`, perKm);
+console.log(`row obstacles/km: ${((totals.gap + totals.gate + totals.girder) / seeds.length / (LENGTH / 1000)).toFixed(1)}; event zones/km: ${perKm.event}`);
 console.log(`coins in >= 2 lanes in ${(100 * cover2 / coverN).toFixed(0)}% of 20 m stretches (3 lanes: ${(100 * cover3 / coverN).toFixed(0)}%)`);
 console.log('most alive at once:', capMax, 'pool:', CAP);
 for (const t of ['low', 'high', 'car', 'wagons', 'train', 'coin', 'gap', 'gate', 'girder', 'event']) {

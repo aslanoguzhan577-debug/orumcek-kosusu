@@ -1018,6 +1018,44 @@ test('4B.7 Cartridge fills the correct cap per skin: hero 1, Raimi 2, costume 3'
   }
 });
 
+const { initAlbum, getAlbum } = await import('../src/album.js');
+test('11.4 task4: actual eight specials and ten Iron Spider activations reach album', () => {
+  game.state.intro = game.state.runClosing = game.state.runFinalized = false;
+  game.state.runId = 'session:task4:1';
+  game.album = initAlbum(0, 1, game);
+  game.album.begin();
+  for (const mode of HERO_SKINS) {
+    const env = createMockGameEnvironment(mode);
+    assert(env.webPowerup.tryActivate(), `${mode} actual activation succeeds`);
+    assert(getAlbum().specials.includes(mode), `${mode} actual specialOn reaches album`);
+    assert(!env.webPowerup.tryActivate(), `${mode} repeated input does not activate twice`);
+    env.heroSpecials.reset(); env.heroSpecials.dispose();
+  }
+  assertEqual(getAlbum().specials.length, 8, 'eight actual distinct powers');
+  assert(getAlbum().unlocked.includes(15), 'all eight unlock cover15');
+  assertEqual(getAlbum().counters.armour, 0, 'real Iron Man quiet ironOn does not count as Iron Spider');
+  for (const mode of ['spider', 'gwen', 'mcu']) {
+    const env = createMockGameEnvironment(mode);
+    assert(!env.heroSpecials.activate(mode), `${mode} is a costume, no special activation`);
+    env.heroSpecials.reset(); env.heroSpecials.dispose();
+  }
+  assertEqual(getAlbum().specials.length, 8, 'costumes do not change power union');
+  const env = createMockGameEnvironment('spider');
+  const iron = new IronSpiderPowerup({ player: env.player, obstacles: env.obstacles, chaser: env.chaser,
+    ironModel: { root: new THREE.Group(), setGrabTarget() {} } });
+  game.iron = iron;
+  for (let i = 1; i <= 10; i++) {
+    game.state.ironCount = 1;
+    assert(iron.activate(), `real suit activation${i}`);
+    assert(!iron.activate(), 'input spam cannot consume or count another core');
+    assertEqual(game.state.ironCount, 0, 'one real core consumed');
+    assertEqual(getAlbum().counters.armour, i, 'only successful activation counts');
+    iron.update(game.state.ironTime);
+  }
+  assert(getAlbum().unlocked.includes(16), 'ten actual suit activations unlock16');
+  env.heroSpecials.reset(); env.heroSpecials.dispose(); iron.reset();
+});
+
 // ------------------------------------------------------------------ FINAL CONSOLE & ERROR CHECK
 console.log('\n--- TEST SECTION 5: LIVE RUNTIME ERROR AUDIT ---');
 

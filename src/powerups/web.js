@@ -140,8 +140,7 @@ export class WebPowerup {
     const [d0, d1] = ctx.routeFree;
     const d = (d0 + d1) / 2;
     if (d1 - d0 < 4 || ctx.A - this._lastPickupD < W.pickupMinGap || !ctx.farFromPickup(d)) return;
-    const max = this.getMaxCharges();
-    const full = game.state.webCharges >= max;
+    const full = !ctx.daily && game.state.webCharges >= this.getMaxCharges();
     if (roll >= (full ? W.pickupChanceFull : W.pickupChance)) return;
     ctx.push({ type: 'pickup', kind: 'web', lane: ctx.route, d, y: W.pickupY });
     this._lastPickupD = ctx.A;

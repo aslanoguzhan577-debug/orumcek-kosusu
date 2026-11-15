@@ -10,6 +10,37 @@
 
 import { CONFIG } from './config.js';
 import { emit } from './events.js';
+import { beginRun, finalizeRun, getRecords } from './run-results.js';
+import { createCourse } from './daily-course.js';
+
+export const DEATH_CAUSES = {
+  train: { word: 'TAK!', copy: ['TRENİN ACİLESİ VARMIŞ.', 'BİLETİ AYAKTA KESTİK.', 'BU SEFER RAY KAZANDI.'] },
+  wagon: { word: 'TAK!', copy: ['VAGONDA YER KALMAMIŞ.', 'ÇATI GÜZELDİ, ÖNÜ DEĞİL.', 'YÜK BİRAZ AĞIR GELDİ.'] },
+  car: { word: 'KORNA!', copy: ['TAKSİYE BİRAZ YAKIN BİNDİK.', 'TRAFİKTE KAHRAMAN ÖNCELİĞİ YOK.', 'KAPUTTA YER AYIRTMIŞIZ.'] },
+  barrier: { word: 'PAT!', copy: ['BARİYER DE SPOR YAPIYORMUŞ.', 'AYAKLAR BİR SAYFA GERİDE.', 'BİR ZIPLAYIŞ EKSİK KALDI.'] },
+  overhead: { word: 'TOK!', copy: ['TABELAYLA TANIŞTIK.', 'BOYUMUZ FAZLA GELDİ.', 'EĞİLMEK DE BİR SÜPER GÜÇ.'] },
+  gap: { word: 'HOP?', copy: ['RAYLAR TATİLE ÇIKMIŞ.', 'BURADA BİR ZEMİN VARDI.', 'AŞAĞISI SONRAKİ SAYFA.'] },
+  gate: { word: 'DİNG!', copy: ['KAPIYI BİRAZ ERKEN ÇALDIK.', 'SİNYAL: BİR DAHA DENE.', 'KAPI KAPANDI, SAYI BİTTİ.'] },
+  girder: { word: 'DONK!', copy: ['KİRİŞİN ŞAKASI AĞIRMIŞ.', 'VİNÇ YOL HAKKI İSTEDİ.', 'ŞERİDİ BİR GEÇ KALDIRDIK.'] },
+  venom: { word: 'GULP!', copy: ['VENOM BU SEFER AÇ DEĞİLDİ.', 'ATIŞTIRMALIK: BİR KAHRAMAN.', 'MENÜDE YİNE BİZ VARIZ.'] },
+  venomEvent: { word: 'ŞLAP!', copy: ['DOKUNAÇLAR İMZA İSTEDİ.', 'VENOM HAMLESİNİ YAZDI.', 'SİYAH MÜREKKEP FAZLA KAÇTI.'] },
+  bomb: { word: 'POF!', copy: ['CİN ŞAKAYI PATLATTI.', 'YEŞİL CİN, KÖTÜ ZAMANLAMA.', 'BALKABAĞI FAZLA PİŞTİ.'] },
+  unknown: { word: 'PAT!', copy: ['BU KARE BİRAZ KARIŞTI.', 'DEVAMI ÖBÜR SAYIDA.', 'KAHRAMAN BİR NEFES ALDI.'] },
+};
+
+export function deathCauseForHit(hit) {
+  const o = hit?.obstacle;
+  if (o?.type === 'event') return o.source === 'venom' ? 'venomEvent' : o.source === 'goblin' ? 'bomb' : 'unknown';
+  if (hit?.kind === 'side') return 'venom';
+  if (hit?.kind !== 'front') return 'unknown';
+  switch (o?.type) {
+    case 'train': case 'car': case 'gap': case 'gate': case 'girder': return o.type;
+    case 'wagons': return 'wagon';
+    case 'low': return 'barrier';
+    case 'high': return 'overhead';
+    default: return 'unknown';
+  }
+}
 
 const state = {
   mode: 'menu',     // 'menu' | 'running' | 'paused' | 'over'
@@ -35,6 +66,12 @@ const state = {
   eventBonusTime: 0, // seconds left of the event reward multiplier
   time: 0,         // seconds of running this round (extra, not in contract)
   intro: false,     // true while the start-of-run clip plays (intro.js)
+  deathCause: null, // first unabsorbed hit that actually starts the catch
+  runId: null,
+  runClosing: false,
+  runFinalized: false,
+  lastPageReady: false,
+  course: null,
 };
 
 // Score multiplier (PLAN.md 10): missions.js owns base (1 + finished mission sets, max 30);
@@ -83,6 +120,11 @@ export const game = {
   renderer: null,
 
   systems: [],
+  result: null,
+  runMissions: null,
+  album: null,
+  _updating: false,
+  _overRequested: false,
 
   init({ world, player }) {
     this.world = world;
@@ -94,15 +136,19 @@ export const game = {
     return system;
   },
 
-  start() {
+  start({ course } = {}) {
     if (state.mode !== 'menu' && state.mode !== 'over') return;
+    state.course = createCourse(course);
     this._resetRun();
     state.mode = 'running';
     emit('start', { restart: false });
     if (this.intro) this.intro.begin();
   },
 
-  restart() {
+  restart({ course } = {}) {
+    const nextCourse = createCourse(course);
+    this.finalize(state.deathCause ? 'finished' : 'abandoned');
+    state.course = nextCourse;
     this._resetRun();
     state.mode = 'running';
     emit('start', { restart: true });
@@ -112,7 +158,8 @@ export const game = {
   // Back to the main menu: start layout, nothing moving, mode 'menu' (G12 "Ana menü").
   toMenu() {
     if (state.mode === 'menu') return;
-    this._resetRun();
+    this.finalize(state.deathCause ? 'finished' : 'abandoned');
+    this._resetRun(false);
     state.mode = 'menu';
     emit('menu');
     if (this.cameraRig) this.cameraRig.snap(this.player);
@@ -130,6 +177,7 @@ export const game = {
 
   pause() {
     if (state.mode !== 'running') return;
+    if (this.deathCloser?.active) { this.deathCloser.finish(); return; }
     state.mode = 'paused';
     emit('pause');
   },
@@ -140,15 +188,58 @@ export const game = {
     emit('resume');
   },
 
-  // Ends the run (G2 crash, G8 caught). Emits gameover {score, coins, distance}.
-  gameOver() {
-    if (state.mode !== 'running') return;
+  sealDeathCause(cause) {
+    if (state.mode !== 'running' || state.deathCause !== null) return false;
+    if (!state.runId || state.lastPageReady) {
+      state.runId = beginRun(); // older callers may enter running without start()
+      state.runFinalized = state.lastPageReady = false;
+      this.result = null;
+    }
+    state.deathCause = typeof cause === 'string' && Object.hasOwn(DEATH_CAUSES, cause) ? cause : 'unknown';
+    state.runClosing = true;
+    this.halted = true;
+    this.deathCloser?.begin();
+    emit('runClosing', { runId: state.runId, cause: state.deathCause });
+    return true;
+  },
+
+  finalize(status = 'finished') {
+    if (!state.runId || state.runFinalized) return this.result;
+    this.runMissions?.measure();
+    this.album?.measure?.();
+    const missions = this.runMissions?.snapshot() || [];
+    this.runMissions?.persist();
+    const { bestScore, bestDistanceM } = getRecords();
+    // Seal before dispatch: a listener may synchronously request the last page again.
+    state.runFinalized = true;
+    this.result = finalizeRun({ id: state.runId, status, cause: state.deathCause,
+      score: state.score, coins: state.coins, distance: state.distance, multiplierPeak: this.album?.peak || state.multiplier, missions, bestScore, course: state.course,
+      missionState: this.runMissions?.state(), missionText: this.runMissions?.text });
+    this.album?.commit(this.result);
+    if (status === 'finished' && this.result.distance > bestDistanceM) emit('newDistanceRecord', { distance: this.result.distance });
+    emit('runFinalized', { runId: state.runId, result: this.result });
+    return this.result;
+  },
+
+  readyLastPage() {
+    if (!state.runClosing || state.lastPageReady) return;
+    if (this.deathCloser?.active) { this.deathCloser.finish(); return; }
+    if (this._updating) { this._overRequested = true; return; }
+    const result = this.finalize();
+    if (state.lastPageReady) return;
+    state.lastPageReady = true;
     state.mode = 'over';
-    emit('gameover', {
-      score: state.score,
-      coins: state.coins,
-      distance: Math.floor(state.distance),
-    });
+    emit('lastPageReady', { runId: state.runId });
+    emit('gameover', { score: result.score, coins: result.coins,
+      distance: result.distance, cause: result.cause });
+  },
+
+  // Ends the run (G2 crash, G8 caught); the legacy three detail fields stay intact.
+  gameOver(cause) {
+    if (state.mode !== 'running') return;
+    this.sealDeathCause(cause);
+    if (this.deathCloser) return;
+    this.readyLastPage();
   },
 
   // Input actions from input.js: left, right, up, down, double, tap, pause.
@@ -171,6 +262,7 @@ export const game = {
       if (this.tapToStart && name === 'tap') this.restart();
       return;
     }
+    if (state.runClosing) return;
     if (state.intro) {
       this.intro.skip(); // any tap / swipe / key skips the clip
       return;
@@ -180,6 +272,11 @@ export const game = {
 
   // Called once per frame by main.js with a capped dt.
   update(dt) {
+    if (state.runClosing) {
+      this.finalize();
+      if (!this.deathCloser && state.mode === 'running') this.chaser?.update(dt);
+      return;
+    }
     if (state.mode === 'paused') return;
     if (this.hitStopT > 0 && state.mode === 'running') { // a freeze never outlives the run
       this.hitStopT -= dt;
@@ -189,6 +286,7 @@ export const game = {
       this.intro.update(dt); // the clip drives player, Venom and camera; the world waits
       return;
     }
+    this._updating = true;
     const running = state.mode === 'running';
     const dist0 = state.distance;
 
@@ -212,22 +310,39 @@ export const game = {
       }
       state.distance += state.speed * dt;
       this.world.update(dt, state.speed);
-      for (const s of this.systems) if (s.beforePlayer) s.beforePlayer(dt);
+      for (const s of this.systems) {
+        if (s.beforePlayer) s.beforePlayer(dt);
+        if (state.runClosing) break;
+      }
     }
 
-    this.player.update(dt, running);
+    if (!state.runClosing) this.player.update(dt, running);
 
     if (running) {
-      for (const s of this.systems) if (s.update) s.update(dt);
+      for (const s of this.systems) {
+        if (state.runClosing) break;
+        if (s.update) s.update(dt);
+      }
       // every metre gained this frame (a power-up's distance jump included) is paid at the multiplier
       mult.factor = state.bugleTime > 0 ? 2 : 1;
       state.multiplier = (mult.base + mult.run + mult.temp + mult.event) * mult.factor;
       scoreAcc += (state.distance - dist0) * CONFIG.scorePerMeter * state.multiplier;
       state.score = Math.floor(scoreAcc) + state.coins * CONFIG.coinScore;
+      this.runMissions?.measure();
+      this.album?.measure?.();
     }
+    this._updating = false;
+    if (state.runClosing) this.finalize();
+    if (this._overRequested) { this._overRequested = false; this.readyLastPage(); }
   },
 
-  _resetRun() {
+  _resetRun(newRun = true) {
+    this.deathCloser?.finish(false); // Restore C0/root BEFORE world, powers, start listeners or intro reset.
+    state.runId = newRun ? beginRun() : null;
+    state.runClosing = state.runFinalized = state.lastPageReady = false;
+    this.result = null;
+    this._overRequested = false;
+    state.deathCause = null;
     state.score = 0;
     state.coins = 0;
     state.distance = 0;
@@ -250,9 +365,12 @@ export const game = {
     state.springTime = 0;
     state.wallMetres = 0;
     // state.ironCount is persistent inventory (G10 loads/saves it) — left alone.
+    this.curve?.reset?.(state.course);
     this.world.reset();
     this.player.reset();
     for (const s of this.systems) if (s.reset) s.reset();
     if (this.intro) this.intro.reset();
+    if (newRun) this.runMissions?.begin();
+    if (newRun) this.album?.begin?.();
   },
 };

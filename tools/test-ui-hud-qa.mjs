@@ -63,6 +63,7 @@ class MockNode {
   }
   append(...children) { this.children.push(...children); }
   remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this); }
+  select() { this.selected = true; }
   contains(child) { return this === child || this.children.some(c => c.contains && c.contains(child)); }
   addEventListener(name, fn) { (this.listeners ||= {})[name] ||= []; this.listeners[name].push(fn); }
   dispatch(name, event = {}) { return Promise.all((this.listeners?.[name] || []).map(fn => fn({ currentTarget: this, preventDefault() {}, stopPropagation() {}, ...event }))); }
@@ -98,7 +99,8 @@ const REQUIRED_IDS = [
   'b-resume', 'b-restart', 'b-pause-menu', 'b-again', 'b-share', 'b-over-menu',
   'o-score', 'o-coins', 'o-dist', 'o-best', 'o-record', 'o-list', 'h-repulsor', 'h-repulsor-timer',
   'intro-hint', 'h-sense', 'h-magnet', 'mk-status', 'mk-tab-sarf', 'mk-tab-upgrade',
-  'mk-panel-sarf', 'mk-panel-upgrade', 'mk-rows-sarf', 'mk-rows-upgrade', 'm-ms-title', 'm-ms-list'
+  'mk-panel-sarf', 'mk-panel-upgrade', 'mk-rows-sarf', 'mk-rows-upgrade', 'm-ms-title', 'm-ms-list',
+  'm-distance', 'm-record-status', 'o-distance-best', 'o-record-status', 'record-archive-list', 'record-export', 'b-record-select'
 ];
 
 REQUIRED_IDS.forEach(id => getOrCreateElement(id));
@@ -152,6 +154,7 @@ global.localStorage = mockStorage;
 global.matchMedia = () => ({ matches: false });
 
 const { game } = await import('../src/game.js');
+const { getRecords, recordRun } = await import('../src/run-results.js');
 const { WebPowerup } = await import('../src/powerups/web.js');
 const { HEART_SVG_ICON } = await import('../src/powerups/skillHelloKitty.js');
 const { BAT_SVG_ICON } = await import('../src/powerups/skillBatman.js');
@@ -165,7 +168,8 @@ const { narrator, syncMenuView } = await import('../src/ui.js');
 const { MenuView, CameraRig, heroViewDistance } = await import('../src/camera.js');
 const { runViewport, bandHeight } = await import('../src/hud-layout.js');
 const { missions } = await import('../src/missions.js');
-const { emit: emitEvent } = await import('../src/events.js');
+const album = await import('../src/album.js');
+const { emit: emitEvent, events: eventsForTask2 } = await import('../src/events.js');
 function updateUi() {
   if (uiFrameCallback) uiFrameCallback(performance.now());
 }
@@ -586,7 +590,7 @@ test('Market tabs keep rows, exact levels, focus, scroll and one purchase listen
   price(sarfRows[0]).dispatch('click');
   assertEqual(shop.getPlayerData().totalCoins, before, 'false purchase leaves wallet untouched');
   assertEqual(getOrCreateElement('mk-status').textContent, 'Şimdi alınamadı. Tekrar dene.', 'failure is announced');
-  emitEvent('gameover', { score: 0, distance: 0, coins: 100000000 });
+  emitEvent('gameover', { runId: 'session:market-fixture:1', score: 0, distance: 0, coins: 100000000 });
   getOrCreateElement('mk-tab-upgrade').dispatch('keydown', { key: 'ArrowRight' });
   assert(!sarf.hidden && upgrade.hidden, 'arrow on upgrade goes to SARF');
   getOrCreateElement('mk-tab-sarf').dispatch('keydown', { key: 'ArrowLeft' });
@@ -922,6 +926,106 @@ test('Real district emitter and future event hooks stay installed without HUD ou
   assertEqual(game.state.score, score, 'UI never rewrites score'); assertEqual(game.state.coins, coins, 'UI pays zero');
   assert(!/id="h-event(?:-warning|-tag)?"/.test(html), 'no permanent event space');
   emitEvent('menu');
+});
+
+test('11.4/3: first finished run pays its cover once, independently of run coins', () => {
+  const previous = { ...game }, state = { ...game.state };
+  const before = shop.getPlayerData().totalCoins;
+  assert(!album.getAlbum().unlocked.includes(1), 'first-run fixture has no finished run');
+  try {
+    game.systems = []; game.world = { reset() {}, update() {} };
+    game.player = { reset() {}, update() {} }; game.cameraRig = null; game.intro = null;
+    game.state.mode = 'menu'; game.start(); game.state.coins = 2; game.gameOver('train');
+    assertEqual(shop.getPlayerData().totalCoins, before + 102, 'run2 plus cover100');
+    assert(album.getAlbum().unlocked.includes(1), 'first issue is unlocked');
+    album.commitAlbum(game.result); game.gameOver();
+    assertEqual(shop.getPlayerData().totalCoins, before + 102, 'duplicate finalization adds zero');
+  } finally { Object.assign(game, previous); Object.assign(game.state, state); }
+});
+
+test('11.4/2: sealed result records once before legacy screen, keeps archive and never records abandonment', () => {
+  const previous = { ...game }, state = { ...game.state };
+  const onRecord = e => recordEvents.push(e.detail), recordEvents = [];
+  const { totalCoins: before } = shop.getPlayerData();
+  // Existing score storage is kept intact; the view alone displays five rows.
+  const old = JSON.parse(mockStorage.getItem('spidey.scores') || '[]').length;
+  const bus = eventsForTask2;
+  bus.addEventListener('newRecord', onRecord);
+  try {
+    game.systems = []; game.world = { reset() {}, update() {} };
+    game.player = { reset() {}, update() {} }; game.cameraRig = null; game.intro = null;
+    game.state.mode = 'menu'; game.skin = 'spider';
+    getOrCreateElement('m-name').value = 'Aslan';
+    for (let i = 0; i < 6; i++) {
+      game.start(); game.state.score = 500000 + i; game.state.coins = 2; game.state.distance = 100 + i;
+      game.sealDeathCause('train'); game.finalize();
+      const entries = JSON.parse(mockStorage.getItem('spidey.scores'));
+      assertEqual(entries.length, old + i + 1, 'one record at finalize, archive never cut to top5');
+      assert(!game.state.lastPageReady, 'record saved before presentation');
+      game.readyLastPage(); game.gameOver();
+      emitEvent('gameover', { runId: game.state.runId, coins: 2 });
+      assertEqual(JSON.parse(mockStorage.getItem('spidey.scores')).length, entries.length, 'ready/duplicate gameover never records twice');
+      assertEqual(getOrCreateElement('o-score').textContent, (500000 + i).toLocaleString('tr-TR'), 'old result screen still paints sealed score');
+      assertEqual(getOrCreateElement('o-dist').textContent, String(100 + i), 'old result distance remains functional');
+      assertEqual(getOrCreateElement('o-list').children.length, 5, 'only top5 displayed');
+    }
+    assertEqual(recordEvents.length, 6, 'one newRecord per new best, no duplicate fanfare');
+    assertEqual(shop.getPlayerData().totalCoins, before + 12, 'six unique wallet credits only');
+    game.state.mode = 'menu'; game.start(); game.state.coins = 3;
+    game.toMenu();
+    assertEqual(JSON.parse(mockStorage.getItem('spidey.scores')).length, old + 6, 'menu abandonment creates zero finished records');
+    assertEqual(shop.getPlayerData().totalCoins, before + 15, 'menu abandonment still banks coins');
+  } finally {
+    bus.removeEventListener('newRecord', onRecord);
+    Object.assign(game, previous); Object.assign(game.state, state);
+  }
+});
+
+test('11.4/5: real archive UI retains old bytes, records zero finishes, shows peak and offers every row for copying', () => {
+  const previous = { ...game }, state = { ...game.state };
+  const oldRaw = mockStorage.getItem('spidey.scores'), count = getRecords().entries.length;
+  const recordEvents=[], distanceEvents=[];
+  const onRecord=e=>recordEvents.push(e.detail), onDistance=e=>distanceEvents.push(e.detail);
+  eventsForTask2.addEventListener('newRecord',onRecord);eventsForTask2.addEventListener('newDistanceRecord',onDistance);
+  try {
+    game.systems=[];game.world={reset(){},update(){}};game.player={reset(){},update(){}};game.intro=null;game.cameraRig=null;
+    game.state.mode='menu';game.album={peak:10,commit(){}};
+    const best=getRecords().bestScore, distance=getRecords().bestDistanceM;
+    game.start();game.state.score=best+100;game.state.distance=distance+10;game.gameOver('train');
+    game.readyLastPage();emitEvent('gameover', {coins:0});
+    assertEqual(recordEvents.length,1,'one score fanfare for finalize/ready/duplicate gameover');
+    assertEqual(distanceEvents.length,1,'independent distance event exactly once');
+    assertEqual(mockStorage.getItem('spidey.scores'),oldRaw,'legacy raw stays read-only after real finish');
+    assertEqual(getRecords().entries.length,count+1,'one entry per real finish');
+    assertEqual(getOrCreateElement('o-list').children.length,5,'only top5 view');
+    assertEqual(getOrCreateElement('o-list').children[0].children[1].children[0].textContent,'TEPE ×10','peak badge exact');
+    assertEqual(getOrCreateElement('record-archive-list').children.length,count+1,'all history accessible');
+    assert(getOrCreateElement('record-export').value.includes('TEPE ×10'),'full archive text available even without clipboard');
+    getOrCreateElement('b-record-select').dispatch('click');
+    assert(getOrCreateElement('record-export').selected,'native selection fallback');
+    assertEqual(document.activeElement,getOrCreateElement('record-export'),'selection receives focus');
+    game.restart();game.state.score=0;game.state.distance=0;game.gameOver('train');
+    assertEqual(getRecords().entries.length,count+2,'zero score true finish retained');
+    assertEqual(recordEvents.length,1,'zero score no fanfare');
+    assertEqual(mockStorage.getItem('spidey.scores'),oldRaw,'old bytes unchanged after zero finish');
+    game.restart();game.toMenu();
+    assertEqual(getRecords().entries.length,count+2,'abandonment never added');
+    const write=mockStorage.setItem;
+    try {
+      mockStorage.setItem=function(k,v){if(k==='spidey.records.v1')throw Error('quota');write.call(this,k,v);};
+      game.start();game.state.score=1;game.state.distance=1;game.gameOver('train');
+      assertEqual(getOrCreateElement('o-record-status').textContent,'KAYIT CİHAZA YAZILAMADI.','quota warning visible');
+      assertEqual(getOrCreateElement('record-archive-list').children.length,count+3,'quota retains every history row for copying');
+      assertEqual(mockStorage.getItem('spidey.scores'),oldRaw,'quota never deletes legacy history');
+    } finally {mockStorage.setItem=write;recordRun(game.result);}
+    const css=readFileSync(new URL('../ui.css',import.meta.url),'utf8');
+    assert(/\.record-archive summary\s*\{[^}]*min-height: 56px/.test(css),'archive secondary target56');
+    assert(/\.record-archive \.btn\s*\{[^}]*min-height: 56px/.test(css),'copy secondary target56');
+    assert(/\.top5 \.nm small\s*\{[^}]*font-size: 12px/.test(css),'badge minimum12px');
+  } finally {
+    eventsForTask2.removeEventListener('newRecord',onRecord);eventsForTask2.removeEventListener('newDistanceRecord',onDistance);
+    Object.assign(game,previous);Object.assign(game.state,state);
+  }
 });
 
 while (uiToastTimers.length) uiToastTimers.shift()();

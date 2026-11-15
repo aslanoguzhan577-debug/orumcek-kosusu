@@ -8,6 +8,15 @@ import { PatternGenerator, createRng, speedAt, descLength, descLanes, girderOffs
 import { floorW, warnAt, restAt, doubleChance, nextRow, nearestSafe, rewardFor } from '../src/event-logic.js';
 import { districtAt, districtInfo, segCentre, phaseAt, discAt, tunnelAt, cityAt, mixHex, loopMetre, loopOf, dayPhaseAt, dressFor, districtEvent, createAnnouncer, ANCHOR_COUNTS, lanternLift, flockAt, cityHash, loopFlavor, weatherAt, celebrationKind } from '../src/city-logic.js';
 import * as cityTex from '../src/city-tex.js';
+const REAL_THREE = await import('three');
+// Load real rig builders before the lightweight resolver is installed below.
+const { mockCanvas: deathImportCanvas } = await import('./mock-canvas.mjs');
+const deathImportDocument = globalThis.document;
+globalThis.document = { createElement: () => deathImportCanvas() };
+const deathModelModules = await Promise.all(['spiderman', 'hellokitty', 'gwen', 'miles', 'raimi', 'mcu', 'ironman', 'panther', 'batman', 'cap', 'hulk', 'ironspider']
+  .map(name => import(`../src/models/${name}.js`)));
+const { rigOf: deathRigOf } = await import('../src/vfxCore.js');
+globalThis.document = deathImportDocument;
 import { SLOT, buildSlots, bugleDeck, heroSlot, recordPassed } from '../src/bugle-logic.js';
 
 const KEY = 'spidey.missions';
@@ -474,6 +483,8 @@ eq(descLength({ type: 'girder', len: 0.5 }), 0.5, 'a girder is as long as its le
 
 // ---------- missions.js (bozuk kayıtla yüklenir: defaults bekleniyor) ----------
 store.set(KEY, '{bozuk');
+// Album now loads shop with missions; install the existing market funding fixture before that import.
+store.set('orumcek_kosusu_save', json({ totalCoins: 5000000, upgrades: { magnet: 0, spiderSense: 0, ironSpider: 0, heroSpecial: 0 }, bankedHeroCharge: 0, jetStarts: 0, flashBoosters: 0 }));
 const ms = await import('../src/missions.js');
 const sys = game.systems[game.systems.length - 1];
 eq(ms.missions.set, 1, 'broken save = set 1');
@@ -650,11 +661,14 @@ eq(capped.level, 29, 'the level stops at 29 finished sets');
 eq(up.multiplier, 30, 'the multiplier never passes x30');
 
 // ---------- eski / uyumsuz kayıt ----------
+const pendingBeforeLegacyMission = store.get('spidey.album.v1');
+store.set('spidey.album.v1', json({ v: 1, runSeq: 0, pendingRun: null })); // old-format fixture has no modern close intent
 store.set(KEY, json({ set: 3, level: 2, items: [{ id: 'coins', goal: 999, progress: 0, done: false }, { id: 'jump', goal: 30, progress: 0, done: false }, { id: 'lane', goal: 25, progress: 0, done: false }] }));
 const msOld = await import('../src/missions.js?stale');
 eq(msOld.missions.set, 3, 'a stale save (pool changed) keeps its set');
 eq(msOld.missions.level, 2, 'a stale save keeps its level = the earned multiplier');
 eq(json(msOld.missions.items), json(ms.makeSet(3)), 'a stale save gets that set\'s fresh missions');
+if (pendingBeforeLegacyMission) store.set('spidey.album.v1', pendingBeforeLegacyMission);
 
 // D.6: typed listeners count only their mission and preserve earned set/level.
 {
@@ -2036,6 +2050,8 @@ for (const material of Object.values(sharedFacade.facades)) {
       CONFIG, SLOT, buildSlots, bugleDeck: (c) => { decksBuilt++; return bugleDeck(c); }, heroSlot, recordPassed,
       boards: { bugle: pools.bugle }, game: newsGame, world: newsWorld, cityShift: 3640, atlases: { bugle: newsAtlas },
       localStorage: { getItem: (key) => newsStore.get(key) || null }, paintBugle: (...args) => paintCalls.push(args),
+      topRecords: () => { try { return JSON.parse(newsStore.get('spidey.records.v1')).entries; } catch { return []; } },
+      getRecords: () => { try { return { bestScore: JSON.parse(newsStore.get('spidey.records.v1')).entries[0]?.s || 0 }; } catch { return { bestScore: 0 }; } },
       dayPhaseAt, loopOf, districtAt, updateScenery() {}, announcer: { update() {} }, reset() {},
       emit: (name, detail) => recordEvents.push({ name, detail }),
     });
@@ -2061,6 +2077,7 @@ for (const material of Object.values(sharedFacade.facades)) {
   eq(json([...pools.bugle.mesh.geometry.aUv.array.slice(4, 8)]), json([0, 0, 0.25, 0.25]), 'gantry takes NIGHT from real 16-slot atlas');
   pools.bugle.release(segA); pools.bugle.release(segB);
   newsStore.set('spidey.name', '  ipek  '); newsStore.set('spidey.scores', json([{ n: 'ipek', s: 100 }, null, { n: 'bad', s: '999' }]));
+  newsStore.set('spidey.records.v1', json({ v: 1, entries: [{ id: 'v1:1', n: 'ipek', s: 100 }] }));
   newsGame.state.mode = 'paused'; newsAtlas.needsUpdate = false;
   news.updateIdle(CONFIG.city.repaintEvery / 2); eq(paintCalls.length, 1, 'paused repaint respects configured interval');
   news.updateIdle(CONFIG.city.repaintEvery / 2); eq(paintCalls.length, 2, 'changed paused signature repaints once');
@@ -2081,7 +2098,7 @@ for (const material of Object.values(sharedFacade.facades)) {
     refreshBugle: news.refreshBugle, reset: () => news.resetNews(), cityShift: 3640,
   });
   onStart(); eq(paintCalls.at(-1)[2], 'ECE', 'start catches a name changed inside the polling interval');
-  newsGame.state.mode = 'menu'; newsStore.set('spidey.scores', '{broken'); news.refreshBugle();
+  newsGame.state.mode = 'menu'; newsStore.set('spidey.scores', '{broken'); newsStore.set('spidey.records.v1', '{broken'); news.refreshBugle();
   eq(paintCalls.at(-1)[3], 0, 'broken score JSON falls back without rewriting old saves');
   const shader = { vertexShader: '#include <common>\n#include <uv_vertex>' };
   p.mesh.material.onBeforeCompile(shader);
@@ -2556,10 +2573,17 @@ for (const material of Object.values(sharedFacade.facades)) {
     life.update(0,d+200); eq(life.weather.count,0,'weather outside envelope has zero instances');
   }
   eq(life.weather.instanceColor.array.length,160*3,'weather instance colours preallocated at load'); eq(life.sparks.instanceColor.array.length,120*3,'spark instance colours preallocated at load');
+  for (const [d, expected] of [[10201,false],[16200,false],[16201,false],[16210,true],[16300,true]]) {
+    lifeGame.world.distance=d; life.reset(); life.update(0);
+    eq(life.snowVisible,expected,`11.4/4: actual snow kind/k/count gate at ${d}`);
+    if (d===16201) { life.weather.count=1; life.weather.visible=true; eq(life.snowVisible,true,'11.4/4: 16201 positive k plus actual count is eligible'); }
+    life.weather.count=0; eq(life.snowVisible,false,'11.4/4: quality/count0 cannot claim snow');
+  }
   const reducedLife = runInNewContext(lifeSource.replace(/^import .*$/gm, '').replaceAll('export ', '') + '\ncreateCityLife;', { ...lifeGlobals, matchMedia:()=>({matches:true}) })(lifeGame,{},0);
   lifeGame.state.mode='running'; lifeGame.world.distance=flockAt(0)-20; reducedLife.reset(); reducedLife.update(1/60);
   eq(reducedLife.up.count,0,'reduced motion suppresses pigeon burst');
   for(const d of [10300,16300]) { lifeGame.world.distance=d; reducedLife.reset(); lifeEventsBus.dispatchEvent(new Event('recordPass')); reducedLife.update(1/60); eq(reducedLife.weather.count+reducedLife.sparks.count,0,'reduced motion suppresses rain, snow and fireworks'); }
+  eq(reducedLife.snowVisible,false,'11.4/4: reduced weather cannot claim the snow cover');
   lifeGame.world.distance=3500; reducedLife.reset(); lifeEventsBus.dispatchEvent(new Event('recordPass')); reducedLife.update(1/60,3700); eq(reducedLife.sparks.count,0,'reduced motion also suppresses queued tunnel fireworks');
   reducedLife.dispose(); life.dispose();
   lifeEventsBus.dispatchEvent(new Event('recordPass')); ok(!life.celebration.seen && !reducedLife.celebration.seen,'dispose removes both record listeners');
@@ -3134,6 +3158,7 @@ let goblinResourceBound;
     until(() => !director.active);
     eq(count('stumble'), 2, 'second strike stumbles through the shared hook');
     eq(game.halted, true, 'second strike catches'); eq(chaser.mode, 'catch', 'catch animation retains ownership');
+    eq(game.state.deathCause, 'venomEvent', '11.4/1: actual director Venom strike seals venomEvent');
     eq(log.find((e) => e.name === 'eventEnd').aborted, true, 'catch aborts the event immediately');
     eq(count('eventReward'), 0, 'catch has no reward');
 
@@ -3232,8 +3257,10 @@ let goblinResourceBound;
     eq(chaser.hunting, false, 'Goblin never starts a Venom hunt'); eq(chaser.spare, 0, 'Goblin grants no hunt spare');
     until(() => count('stumble') === 1);
     eq(chaser.mode, 'near', 'first bomb row brings chaser near'); eq(game.halted, false, 'first bomb row only stumbles');
+    eq(game.state.deathCause, null, '11.4/1: first director bomb never seals a death');
     until(() => !director.active);
     eq(count('stumble'), 2, 'second bomb hit catches within nearTime'); eq(game.halted, true, 'Goblin hit uses the existing catch chain');
+    eq(game.state.deathCause, 'bomb', '11.4/1: actual director Goblin catch seals bomb');
     eq(count('eventReward'), 0, 'caught Goblin run pays nothing'); eq(log.find((e) => e.name === 'eventEnd').aborted, true, 'Goblin catch aborts');
 
     reset(d); goblinAvoid = true; ok(director.start('goblin'), 'clean Goblin starts'); until(() => !director.active);
@@ -3383,6 +3410,143 @@ let goblinResourceBound;
 
 for (const [name, fn] of rowListeners) events.removeEventListener(name, fn);
 Object.assign(game, rowSaved);
+
+// ---------- 11.4 görev 1: preserve the accepted hit, never a previous event ----------
+{
+  const { Chaser } = await import('../src/chaser.js');
+  const { DEATH_CAUSES, deathCauseForHit } = await import('../src/game.js');
+  const { readFile } = await import('node:fs/promises');
+  const saved = { ...game }, savedState = { ...game.state };
+  const h = rowHarness(20);
+  h.world.reset = () => { h.world.distance = 0; };
+  game.systems = []; game.intro = null; game.camera = null; game.cameraRig = null;
+  const chaser = new Chaser({ add() {} }, h.player, h.ob, { root: {}, setState() {}, update() {} });
+  const decoy = new DecoyPowerup({ player: h.player, obstacles: h.ob, chaser, scene: { add() {} } });
+  const deaths = [], onDeath = e => deaths.push(e.detail);
+  events.addEventListener('gameover', onDeath);
+  const reset = () => {
+    game.restart(); h.ob.reset(); chaser.reset(); decoy.reset();
+    eq(game.state.deathCause, null, '11.4/1: a fresh run clears only its death seal');
+    h.ob.hooks.onFrontHit = h.ob.hooks.onSideHit = chaser.hooks.absorbCatch = () => false;
+    deaths.length = 0;
+  };
+  const finish = cause => {
+    eq(game.state.deathCause, cause, `11.4/1: accepted cause ${cause}`);
+    eq(chaser.mode, 'catch', '11.4/1: existing catch starts');
+    chaser.catchPlayer('venom');
+    game.gameOver('venom'); game.gameOver('bomb');
+    eq(deaths.length, 1, '11.4/1: one gameover, later catches cannot replace the cause');
+    eq(deaths[0].cause, cause, '11.4/1: sealed cause survives the legacy finalizer');
+    eq(json(Object.keys(deaths[0]).sort()), json(['cause', 'coins', 'distance', 'score']), '11.4/1: all three old event fields retained, only cause added');
+  };
+  const types = { train: 'train', wagons: 'wagon', car: 'car', low: 'barrier', high: 'overhead', gap: 'gap', gate: 'gate', girder: 'girder' };
+  const generatedTypes = [...new Set(new PatternGenerator(11513).generateUntil(30000)
+    .map(desc => desc.type).filter(type => !['coin', 'pickup', 'event'].includes(type)))].sort();
+  eq(json(generatedTypes), json(Object.keys(types).sort()), '11.4/1: production obstacle types all have an explicit death mapping');
+  for (const [type, cause] of Object.entries(types)) {
+    reset();
+    const o = h.ob._addObstacle({ type, lane: 1, len: 12, cars: 1 }, 0.1, 0);
+    o.dz = 1;
+    h.ob._collide();
+    finish(cause);
+    ok(!['venom', 'venomEvent'].includes(deaths[0].cause), `11.4/1: ${type} cannot select the Venom closer`);
+    reset();
+    const solid = { type };
+    h.ob._hit('side', solid);
+    eq(game.state.deathCause, null, `11.4/1: first ${type} side stumble has no death`);
+    h.ob._sideHitTimer = 0;
+    h.ob._hit('side', solid);
+    finish('venom');
+  }
+  // Every front-facing subpart, including the wagon ramp and all three car faces.
+  for (const [type, ramp] of [['wagons', true], ['car', false]]) {
+    reset();
+    const o = h.ob._addObstacle({ type, ramp, lane: 1, len: 16, cars: 1 }, 0, 0);
+    const parts = o.parts;
+    for (const part of parts) {
+      reset(); h.ob.active.push(o);
+      o.z = part.f0 + (part.ramp ? 0.6 : 0.1); o.dz = 1;
+      h.player.y = h.player.lastY = part.y0;
+      h.ob._collide(); finish(types[type]);
+    }
+  }
+  for (const [source, cause] of [['venom', 'venomEvent'], ['goblin', 'bomb'], [undefined, 'unknown'], ['other', 'unknown']]) {
+    reset(); chaser.hunt();
+    const received = [];
+    h.ob.hooks.onSideHit = hit => { received.push(hit); return false; };
+    const stumble = h.ob.hooks.onSideStumble;
+    h.ob.hooks.onSideStumble = hit => { eq(hit, received.at(-1), '11.4/1: identical hit object through shared side hooks'); return stumble(hit); };
+    h.ob.eventHit(0, source);
+    eq(game.halted, false, '11.4/1: hunt spare prevents death');
+    eq(game.state.deathCause, null, '11.4/1: spare never seals the source');
+    h.ob._sideHitTimer = 0; h.ob.eventHit(0, source); finish(cause);
+    h.ob.hooks.onSideStumble = stumble;
+  }
+  reset(); h.ob.eventHit(0, 'goblin');
+  eq(game.state.deathCause, null, '11.4/1: first bomb is not a death');
+  h.ob._hit('front', { type: 'train' }); finish('train');
+  reset();
+  let frontHit;
+  const crash = h.ob.hooks.onCrash;
+  h.ob.hooks.onFrontHit = hit => { frontHit = hit; return false; };
+  h.ob.hooks.onCrash = hit => { eq(hit, frontHit, '11.4/1: identical hit object from front absorb to crash'); crash(hit); };
+  h.ob._hit('front', { type: 'car' }); finish('car');
+  h.ob.hooks.onCrash = crash;
+  reset();
+  const pit = h.ob._addObstacle({ type: 'gap', lane: 1, len: 4 }, 2, 0);
+  pit.dz = 0.1; h.player.lastY = 0.4; h.player.y = 0;
+  h.ob._collide(); finish('gap');
+  reset(); chaser.mode = 'near'; decoy.spare = 1;
+  h.ob.eventHit(0, 'goblin');
+  eq(decoy.spare, 0, '11.4/1: real doll wrapper consumes its spare');
+  eq(game.state.deathCause, null, '11.4/1: doll forgiveness never reaches catch');
+  reset(); h.ob.hooks.onFrontHit = () => true;
+  h.ob._hit('front', { type: 'train' });
+  eq(game.halted, false, '11.4/1: absorbed front has no catch');
+  eq(game.state.deathCause, null, '11.4/1: absorbed front has no sealed cause');
+  reset(); chaser.mode = 'near'; chaser.hooks.absorbCatch = () => true;
+  h.ob.eventHit(0, 'venom');
+  eq(game.state.deathCause, null, '11.4/1: absorbed catch has no cause');
+  eq(chaser.mode, 'away', '11.4/1: absorbed catch drops Venom back');
+  reset();
+  h.player.y = h.player.lastY = CONFIG.obstacles.wagon.height; h.player.floorY = 0; h.player.vy = 0;
+  h.run(1);
+  eq(game.state.deathCause, null, '11.4/1: free roof fall has no death');
+  eq(h.player.y, 0, '11.4/1: free roof fall actually reaches the ground');
+  reset(); chaser.catchPlayer(); finish('unknown');
+  reset(); h.ob._hit('front', { type: 'train' });
+  for (let n = 0; n < 500 && game.state.mode === 'running'; n++) chaser.update(0.05);
+  eq(deaths.length, 1, '11.4/1: existing catch/lunge/caught timer still ends once');
+  eq(deaths[0].cause, 'train', '11.4/1: cause reaches the actual delayed Chaser finalizer');
+  reset(); chaser.mode = 'near'; chaser.timer = 0.001; chaser.update(0.01);
+  eq(chaser.mode, 'away', '11.4/1: near timeout only drops Venom back');
+  eq(game.state.deathCause, null, '11.4/1: near timeout is never a death');
+  reset(); game.state.score = 123; game.state.coins = 7; game.state.distance = 45.9;
+  game.gameOver(); game.gameOver('train');
+  eq(json(deaths), json([{ score: 123, coins: 7, distance: 45, cause: 'unknown' }]), '11.4/1: no-argument gameOver safely defaults unknown, once');
+  for (const value of [null, {}, 'constructor', '__proto__', 'other']) {
+    reset(); game.gameOver(value); eq(deaths[0].cause, 'unknown', '11.4/1: invalid external cause is whitelisted');
+  }
+  reset();
+  const fallback = new Obstacles({ add() {} }, h.world, h.player);
+  fallback._hit('front', { type: 'low' });
+  eq(deaths[0].cause, 'barrier', '11.4/1: Chaser-free default front hook preserves cause');
+  for (const hit of [undefined, {}, { kind: 'front' }, { kind: 'front', obstacle: { type: 'other' } }]) {
+    eq(deathCauseForHit(hit), 'unknown', '11.4/1: old and unknown hit fixtures remain safe');
+  }
+  // The design table is the authority for all 12 words and 36 exact Turkish lines.
+  const design = await readFile(new URL('../tasarim/11-4-bir-kosu-daha.md', import.meta.url), 'utf8');
+  const rows = design.split('\n').filter(line => /^\| (train|wagon|car|barrier|overhead|gap|gate|girder|venom|venomEvent|bomb|unknown) \|/.test(line) && line.includes(' / '));
+  eq(rows.length, 12, '11.4/1: twelve design causes');
+  eq(Object.keys(DEATH_CAUSES).length, 12, '11.4/1: twelve whitelisted causes, no extra obstacle types found');
+  for (const row of rows) {
+    const [, cause, , word, copy] = row.split('|').map(s => s.trim());
+    eq(DEATH_CAUSES[cause].word, word, `11.4/1: exact ${cause} end word`);
+    eq(json(DEATH_CAUSES[cause].copy), json(copy.split(' / ')), `11.4/1: exact three ${cause} Turkish variants`);
+  }
+  events.removeEventListener('gameover', onDeath);
+  Object.assign(game, saved); Object.assign(game.state, savedState);
+}
 
 await import('./test-audio.mjs');
 
@@ -4081,7 +4245,7 @@ await import('./test-audio.mjs');
   let saved = json(oldSave);
   const storage = { getItem: () => saved, setItem: (key, value) => { eq(key, KEY, 'mission persist uses the existing save key'); saved = value; } };
   const reload = () => runInNewContext(source + '\n({ missions, events });', {
-    localStorage: storage, createRng, events: new EventTarget(), emit() {}, game: { mult: {}, addSystem() {} },
+    localStorage: storage, createRng, pendingRun: () => null, initAlbum() {}, commitAlbum() {}, events: new EventTarget(), emit() {}, game: { mult: {}, addSystem() {} },
   });
   ok(json(oldSave.items) !== json(ms.makeSet(1)), 'old fixture differs from the expanded selection');
   const loaded = reload();
@@ -4105,6 +4269,1125 @@ await import('./test-audio.mjs');
     const bad = JSON.parse(json(valid)); bad.items[0].progress = progress; saved = json(bad);
     eq(json(reload().missions), json({ set: 1, level: 0, items: ms.makeSet(1) }), 'invalid mission progress is still rejected');
   }
+}
+
+// ---------- 11.4 task 2: real modules, isolated storage/reload and one close ----------
+{
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const sources = Object.fromEntries(['daily-course', 'run-results', 'shop', 'game', 'missions'].map(name =>
+    [name, readFileSync(new URL(`../src/${name}.js`, import.meta.url), 'utf8')]));
+  const load = (name, names, globals) => runInNewContext(sources[name].replace(/^import .*$/gm, '').replaceAll('export ', '')
+    + `\n({${names}});`, { ...globals });
+  function harness(saved = new Map(), blocked = new Set()) {
+    const bus = new EventTarget(), log = [];
+    const send = (name, detail = {}) => { log.push({ name, detail }); bus.dispatchEvent(new CustomEvent(name, { detail })); };
+    const storage = {
+      getItem(key) { if (blocked.has('read')) throw Error('blocked'); return saved.get(key) ?? null; },
+      setItem(key, value) { if (blocked.has(key) || blocked.has('write')) throw Error('quota'); saved.set(key, value); },
+    };
+    const globals = { CONFIG, emit: send, events: bus, localStorage: storage, crypto: globalThis.crypto };
+    Object.assign(globals, load('daily-course', 'createCourse,validDay,dailySeed,recordDaily,dailyStatus', globals));
+    const results = load('run-results', 'beginRun,finalizeRun,pendingRun,chooseTarget,runNumber,validRunId,getRecords', globals);
+    const wallet = load('shop', 'creditRun,getPlayerData,getEffectiveSkillDuration,applyStartGrants', {
+      ...globals, ...results, readGifts: () => ({}), GIFT_KEY: 'spidey.gifts',
+      GIFT_SKINS: ['hulk','cap','miles','kitty','batman','raimi','ironman','panther'], giftEligible: () => false,
+    });
+    const { game: live } = load('game', 'game', { ...globals, ...results });
+    live.world = { update() {}, reset() {} };
+    live.player = { update() {}, reset() {}, handleAction() { throw Error('closing input leaked'); } };
+    const mission = load('missions', 'missions,makeSet,missionText', { ...globals, ...results, game: live, createRng, initAlbum() {}, commitAlbum() {} });
+    return { saved, blocked, results, wallet, live, mission, log, send, bus };
+  }
+  const h = harness(), g = h.live;
+  g.start();
+  eq(g.state.runId, 'v1:1', '11.4/2: start persists monotone v1 sequence');
+  eq(JSON.parse(h.saved.get('spidey.album.v1')).runSeq, 1, '11.4/2: ID durable before gameplay');
+  const before = h.wallet.getPlayerData().totalCoins;
+  g.pause(); g.resume(); g.pause(); g.resume();
+  eq(h.wallet.getPlayerData().totalCoins, before, '11.4/2: pause/resume never credits');
+  g.state.coins = 300;
+  g.state.coins += 20; h.send('eventReward', { coins: 20 }); // director already adds reward to state.coins
+  h.mission.missions.items = [{ id: 'scoreRun', goal: 3201, progress: 0, done: false },
+    { id: 'jump', goal: 30, progress: 0, done: false }, { id: 'slide', goal: 15, progress: 0, done: false }];
+  g.runMissions.begin();
+  g.addSystem({ update() { g.sealDeathCause('venom'); } });
+  let unwanted = 0;
+  g.addSystem({ update() { unwanted++; } });
+  g.update(0.1);
+  const result = g.result, id = g.state.runId;
+  eq(result.coins, 320, '11.4/2: coin300 plus event20 is 320');
+  eq(result.score, Math.floor(g.state.distance * CONFIG.scorePerMeter) + 320 * CONFIG.coinScore, '11.4/2: includes final running-frame distance score');
+  eq(result.missions.find(m => m.id === 'scoreRun').done, true, '11.4/2: missions measured after final score');
+  eq(h.wallet.getPlayerData().totalCoins, before + 320, '11.4/2: T0-end pays without waiting for presentation');
+  ok(g.state.runClosing && g.state.runFinalized && !g.state.lastPageReady, '11.4/2: closing/finalized/ready are distinct');
+  eq(unwanted, 0, '11.4/2: later gameplay systems freeze at accepted hit');
+  g.handleAction('left');
+  g.chaser = { update() {} }; g.update(1);
+  eq(g.result, result, '11.4/2: frozen result reused');
+  eq(g.state.score, result.score, '11.4/2: closing never recalculates score');
+  g.readyLastPage(); g.readyLastPage(); g.gameOver();
+  h.send('gameover', { runId: id, coins: 320 });
+  eq(h.wallet.getPlayerData().totalCoins, before + 320, '11.4/2: close skip gameover total320, never640');
+  eq(h.log.filter(e => e.name === 'runFinalized').length, 1, '11.4/2: one runFinalized');
+  eq(h.log.filter(e => e.name === 'runClosing').length, 1, '11.4/2: one runClosing');
+  eq(h.log.filter(e => e.name === 'lastPageReady').length, 1, '11.4/2: one lastPageReady');
+  const reloaded = harness(h.saved);
+  eq(reloaded.wallet.getPlayerData().totalCoins, before + 320, '11.4/2: reload pending is idempotent');
+  eq(reloaded.log.filter(e => e.name === 'runFinalized').length, 0, '11.4/2: recovery never finalizes or presents archive');
+  eq(JSON.parse(h.saved.get('orumcek_kosusu_save')).lastRunCreditId, id, '11.4/2: wallet credit and ID in same JSON');
+  reloaded.live.start(); eq(reloaded.live.state.runId, 'v1:2', '11.4/2: reload next identity increases');
+  eq(reloaded.wallet.creditRun('v1:1', 320), false, '11.4/2: recovered older ID rejected');
+
+  const immediate = harness(); immediate.live.start(); immediate.live.state.coins = 10;
+  immediate.live.addSystem({ beforePlayer() { immediate.live.gameOver('train'); } });
+  immediate.live.update(.1);
+  eq(immediate.live.result.score, Math.floor(immediate.live.state.distance) + 10 * CONFIG.coinScore, '11.4/2: direct gameOver inside collision defers to end-frame score');
+  ok(immediate.live.state.lastPageReady && immediate.live.state.runFinalized, '11.4/2: direct fallback becomes ready only after finalization');
+  const reentrant = harness(); reentrant.live.start(); reentrant.live.sealDeathCause('train');
+  // A presentation subscriber may request skip synchronously at the finalize notification.
+  reentrant.bus.addEventListener('runFinalized', () => reentrant.live.readyLastPage());
+  reentrant.live.chaser = { update() {} };
+  reentrant.live.readyLastPage(); reentrant.live.readyLastPage();
+  eq(reentrant.log.filter(e => e.name === 'runFinalized').length, 1, '11.4/2: presentation requests cannot re-finalize');
+  eq(reentrant.log.filter(e => e.name === 'lastPageReady').length, 1, '11.4/2: synchronous skip inside finalize still readies once');
+
+  const abandoned = harness();
+  abandoned.mission.missions.items = [{ id:'jump',goal:30,progress:0,done:false }, { id:'slide',goal:15,progress:0,done:false }, { id:'lane',goal:25,progress:0,done:false }];
+  abandoned.live.start();
+  abandoned.live.state.coins = 7; abandoned.send('jump'); abandoned.live.pause(); abandoned.live.toMenu();
+  const abandon = JSON.parse(abandoned.saved.get('spidey.album.v1')).pendingRun;
+  eq(abandon.status, 'abandoned', '11.4/2: menu abandonment is not a finished/daily-finished run');
+  eq(abandoned.log.filter(e => e.name === 'gameover').length, 0, '11.4/2: abandon counts zero finished runs');
+  eq(abandoned.wallet.getPlayerData().totalCoins, 257, '11.4/2: abandon banks existing coins');
+  eq(abandon.missions.find(m => m.id === 'jump')?.end, abandoned.mission.missions.items.find(m => m.id === 'jump')?.progress, '11.4/2: abandon banks mission progress');
+  eq(abandon.missions.find(m => m.id === 'jump').end, 1, '11.4/2: actual counted progress retained on abandon');
+  eq(JSON.parse(abandoned.saved.get('spidey.album.v1')).runSeq, 1, '11.4/2: menu is not a new run');
+
+  for (const failure of ['spidey.album.v1', 'orumcek_kosusu_save']) {
+    const x = harness(); x.live.start(); x.blocked.add(failure); x.live.state.coins = 320; x.live.gameOver('train');
+    eq(x.wallet.getPlayerData().totalCoins, 570, '11.4/2: failed durable write keeps session earnings');
+    x.blocked.clear();
+    x.wallet.creditRun(x.live.state.runId, 320); // retry flushes the same memory ledger
+    const retry = harness(x.saved);
+    eq(retry.wallet.getPlayerData().totalCoins, 570, `11.4/2: ${failure} failure retry never doubles`);
+  }
+  const intent = new Map([['spidey.album.v1', json({ v: 1, runSeq: 8, pendingRun: { id: 'v1:8', status: 'finished', coins: 320 } })]]);
+  eq(harness(intent).wallet.getPlayerData().totalCoins, 570, '11.4/2: durable pending before wallet write recovered');
+  eq(harness(intent).wallet.getPlayerData().totalCoins, 570, '11.4/2: repeated recovery once');
+  const missionFail = harness();
+  missionFail.mission.missions.items = [{ id:'jump',goal:30,progress:0,done:false }, { id:'slide',goal:15,progress:0,done:false }, { id:'lane',goal:25,progress:0,done:false }];
+  missionFail.live.start();
+  missionFail.send('jump'); missionFail.blocked.add('spidey.missions'); missionFail.live.gameOver();
+  const missionReload = harness(missionFail.saved);
+  eq(missionReload.mission.missions.items.find(it => it.id === 'jump').progress, 1, '11.4/2: pending reconciles mission-store write failure');
+  eq(harness(missionFail.saved).mission.missions.items.find(it => it.id === 'jump').progress, 1, '11.4/2: mission recovery idempotent');
+  for (const coin of [null, NaN, Infinity, -10, '320', {}, undefined]) {
+    const x = harness(); eq(x.wallet.creditRun('v1:1', coin), true, '11.4/2: malformed amount seals a zero credit');
+    eq(x.wallet.getPlayerData().totalCoins, 250, '11.4/2: null NaN negative non-number coins zero');
+  }
+  for (const id of [null, '', 'v1:0', 'v1:NaN', 'v1:9007199254740992', {}, '__proto__']) {
+    const x = harness(); x.wallet.creditRun(id, 320);
+    x.send('runFinalized', { runId: 'v1:1', result: { id, status: 'finished', coins: 320 } });
+    eq(x.wallet.getPlayerData().totalCoins, 250, '11.4/2: invalid signature or mismatched run identity pays zero');
+  }
+  const malformed = harness(); malformed.send('runFinalized'); malformed.send('runFinalized', null);
+  eq(malformed.wallet.getPlayerData().totalCoins, 250, '11.4/2: missing/null finalize signature safe and pays zero');
+  const off = harness(new Map(), new Set(['read', 'write'])); off.live.start();
+  const offId = off.live.state.runId; off.live.restart();
+  ok(offId.startsWith('session:') && offId !== off.live.state.runId, '11.4/2: storage off uses unique session IDs');
+  const futureRaw = json({ v: 2, runSeq: 80, pendingRun: { id: 'v1:80', coins: 320 } });
+  const future = harness(new Map([['spidey.album.v1', futureRaw]])); future.live.start(); future.live.gameOver();
+  eq(future.saved.get('spidey.album.v1'), futureRaw, '11.4/2: unknown future version raw preserved');
+
+  const roll = harness();
+  roll.mission.missions.items = [{ id: 'jump', goal: 1, progress: 0, done: false },
+    { id: 'slide', goal: 1, progress: 0, done: false }, { id: 'lane', goal: 1, progress: 0, done: false }];
+  roll.live.start(); for (const name of ['jump', 'slide', 'lane']) roll.send(name);
+  for (const it of roll.mission.missions.items) { it.progress = it.goal - 1; roll.send({ coinsRun:'coin', powerup:'pickup' }[it.id] || it.id); }
+  roll.live.gameOver('train');
+  eq(roll.live.result.missions.filter(m => m.set === 1 && m.done).length, 3, '11.4/2: rollover retains all old completed badges');
+  ok(roll.live.result.missions.some(m => m.set === 2), '11.4/2: next-set snapshot also retained');
+  const badges = Array.from({ length: 7 }, (_, i) => ({ set: i < 3 ? 1 : 2, id: `m${i}`, goal: 10, start: 1, end: 2, done: false }));
+  const many = harness(), manyId = many.results.beginRun();
+  const pages = many.results.finalizeRun({ id: manyId, status: 'finished', missions: badges });
+  eq(pages.visibleMissions.length, 3, '11.4/2: at most3 visible missions');
+  eq(pages.extraMissions.length, 4, '11.4/2: every additional badge remains in list');
+  ok(Object.isFrozen(pages) && Object.isFrozen(pages.missions[0]), '11.4/2: immutable sealed snapshot');
+
+  const { chooseTarget } = h.results;
+  const missions = [{ set: 2, id: 'jump', goal: 10, end: 8 }, { set: 1, id: 'slide', goal: 10, end: 8 }, { set: 1, id: 'jump', goal: 10, end: 8 }];
+  const covers = [{ issue: 4, title: 'BEŞ KİLOMETRE', unit: 'm', goal: 5000, progress: 3750 }, { issue: 3, title: 'ÜÇ', goal: 4, progress: 3 }];
+  const target = input => chooseTarget({ missionText: h.mission.missionText, ...input });
+  eq(target({ missions, covers, bestScore: 100 }).kind, 'mission', '11.4/2 checklist: mission80 precedes cover75 and record');
+  eq(target({ missions }).set, 1, '11.4/2 checklist: mission tie earlier set');
+  eq(target({ missions }).id, 'jump', '11.4/2 checklist: mission tie stable id');
+  eq(target({ missions: missions.slice().reverse() }).id, 'jump', '11.4/2 checklist: input order irrelevant');
+  eq(target({ missions: [...missions, { set:5,id:'lane',goal:10,end:9 }] }).id, 'lane', '11.4/2 checklist: greatest mission fraction precedes tie keys');
+  eq(target({ missions: [{ set: 3, id: 'jump', goal: 30, end: 27 }] }).text, 'SIRADAKİ: 3 KEZ ZIPLA, BİR ROZET DAHA!', '11.4/2: exact prototype mission copy');
+  eq(target({ covers }).issue, 3, '11.4/2 checklist: cover75 tie lower issue');
+  eq(target({ covers: [...covers, { issue:20,goal:10,progress:9 }] }).issue, 20, '11.4/2 checklist: greatest cover fraction precedes issue tie');
+  eq(target({ covers: [{ issue: 3, title: 'BEŞ KİLOMETRE', unit: 'm', goal: 5000, progress: 3720 }] }).kind, 'first', '11.4/2 checklist: under75 excluded');
+  eq(target({ missions: [{ set:1,id:'jump',goal:100,end:79 }], covers: [{ issue:1,goal:100,progress:74 }], bestScore: 1000, score: 240 }).text,
+    'SIRADAKİ: REKORA 761 PUAN!', '11.4/2 checklist: no eligible goal falls back to record');
+  eq(target({ bestScore: 1000, score: 12840 }).text, 'SIRADAKİ: 12.841 PUANLIK YENİ SAYI!', '11.4/2 checklist: new record targets best+1');
+  eq(target({ bestScore: 1000, score: 1000 }).remaining, 1, '11.4/2 checklist: tied record needs one point');
+  eq(target({}).text, 'SIRADAKİ: İLK KİLOMETRE · 1.000 m!', '11.4/2 checklist: empty history first kilometre');
+  eq(target({ missions: [{ set:1,id:'jump',goal:10,end:10,done:true }], covers:[{ issue:1,goal:4,progress:4,unlocked:true }] }).kind, 'first', '11.4/2 checklist: completed goals not offered');
+  const savedTarget = json(result.target); g.state.score = 999999;
+  eq(json(result.target), savedTarget, '11.4/2 checklist: finalize target never changes');
+
+  for (const skin of ['hulk','cap','miles','kitty','batman','raimi','ironman','panther']) {
+    for (const level of [0, 20]) {
+      const fixture = { totalCoins: 10000, upgrades: { magnet:0,spiderSense:0,ironSpider:level,heroSpecial:level,bugle:0,spring:0,swing:0,decoy:0,wall:0,tracer:0 }, bankedHeroCharge: 5, jetStarts: 3, flashBoosters: 9, coverPaid: [2], unrelated: { keep: 1 } };
+      const x = harness(new Map([['orumcek_kosusu_save', json(fixture)], ['spidey.iron','4'], ['orumcek_kosusu_iron_count','4']]));
+      eq(x.wallet.getEffectiveSkillDuration('heroSpecial'), 6 + level * .5, `11.4/2: ${skin} old hero duration unchanged`);
+      eq(x.wallet.getEffectiveSkillDuration('ironSpider'), CONFIG.iron.duration + level * .5, `11.4/2: ${skin} old armor duration unchanged`);
+      x.live.start(); x.live.state.coins = 7; x.live.gameOver();
+      const saved = JSON.parse(x.saved.get('orumcek_kosusu_save'));
+      for (const key of ['upgrades','bankedHeroCharge','jetStarts','flashBoosters','coverPaid','unrelated']) eq(json(saved[key]), json(fixture[key]), `11.4/2: ${skin} ${key} retained`);
+      const st = { webCharges: 0 }; x.wallet.applyStartGrants(st, skin);
+      eq(st.webCharges, skin === 'raimi' ? 2 : 1, `11.4/2: ${skin} cap unchanged`);
+      eq(x.wallet.getPlayerData().bankedHeroCharge, 5 - st.webCharges, '11.4/2: bank leftovers never lost');
+      eq(x.saved.get('spidey.iron'), '4', '11.4/2: primary armor stock unchanged');
+      eq(x.saved.get('orumcek_kosusu_iron_count'), '4', '11.4/2: ff62388 armor mirror unchanged');
+    }
+  }
+  console.log('11.4 task2: finalize/reload/abandon/mission rollover/target/8-hero save assertions passed');
+}
+
+// ---------- 11.4 task 3: album trust boundary, all goals, migration and atomic rewards ----------
+{
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const sources = Object.fromEntries(['album', 'shop', 'daily-course', 'run-results', 'game', 'missions'].map(name =>
+    [name, readFileSync(new URL(`../src/${name}.js`, import.meta.url), 'utf8')]));
+  const load = (name, names, globals) => runInNewContext(sources[name].replace(/^import .*$/gm, '').replaceAll('export ', '') + `\n({${names}});`, { ...globals });
+  const ak = 'spidey.album.v1', wk = 'orumcek_kosusu_save';
+  function harness(saved = new Map(), blocked = new Set()) {
+    const bus = new EventTarget(), browser = new EventTarget(), doc = new EventTarget(), log = [], writes = [];
+    const send = (name, detail = {}) => { log.push({ name, detail }); bus.dispatchEvent(new CustomEvent(name, { detail })); };
+    const globals = { CONFIG, events: bus, emit: send, crypto: globalThis.crypto, window: browser, document: doc,
+      localStorage: { getItem(k) { if (blocked.has('read')) throw Error('blocked'); return saved.get(k) ?? null; },
+        setItem(k, v) { if (blocked.has(k) || blocked.has('write')) throw Error('quota'); saved.set(k, v); writes.push(k); } } };
+    Object.assign(globals, load('daily-course', 'createCourse,validDay,dailySeed,recordDaily,dailyStatus', globals));
+    const results = load('run-results', 'beginRun,finalizeRun,pendingRun,runNumber,validRunId,getRecords', globals);
+    const wallet = load('shop', 'creditRun,creditCover,getCoverLedger,getPlayerData,buyUpgrade', { ...globals, ...results,
+      readGifts: () => ({}), GIFT_KEY: 'spidey.gifts', GIFT_SKINS: [], giftEligible: () => false });
+    const { game: live, DEATH_CAUSES } = load('game', 'game,DEATH_CAUSES', { ...globals, ...results });
+    const album = load('album', 'COVERS,validateAlbum,mergeAlbum,coverProgress,coverEligible,getAlbum,albumStatus,updateAlbum,commitAlbum,initAlbum', { ...globals, ...results, ...wallet, DEATH_CAUSES });
+    live.world = { update() {}, reset() {} }; live.player = { update() {}, reset() {} };
+    const mission = load('missions', 'missions,makeSet', { ...globals, ...results, ...album, game: live, createRng });
+    return { album, wallet, live, mission, saved, blocked, log, writes, send, browser, doc };
+  }
+  const h = harness(), a = h.album, covers = a.COVERS;
+  for (const issue of [null,undefined,'1',Symbol('issue'),{},NaN,Infinity,1.1,0,21]) {
+    eq(a.coverProgress(a.validateAlbum(null),issue),0,'11.4/4: direct catalogue lookup preserves invalid-issue safety');
+    eq(a.coverEligible(a.validateAlbum(null),issue),false,'11.4/4: invalid issue never eligible');
+  }
+  eq(covers.length, 20, '11.4/3: twenty issues');
+  eq(new Set(covers.map(c => c.issue)).size, 20, '11.4/3: unique issues');
+  eq(new Set(covers.map(c => c.id)).size, 20, '11.4/3: unique achievement IDs');
+  eq(new Set(covers.map(c => c.title)).size, 20, '11.4/3: unique titles');
+  eq(covers.reduce((sum, c) => sum + c.reward, 0), 4300, '11.4/3: 13x100+4x250+2x500+1000=4300');
+  for (const [reward, count] of [[100,13],[250,4],[500,2],[1000,1]]) eq(covers.filter(c => c.reward === reward).length, count, '11.4/3: reward distribution');
+  eq(covers[0].reward + covers[1].reward, 200, '11.4/3: first kilometre200');
+  // Match the approved prototype's title/reward/condition for every issue, without importing its demo state.
+  const proto = readFileSync(new URL('../tasarim/proto/11-4-proto.js', import.meta.url), 'utf8');
+  const fixture = runInNewContext(proto.slice(proto.indexOf('  const covers = ['), proto.indexOf('  const earned =')) + '\ncovers;');
+  for (const c of covers) eq(json([c.title,c.reward,c.condition]), json([fixture[c.issue-1][0],fixture[c.issue-1][1],fixture[c.issue-1][5]]), `11.4/3: #${c.issue} exact approved catalogue`);
+  for (const c of covers) for (const delta of [-1, 0, 1]) {
+    const s = a.validateAlbum(null), n = c.goal + delta;
+    if (c.field === 'districts') s.districts = ['midtown','chinatown','bridge','tunnel','neon','dawn'].slice(0,n);
+    else if (c.field === 'specials') s.specials = ['hulk','cap','miles','kitty','batman','raimi','ironman','panther'].slice(0,n);
+    else if (['night','ferry','dragon'].includes(c.field)) s.sights = n ? [c.field] : [];
+    else s.counters[c.field] = n;
+    if (c.id === 'snow') s.sights = ['snow'];
+    const before = json(s);
+    eq(a.coverEligible(s,c.issue), delta >= 0, `11.4/3: #${c.issue} goal${delta < 0 ? '-1' : delta ? '+1' : ''}`);
+    eq(a.coverProgress(s,c.issue), Math.min(n,c.goal), `11.4/3: #${c.issue} clamped progress boundary`);
+    eq(json(s), before, '11.4/3: predicates are pure');
+  }
+  const noSnow = a.validateAlbum({ v:1,counters:{maxSeenLap:3,bestDistanceM:20000} });
+  eq(a.coverEligible(noSnow,6), false, '11.4/3: lap3 numeric threshold without visible snow never unlocks');
+  eq(a.coverEligible(noSnow,5), false, '11.4/3: distance never proves visible night');
+  eq(a.coverEligible(noSnow,999), false, '11.4/3: unknown issue is ineligible');
+
+  const full = a.validateAlbum({ v:1,counters:Object.fromEntries(['runs','earnedCoins','armour','venomCaught','bestRunCoins','bestCleanStartM','bestDistanceM','maxMultiplier','completedSet','cleanVenom','cleanGoblin','dailyFinished','maxSeenLap'].map(k=>[k,100000])),
+    districts:['midtown','chinatown','bridge','tunnel','neon','dawn'], specials:['hulk','cap','miles','kitty','batman','raimi','ironman','panther'], sights:['ferry','dragon','night','snow'] });
+  const before = h.wallet.getPlayerData().totalCoins;
+  h.writes.length = 0;
+  eq(a.updateAlbum(full).length,20,'11.4/3: all twenty unlock together');
+  eq(h.writes[0], ak, '11.4/3: album intent precedes every wallet payment');
+  eq(h.wallet.getPlayerData().totalCoins,before+4300,'11.4/3: one full reward sum');
+  eq(a.updateAlbum(full).length,0,'11.4/3: duplicate unlock returns none');
+  eq(h.log.filter(e=>e.name==='coverUnlock').length,20,'11.4/3: exactly one notification per issue');
+  eq(h.wallet.getPlayerData().totalCoins,before+4300,'11.4/3: duplicate pays zero');
+  eq(harness(h.saved).wallet.getPlayerData().totalCoins,before+4300,'11.4/3: reload pays zero');
+  eq(json(a.mergeAlbum(full,{v:1,counters:{runs:0},districts:[],specials:[],sights:[]})),json(full),'11.4/3: lower counters and empty sets cannot reduce facts');
+  for (const raw of [null,[], 'bad', 12, true]) eq(json(a.validateAlbum(raw)),json(a.validateAlbum(null)),'11.4/3: non-object defaults');
+  const corrupt = a.validateAlbum(JSON.parse('{"v":1,"counters":{"runs":"99","armour":-1,"earnedCoins":1e99,"bestDistanceM":3.9,"constructor":88,"__proto__":{"polluted":true}},"unlocked":[2,2,20,21,"1","__proto__"],"districts":["bridge","constructor","bridge"],"specials":["mcu","hulk","__proto__"],"sights":["night","constructor"],"__proto__":{"polluted":true}}'));
+  eq(json(corrupt.unlocked),'[2,20]','11.4/3: valid unlocks survive corrupt counters');
+  eq(corrupt.counters.runs,0,'11.4/3: numeric strings rejected');
+  eq(corrupt.counters.armour,0,'11.4/3: negative becomes zero');
+  eq(corrupt.counters.earnedCoins,Number.MAX_SAFE_INTEGER,'11.4/3: finite unsafe count clamps');
+  eq(corrupt.counters.bestDistanceM,3,'11.4/3: metres floor');
+  for (const value of [NaN,Infinity,-Infinity,null,'3',{},undefined]) eq(a.validateAlbum({v:1,counters:{runs:value}}).counters.runs,0,'11.4/3: invalid counts local default');
+  eq(json(corrupt.districts),'["bridge"]','11.4/3: district whitelist union');
+  eq(json(corrupt.specials),'["hulk"]','11.4/3: hero whitelist excludes costumes');
+  eq(json(corrupt.sights),'["night"]','11.4/3: sight whitelist');
+  ok(!Object.hasOwn(corrupt,'__proto__')&&!Object.hasOwn(corrupt.counters,'constructor')&&!({}).polluted,'11.4/3: prototype injection absent');
+  for (const raw of ['[]','null','"string"','{badJSON']) {
+    const x=harness(new Map([[ak,raw]])); eq(x.album.getAlbum().unlocked.length,0,'11.4/3: malformed root starts empty');
+  }
+  const futureRaw=' { "v":2, "counters":{"runs":999}, "future":"keep exact bytes" } ';
+  const future=harness(new Map([[ak,futureRaw]])); future.live.start(); future.live.gameOver('train'); future.album.updateAlbum(full);
+  eq(future.saved.get(ak),futureRaw,'11.4/3: future v2 byte-for-byte untouched by init/start/finalize/reward');
+  eq(future.album.albumStatus().message,'BU KAYIT DAHA YENİ BİR SÜRÜME AİT.','11.4/3: future version warning');
+
+  for (const failure of [ak,wk]) {
+    const x=harness(); x.blocked.add(failure);
+    x.album.updateAlbum({v:1,counters:{bestDistanceM:1000}});
+    x.album.updateAlbum({v:1,counters:{bestDistanceM:1000}});
+    eq(x.wallet.getPlayerData().totalCoins,350,`11.4/3: ${failure} session credits once`);
+    eq(x.album.albumStatus().message,'KAYIT CİHAZA YAZILAMADI.','11.4/3: exact write failure message');
+    eq(x.album.albumStatus().pendingRewards.includes(2),failure===wk,'11.4/3: payment is saved only after wallet write succeeds');
+    x.blocked.clear(); x.album.updateAlbum();
+    const retry=harness(x.saved);
+    eq(retry.wallet.getPlayerData().totalCoins,350,`11.4/3: ${failure} retry/reload correct sum`);
+    ok(retry.album.getAlbum().unlocked.includes(2),'11.4/3: unlock durable after retry');
+  }
+  const lostAlbum=harness(); lostAlbum.blocked.add(ak); lostAlbum.album.updateAlbum({v:1,counters:{bestDistanceM:1000}});
+  const paidRecovery=harness(lostAlbum.saved);
+  ok(paidRecovery.album.getAlbum().unlocked.includes(2),'11.4/3: ledger paid restores missing album intent');
+  eq(paidRecovery.wallet.getPlayerData().totalCoins,350,'11.4/3: lost album recovery never pays again');
+  const lostWallet=harness(); lostWallet.blocked.add(wk); lostWallet.album.updateAlbum({v:1,counters:{bestDistanceM:1000}});
+  eq(harness(lostWallet.saved).wallet.getPlayerData().totalCoins,350,'11.4/3: durable intent retries missing wallet payment on load');
+
+  const migration = rows => harness(new Map([['spidey.scores',json(rows)],[wk,json({totalCoins:10000,upgrades:{heroSpecial:20,ironSpider:20},bankedHeroCharge:5,jetStarts:3,flashBoosters:9})]]));
+  const scoreOnly=migration([{s:100000}]);
+  eq(scoreOnly.album.getAlbum().counters.bestDistanceM,0,'11.4/3: old score100000 proves distance0');
+  eq(scoreOnly.album.getAlbum().counters.earnedCoins,0,'11.4/3: bank10000 proves earnedCoins0');
+  eq(json(scoreOnly.album.getAlbum().unlocked),'[1]','11.4/3: valid old score proves runs1/#1 only');
+  eq(scoreOnly.album.albumStatus().message,'ESKİ SAYILAR BULUNDU!','11.4/3: exact migration slogan');
+  eq(scoreOnly.wallet.getPlayerData().totalCoins,10100,'11.4/3: first migration pays once');
+  eq(harness(scoreOnly.saved).wallet.getPlayerData().totalCoins,10100,'11.4/3: second migration pays zero');
+  eq(scoreOnly.saved.get('spidey.scores'),json([{s:100000}]),'11.4/3: raw old score key unchanged');
+  const distance=migration([{s:100000,d:6000}]);
+  eq(json(distance.album.getAlbum().unlocked),'[1,2,3]','11.4/3: genuine legacy d6000 opens2/3, keeps4 locked');
+  const noEvidence=migration([{s:'100000',d:6000},null,{totalCoins:99999}]);
+  eq(noEvidence.album.getAlbum().unlocked.length,0,'11.4/3: invalid old score rows prove no run or distance');
+  for (const level of [4,5,9]) {
+    const x=harness(new Map([['spidey.missions',json({set:level+1,level,items:[]})]]));
+    eq(x.album.getAlbum().unlocked.includes(14),level>=5,`11.4/3: validated level${level}, set${level+1} completed set predicate`);
+    eq(x.album.getAlbum().unlocked.includes(8),level>=9,'11.4/3: validated base>=10 migration');
+  }
+  const badMission=harness(new Map([['spidey.missions',json({set:5,level:5,items:[]})]]));
+  eq(badMission.album.getAlbum().unlocked.includes(14),false,'11.4/3: impossible mission level cannot migrate');
+  const f=scoreOnly.wallet.getPlayerData();
+  eq(f.upgrades.heroSpecial,20,'11.4/3: purchased20lv retained'); eq(f.upgrades.ironSpider,20,'11.4/3: armor20lv retained');
+  eq(json([f.bankedHeroCharge,f.jetStarts,f.flashBoosters]),'[5,3,9]','11.4/3: banked stock retained');
+  for (const [id,reward] of [[0,100],[21,100],['1',100],['__proto__',100],[1,999999],[1,'100']]) eq(scoreOnly.wallet.creditCover(id,reward),false,'11.4/3: invalid issue/reward cannot mint money');
+
+  const run=harness(); run.live.start(); run.live.state.coins=320; run.live.gameOver('train');
+  eq(run.album.getAlbum().counters.runs,1,'11.4/3: real finished finalize counts1');
+  eq(run.album.getAlbum().counters.earnedCoins,320,'11.4/3: only actual run coins counted, cover bonus excluded');
+  eq(run.wallet.getPlayerData().totalCoins,670,'11.4/3: coin320 and cover100 separate');
+  run.album.commitAlbum(run.live.result); run.live.gameOver();
+  eq(run.album.getAlbum().counters.runs,1,'11.4/3: duplicate finalize counts0');
+  const restored=harness(run.saved);
+  eq(restored.album.getAlbum().counters.earnedCoins,320,'11.4/3: pending recovery never re-adds earned coins');
+  restored.live.start(); restored.live.state.coins=7; restored.live.toMenu();
+  eq(restored.album.getAlbum().counters.runs,1,'11.4/3: abandoned run never increments runs');
+  eq(restored.album.getAlbum().counters.earnedCoins,327,'11.4/3: abandoned gains remain banked');
+  const daily=harness(); daily.album.commitAlbum({id:'v1:1',status:'abandoned',course:{kind:'daily'},coins:0});
+  eq(daily.album.getAlbum().counters.dailyFinished,0,'11.4/3: daily abandon0');
+  daily.album.commitAlbum({id:'v1:2',status:'finished',cause:'train',course:{kind:'daily'},coins:0});
+  ok(daily.album.getAlbum().unlocked.includes(19),'11.4/3: sealed daily death allows zero-distance #19');
+  for (const cause of [null,undefined,'constructor','not-a-death',1]) {
+    const x=harness(); x.album.commitAlbum({id:'v1:1',status:'finished',cause,course:{kind:'daily'},coins:0});
+    eq(x.album.getAlbum().counters.runs,0,'11.4/3: missing/invalid sealed death never proves a finished run');
+    eq(x.album.getAlbum().unlocked.includes(19),false,'11.4/3: missing/invalid death never proves daily finish');
+  }
+  const off=harness(new Map(),new Set(['read','write'])); off.live.start(); off.live.state.coins=1; off.live.gameOver('train');
+  eq(off.album.getAlbum().counters.runs,1,'11.4/3: blocked storage keeps session achievement');
+  eq(off.album.albumStatus().message,'KAYIT CİHAZA YAZILAMADI.','11.4/3: blocked storage warning');
+  const unreadRaw=json({totalCoins:10000,upgrades:{heroSpecial:20},bankedHeroCharge:5});
+  const unread=harness(new Map([[ak,futureRaw],[wk,unreadRaw]]),new Set(['read']));
+  unread.live.start();unread.live.state.coins=3;unread.live.gameOver('train');
+  eq(unread.saved.get(ak),futureRaw,'11.4/3: unreadable future album cannot be overwritten even if writes are permitted');
+  eq(unread.saved.get(wk),unreadRaw,'11.4/3: unreadable original wallet cannot be overwritten by defaults');
+  unread.blocked.clear();unread.album.updateAlbum();
+  eq(unread.saved.get(wk),unreadRaw,'11.4/3: startup-unreadable wallet stays protected until reload');
+  const readableAgain=harness(unread.saved);
+  eq(readableAgain.wallet.getPlayerData().upgrades.heroSpecial,20,'11.4/3: reload recovers purchased levels after read denial');
+  const cross=harness(); cross.saved.set(ak,json({v:1,counters:{runs:7},specials:['hulk'],unlocked:[4]}));
+  cross.album.updateAlbum({v:1,counters:{runs:2},specials:['cap']});
+  eq(cross.album.getAlbum().counters.runs,7,'11.4/3: re-read before write retains higher external counter');
+  eq(json(cross.album.getAlbum().specials),'["hulk","cap"]','11.4/3: external sets union');
+  ok(cross.album.getAlbum().unlocked.includes(4),'11.4/3: external unlock cannot be lost');
+  const event=new Event('storage'); event.key=ak; cross.browser.dispatchEvent(event);
+  eq(cross.album.getAlbum().counters.runs,7,'11.4/3: storage event merges without lowering facts');
+  console.log('11.4 task3: all20 boundaries / migration / write-failure recovery / atomic rewards passed');
+
+  // 11.4 task4: real game/end-frame adapters on the same isolated production modules.
+  const endFrame=harness();endFrame.live.start();
+  for (const [distance,issue] of [[1000,2],[2000,11],[5000,3],[10000,4]]) {
+    endFrame.live.state.distance=distance;endFrame.live.update(0);
+    ok(endFrame.album.getAlbum().unlocked.includes(issue),`11.4/4: real end-frame measure unlocks${issue} at${distance} without death`);
+  }
+  endFrame.live.toMenu();
+  eq(endFrame.album.getAlbum().counters.runs,0,'11.4/4: abandoning live achievements does not invent a finished run');
+  const liveRun = harness(), g = liveRun.live, facts = () => liveRun.album.getAlbum();
+  g.start();
+  liveRun.send('districtEnter',{id:'bridge',lap:1});
+  ok(!facts().districts.includes('bridge'),'11.4/4: early announcer alone is never an actual visit');
+  g.album.visit('midtown',1);
+  eq(json(facts().districts),'["midtown"]','11.4/4: starting Midtown counts');
+  g.state.distance=100; liveRun.send('stumble');
+  g.state.distance=3000; g.album.measure();
+  eq(facts().counters.bestCleanStartM,100,'11.4/4: first stumble freezes clean start at100, later3km cannot replace it');
+  ok(!facts().unlocked.includes(11),'11.4/4: later clean2km is not the first clean2km');
+  g.state.coins=480; liveRun.send('coin');
+  g.state.coins+=20; liveRun.send('eventReward',{coins:20});
+  eq(facts().counters.bestRunCoins,500,'11.4/4: coin and eventReward use actual run coins');
+  ok(facts().unlocked.includes(12),'11.4/4: event reward reaches500 in the running frame');
+  eq(facts().counters.earnedCoins,0,'11.4/4: earned total banks only at finalize, excluding cover/shop money');
+  g.state.multiplier=12; g.album.measure(); g.state.multiplier=1; g.album.measure();
+  eq(facts().counters.maxMultiplier,12,'11.4/4: temporary multiplier peak survives expiry');
+  for (const kind of ['venom','goblin']) {
+    for (const e of [{clean:true,hits:0,aborted:true},{clean:false,hits:0,aborted:false},{clean:true,hits:1,aborted:false}]) {
+      liveRun.send('eventEnd',{kind,...e});
+      eq(facts().counters[kind==='venom'?'cleanVenom':'cleanGoblin'],0,'11.4/4: abort/dirty/hit1 do not count a clean event');
+    }
+    liveRun.send('eventEnd',{kind,clean:true,hits:0,aborted:false});
+    ok(facts().unlocked.includes(kind==='venom'?9:10),'11.4/4: actual clean event unlocks before event model reset');
+  }
+  for (const mode of ['spider','gwen','mcu','ironspider','__proto__']) liveRun.send('specialOn',{mode});
+  eq(facts().specials.length,0,'11.4/4: costumes and unknown modes are not hero activations');
+  liveRun.send('specialOn',{mode:'hulk',quiet:true}); eq(facts().specials.length,0,'11.4/4: quiet special ignored');
+  for (const mode of ['hulk','cap','miles','kitty','batman','raimi','ironman','panther']) {
+    liveRun.send('specialOn',{mode}); liveRun.send('specialOn',{mode});
+  }
+  eq(facts().specials.length,8,'11.4/4: eight unique successful specials, duplicate events add0');
+  ok(facts().unlocked.includes(15),'11.4/4: eighth special unlocks cover15');
+  g.iron={active:true}; g.state.ironTime=5;
+  liveRun.send('ironOn',{quiet:true}); eq(facts().counters.armour,0,'11.4/4: Iron Man quiet SFX counts0 even with a suit');
+  liveRun.send('ironOff'); g.iron.active=false; liveRun.send('ironOn');
+  eq(facts().counters.armour,0,'11.4/4: sound event without actual Iron Spider counts0');
+  g.iron.active=true; g.state.ironTime=0; liveRun.send('ironOn');
+  eq(facts().counters.armour,0,'11.4/4: expired armor counts0');
+  g.state.ironTime=5;
+  for (let i=0;i<10;i++) { liveRun.send('ironOff'); liveRun.send('ironOn'); liveRun.send('ironOn'); }
+  eq(facts().counters.armour,10,'11.4/4: ten distinct real activations, duplicate on counts0');
+  ok(facts().unlocked.includes(16),'11.4/4: actual armour10 unlocks16');
+  liveRun.send('missionSet',{set:5,multiplier:5});
+  ok(!facts().unlocked.includes(14),'11.4/4: entering set5 has only completed4');
+  liveRun.send('missionSet',{set:6,multiplier:6});
+  ok(facts().unlocked.includes(14),'11.4/4: completing set5 unlocks14');
+  g.sealDeathCause('train'); g.readyLastPage();
+  eq(g.result.multiplierPeak,12,'11.4/4: immutable result stores actual peak, not final multiplier');
+  eq(facts().counters.venomCaught,0,'11.4/4: legacy caught/train never adds a gulp');
+  eq(facts().counters.earnedCoins,500,'11.4/4: bank actual coin plus event reward once');
+  g.restart(); g.state.distance=2000; g.album.measure();
+  ok(facts().unlocked.includes(11),'11.4/4: a new run with no stumble unlocks at2000');
+  g.state.multiplier=1; g.sealDeathCause('venom'); g.readyLastPage(); g.readyLastPage();
+  eq(facts().counters.venomCaught,1,'11.4/4: accepted Venom close counts once even with immediate presentation skip');
+  g.restart(); g.sealDeathCause('venomEvent'); g.readyLastPage();
+  eq(facts().counters.venomCaught,2,'11.4/4: actual Venom event also counts');
+  for (const cause of ['train','wagon','car','barrier','overhead','gap','gate','girder','bomb','unknown']) {
+    g.restart(); g.sealDeathCause(cause); g.readyLastPage(); liveRun.send('caught');
+  }
+  eq(facts().counters.venomCaught,2,'11.4/4: all other ten causes and their legacy caught add0');
+  for(let i=0;i<8;i++) { g.restart(); g.sealDeathCause(i%2?'venom':'venomEvent'); g.readyLastPage(); }
+  ok(facts().unlocked.includes(20),'11.4/4: ten real gulp closes unlock20');
+  g.restart(); g.pause(); g.resume();
+  eq(facts().counters.venomCaught,10,'11.4/4: restart/pause/resume do not add gulp');
+  g.state.distance=500; g.album.measure(); liveRun.send('pause');
+  const reloaded=harness(liveRun.saved);
+  eq(reloaded.album.getAlbum().counters.venomCaught,10,'11.4/4: reload preserves ten and cannot recount the pending close');
+
+  // Actual render adapter, real Three matrices/frustum, real dragon and all three viewports.
+  const THREE=REAL_THREE, citySource=readFileSync(new URL('../src/city.js',import.meta.url),'utf8');
+  const sightSource=citySource.slice(citySource.indexOf('export function createCitySight('),citySource.indexOf('export function initCity('));
+  const dragonSource=readFileSync(new URL('../src/city-dragon.js',import.meta.url),'utf8');
+  const {mockCanvas}=await import('./mock-canvas.mjs');
+  const realToon=await import('../src/models/toon.js');
+  const realPieces=await import('../src/city-pieces.js');
+  const doc={hidden:false,createElement:()=>mockCanvas()};
+  const savedDocument=globalThis.document;globalThis.document=doc;
+  const {createDragon}=runInNewContext(dragonSource.replace(/^import .*$/gm,'').replaceAll('export ', '')+'\n({createDragon});',{
+    THREE,CONFIG,TRACK:{halfWidth:3.7,fenceOuter:4.05,fenceTop:0.52},districtAt,loopMetre,document:doc,drawDragonScales:cityTex.drawDragonScales,
+    ...realToon,...realPieces,
+  });
+  let allocations=0;
+  const tracked={...THREE};
+  for(const name of ['Box3','Matrix4','Vector3','Frustum']) tracked[name]=class extends THREE[name] { constructor(...args) {super(...args);allocations++;} };
+  const {createCitySight}=runInNewContext(sightSource.replaceAll('export ', '')+'\n({createCitySight});',{
+    THREE:tracked,CONFIG,districtAt,dayPhaseAt,loopMetre,loopOf,document:doc,
+    emit:(name,detail)=>current.send(name,detail),
+  });
+  let current;
+  for(const [width,height] of [[360,740],[390,844],[844,390]]) {
+    current=harness(); const scene=new THREE.Scene(), run=current.live;
+    run.start(); run.scene=scene; run.curve={offsetAt:()=>0};
+    run.renderer={domElement:{clientWidth:width,clientHeight:height}};
+    run.camera=new THREE.PerspectiveCamera(60,width/height,0.1,300);
+    run.camera.position.set(0,3,12); run.camera.lookAt(0,3,-60); run.camera.updateMatrixWorld(true);
+    const ferry=new THREE.Group(), parent=new THREE.Group(); parent.add(ferry);scene.add(parent);
+    ferry.add(new THREE.Mesh(new THREE.BoxGeometry(4,2,8),new THREE.MeshBasicMaterial()));
+    ferry.position.set(10000,3,-20); ferry.visible=true;
+    const dragon=createDragon(run,[]);
+    const weather=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial(),1);
+    weather.count=0;weather.visible=false;scene.add(weather);
+    const life={weather,snowVisible:false};
+    const renderSight=createCitySight(run,{vapur:ferry},{dragon},life,0);
+    const initialAllocations=allocations, children=scene.children.length;
+    const render=()=>{scene.updateMatrixWorld(true);renderSight();};
+    const sightings=id=>current.log.filter(e=>e.name==='citySight'&&e.detail.id===id).length;
+    const state=()=>current.album.getAlbum();
+    run.world.distance=0;render();
+    ok(state().districts.includes('midtown'),`11.4/4 ${width}: starting district on normal frame`);
+    run.world.distance=2480;current.send('districtEnter',{id:'bridge',lap:1});render();
+    ok(!state().districts.includes('bridge'),`11.4/4 ${width}: bridge announcement at2480 is not2540`);
+    run.world.distance=2540;render();ok(state().districts.includes('bridge'),`11.4/4 ${width}: actual2540 counts`);
+    eq(sightings('ferry'),0,'11.4/4: pooled offscreen ferry gives0');
+    ferry.position.x=0;parent.visible=false;render();eq(sightings('ferry'),0,'11.4/4: hidden ferry parent gives0');
+    parent.visible=true;render();eq(sightings('ferry'),1,'11.4/4: actual portal and frustum gives1');
+    for(let i=0;i<60;i++)render();eq(sightings('ferry'),1,'11.4/4: repeated60frames only1 sight per id/lap');
+    run.world.distance=3340;render();eq(sightings('night'),0,'11.4/4: tunnel3340 cannot claim outdoor night');
+    run.world.distance=3699;render();eq(sightings('night'),0,'11.4/4: night3699false');
+    run.world.distance=3700;run.state.intro=true;render();eq(sightings('night'),0,'11.4/4: intro cannot claim sight');
+    run.state.intro=false;run.halted=true;render();eq(sightings('night'),0,'11.4/4: halted cannot claim sight');
+    run.halted=false;doc.hidden=true;render();eq(sightings('night'),0,'11.4/4: hidden cannot claim sight');
+    doc.hidden=false;run.state.mode='paused';render();eq(sightings('night'),0,'11.4/4: paused cannot claim sight');
+    run.state.mode='running';render();eq(sightings('night'),1,'11.4/4: night3700true');
+    ok(state().unlocked.includes(5),'11.4/4: first outdoor night unlocks5');
+    run.world.distance=1682;dragon.update(1682,0,42);render();
+    eq(dragon.head.count,1,'11.4/4: seed42 headD1742, delta60 is visible');
+    eq(sightings('dragon'),1,'11.4/4: actual seed42 head and frustum count once');
+    for(let i=0;i<60;i++)render();eq(sightings('dragon'),1,'11.4/4: head rendered60times still one sight');
+    run.world.distance=7682;dragon.update(7682,0,42);run.camera.rotation.y=Math.PI;run.camera.updateMatrixWorld(true);render();
+    eq(sightings('dragon'),1,'11.4/4: next lap pooled visible head outside camera gives0');
+    run.camera.lookAt(0,3,-60);run.camera.updateMatrixWorld(true);render();
+    eq(sightings('dragon'),2,'11.4/4: every lap dragon works without festival requirement');
+    for(const d of [1681.99,1757.01]) {dragon.update(d,0,42);eq(dragon.head.count,0,'11.4/4: outside delta[-15,60] has no head');}
+    weather.setMatrixAt(0,new THREE.Matrix4().makeTranslation(0,3,-12));
+    weather.visible=true;weather.count=1;life.snowVisible=true;
+    run.world.distance=10201;render();eq(sightings('snow'),0,'11.4/4: second night cannot claim third-night snow');
+    run.world.distance=16200;life.snowVisible=false;render();eq(sightings('snow'),0,'11.4/4: third lap at k0 gives0');
+    const forecast=weatherAt(3,loopMetre(16201));ok(forecast.k>0&&forecast.kind==='snow','11.4/4: 16201 snow forecast is positive');
+    run.world.distance=16201;life.snowVisible=true;weather.count=0;render();eq(sightings('snow'),0,'11.4/4: count0 gives0 despite forecast');
+    weather.count=1;weather.setMatrixAt(0,new THREE.Matrix4().makeTranslation(10000,3,-12));render();eq(sightings('snow'),0,'11.4/4: offscreen real flake gives0');
+    weather.setMatrixAt(0,new THREE.Matrix4().makeTranslation(0,3,-12));render();eq(sightings('snow'),1,'11.4/4: 16201 k>0 count>0 actual visible flake gives1');
+    ok(state().unlocked.includes(6),'11.4/4: first rendered third-night flake unlocks6');
+    for(let i=0;i<60;i++)render();eq(sightings('snow'),1,'11.4/4: repeated snow frames are deduplicated');
+    run.world.distance=5300;render();
+    eq(state().districts.length,6,'11.4/4: all actual districts union across laps');
+    ok(state().unlocked.includes(7)&&state().unlocked.includes(17)&&state().unlocked.includes(18),'11.4/4: actual scenes unlock7/17/18');
+    eq(allocations,initialAllocations,'11.4/4: no Box3/Frustum/Matrix4/Vector3 allocations after load');
+    eq(scene.children.length,children,'11.4/4: visibility tracking adds no mesh/pool/draw call');
+    const previousNight=sightings('night');run.restart();run.world.distance=3700;render();
+    eq(sightings('night'),previousNight+1,'11.4/4: fresh run gets its own once/lap sight');
+  }
+  const mainSource=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+  ok(/renderer\.render\(scene, camera\);\s*game\.city\.afterRender\(\);/.test(mainSource),'11.4/4: adapter follows the normal render, never warmup traversal');
+  ok(!/new |\.map\(|\.filter\(|\.clone\(/.test(sightSource.slice(sightSource.indexOf('  return () =>'))),'11.4/4: silent render path uses cached buffers');
+  globalThis.document=savedDocument;
+  console.log('11.4 task4: run adapters and real-render visibility assertions passed');
+}
+
+// ---------- 11.4 task 5: local daily context, independent records and lossless migration ----------
+{
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const sources = Object.fromEntries(['daily-course', 'run-results', 'game'].map(n => [n, readFileSync(new URL(`../src/${n}.js`, import.meta.url), 'utf8')]));
+  const rk = 'spidey.records.v1', dk = 'spidey.daily.v1';
+  let clock = new Date(2026, 10, 15, 23, 59).getTime();
+  class ClockDate extends Date { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return clock; } }
+  const reference = day => {
+    let h = 2166136261n;
+    for (const ch of `orumcek-daily-v1|${day}`) h = ((h ^ BigInt(ch.charCodeAt(0))) * 16777619n) & 0xffffffffn;
+    return Number(h);
+  };
+  function harness(saved = new Map(), blocked = new Set()) {
+    const log = [], writes = [];
+    const globals = { CONFIG, Date: ClockDate, crypto: globalThis.crypto, emit: (name, detail) => log.push({ name, detail }),
+      localStorage: { getItem(k) { if (blocked.has('read')) throw Error('denied'); return saved.get(k) ?? null; },
+        setItem(k, v) { if (blocked.has('write') || blocked.has(k)) throw Error('quota'); saved.set(k, v); writes.push(k); } } };
+    const load = (n, exports) => runInNewContext(sources[n].replace(/^import .*$/gm, '').replaceAll('export ', '') + `\n({${exports}});`, { ...globals });
+    const daily = load('daily-course', 'localDay,dailySeed,validDay,createCourse,validateDaily,getDaily,dailyStatus,recordDaily');
+    Object.assign(globals, daily);
+    const results = load('run-results', 'getRecords,topRecords,recordRun,recordsStatus,validateRecords,recordOrder,multiplierLabel,beginRun,finalizeRun,pendingRun,runNumber,validRunId');
+    Object.assign(globals, results);
+    const { game: run } = load('game', 'game');
+    run.world = { reset() {}, update() {} }; run.player = { reset() {}, update() {} };
+    return { ...daily, ...results, run, saved, writes, blocked, log };
+  }
+  const h = harness();
+  for (const day of ['2026-11-15','2026-11-16','2028-02-29']) {
+    eq(h.dailySeed(day), reference(day), `11.4/5 FNV independent BigInt ${day}`);
+    eq(h.dailySeed(day) >>> 0, h.dailySeed(day), '11.4/5 FNV uint32');
+    ok(h.validDay(day), '11.4/5 real calendar day');
+  }
+  eq(h.dailySeed('2026-11-15'),3068195661,'11.4/5 published v1 vector exact');
+  for (const bad of ['2026-02-29','2028-02-30','2026-13-01','__proto__',null,5]) eq(h.validDay(bad),false,'11.4/5 invalid calendar date');
+  const captured = [];
+  h.run.addSystem({ reset() { captured.push(h.run.state.course); } });
+  h.run.start({course:{kind:'daily',day:'2000-01-01',seed:5}});
+  const course = h.run.state.course;
+  eq(course.day,'2026-11-15','11.4/5 click reads local day, ignores stale panel date');
+  eq(captured[0],course,'11.4/5 course placed before first reset');
+  ok(Object.isFrozen(course),'11.4/5 immutable active context');
+  clock = new Date(2026,10,16,0,1).getTime();
+  h.run.pause(); h.run.resume();
+  eq(h.run.state.course,course,'11.4/5 midnight pause/resume same context identity');
+  eq(h.createCourse({kind:'daily'}).day,'2026-11-16','11.4/5 next click local00:01');
+  ok(h.createCourse({kind:'daily'}).seed !== course.seed,'11.4/5 midnight different seed');
+  h.run.state.multiplier=1; h.run.album={peak:1,commit(){}};
+  for (const peak of [1,10,2]) h.run.album.peak=Math.max(h.run.album.peak,peak);
+  h.run.state.score=100;h.run.state.distance=5000;h.run.gameOver('train');
+  eq(h.run.result.course.day,'2026-11-15','11.4/5 midnight death stored to original day');
+  ok(Object.isFrozen(h.run.result.course),'11.4/5 sealed context immutable');
+  eq(h.getRecords().entries[0].m,10,'11.4/5 multiplier1,10,2 records peak10');
+  eq(h.multiplierLabel(h.getRecords().entries[0]),'TEPE ×10','11.4/5 exact peak badge');
+  eq(h.run.result.score,100,'11.4/5 score math unchanged by peak badge');
+  h.run.restart({course:{kind:'daily'}});
+  eq(h.run.state.course.day,'2026-11-16','11.4/5 restart reads new day');
+  h.run.state.score=10000;h.run.state.distance=3000;h.run.gameOver('train');
+  eq(h.getRecords().bestScore,10000,'11.4/5 global score argmax');
+  eq(h.getRecords().bestDistanceM,5000,'11.4/5 global distance independent of score');
+  h.run.restart();
+  eq(h.run.state.course.kind,'normal','11.4/5 normal restart clears daily');
+  const edge=harness();clock=new Date(2026,10,15,23,59,59,999).getTime();
+  edge.run.start();edge.run.album={commit(){clock=new Date(2026,10,16,0,0,0,1).getTime();}};
+  edge.run.restart({course:{kind:'daily'}});
+  eq(edge.run.state.course.day,'2026-11-15','11.4/5 restart samples click before old finalization crosses midnight');
+  eq(CONFIG.seed,null,'11.4/5 CONFIG.seed unchanged');
+  h.run.state.score=0;h.run.state.distance=0;h.run.gameOver('train');
+  eq(h.getRecords().entries.length,3,'11.4/5 score0 true finish archived');
+  h.run.restart();h.run.toMenu();
+  eq(h.getRecords().entries.length,3,'11.4/5 abandonment never archived');
+  eq(h.log.filter(e=>e.name==='newDistanceRecord').length,1,'11.4/5 distinct distance event once, no score hook duplication');
+  const legacy = [{n:'a',s:500,t:1},{n:'same',s:200,t:2},{n:'same',s:200,t:2},{n:'b',s:100,t:3},{n:'c',s:50,t:4}];
+  const raw=json(legacy), saved=new Map([['spidey.scores',raw]]), m=harness(saved);
+  eq(m.getRecords().entries.length,5,'11.4/5 old five imported');
+  eq(m.getRecords().entries.filter(e=>e.n==='same').length,2,'11.4/5 identical old twins retained');
+  eq(m.getRecords().entries[1].id,'legacy:1:2:200','11.4/5 original index legacy identity');
+  eq(m.getRecords().entries[2].id,'legacy:2:2:200','11.4/5 twin separate identity');
+  eq(m.multiplierLabel(m.getRecords().entries[0]),'×1 · ESKİ','11.4/5 exact legacy badge');
+  eq(m.getRecords().bestDistanceM,0,'11.4/5 unknown old distance0');
+  ok(m.getRecords().entries.every(e=>e.d===null),'11.4/5 score does not invent distance');
+  const finish = (x,id,s,d,t=10,day=null) => x.recordRun({id,status:'finished',score:s,distance:d,t,multiplierPeak:2,
+    course:day?{v:1,kind:'daily',day,seed:x.dailySeed(day)}:null});
+  finish(m,'v1:1',600,100);
+  eq(m.getRecords().entries.length,6,'11.4/5 old5 plus new1 archive6');
+  eq(m.topRecords().length,5,'11.4/5 only view top5');
+  eq(saved.get('spidey.scores'),raw,'11.4/5 old raw byte identical');
+  eq(harness(saved).getRecords().entries.length,6,'11.4/5 reload no extra import');
+  eq(harness(new Map([[rk,json({v:1,importedLegacy:true,entries:[{id:'v1:90',s:1,d:1,t:1}]})]])).beginRun(),'v1:91','11.4/5 archive IDs prevent reuse if older sequence keys are absent');
+  finish(m,'v1:1',600,100);
+  eq(m.getRecords().entries.length,6,'11.4/5 repeated finalize same id no extra');
+  const order=m.validateRecords({v:1,entries:[{id:'v1:3',s:100,t:2},{id:'v1:2',s:100,t:1},{id:'v1:1',s:100,t:1}]}).entries.sort(m.recordOrder);
+  eq(json(order.map(e=>e.id)),json(['v1:1','v1:2','v1:3']),'11.4/5 score ties early timestamp then id');
+  const d=harness();
+  finish(d,'v1:1',100,5000,2,'2026-11-15');finish(d,'v1:2',10000,3000,3,'2026-11-15');
+  let day=d.getDaily().days['2026-11-15'];
+  eq(day.bestScore.runId,'v1:2','11.4/5 daily score argmax separate');eq(day.bestDistance.runId,'v1:1','11.4/5 daily distance argmax separate');
+  finish(d,'v1:3',10000,4000,4,'2026-11-15');finish(d,'v1:4',200,5000,5,'2026-11-15');
+  day=d.getDaily().days['2026-11-15'];
+  eq(day.bestScore.runId,'v1:3','11.4/5 daily score tie longer distance');eq(day.bestDistance.runId,'v1:4','11.4/5 daily distance tie higher score');
+  finish(d,'v1:5',10000,4000,1,'2026-11-15');finish(d,'v1:6',200,5000,1,'2026-11-15');
+  day=d.getDaily().days['2026-11-15'];
+  eq(day.bestScore.runId,'v1:5','11.4/5 daily score then earliest timestamp');eq(day.bestDistance.runId,'v1:6','11.4/5 daily distance then earliest timestamp');
+  finish(d,'v1:6',200,5000,1,'2026-11-15');eq(d.getDaily().days['2026-11-15'].finished,6,'11.4/5 daily count idempotent');
+  const wrong={courseVersion:1,seed:42,bestScore:{runId:'v1:88',s:88,d:9,m:1},finished:8};
+  const badDaily=harness(new Map([[dk,json({v:1,days:{'2026-11-15':wrong}})]]));
+  eq(badDaily.getDaily().days['2026-11-15'].finished,0,'11.4/5 mismatch immediately creates correct empty v1 slot');
+  finish(badDaily,'v1:1',1,2,3,'2026-11-15');
+  eq(json(badDaily.getDaily().legacyDays['2026-11-15']),json([wrong]),'11.4/5 wrong seed archived losslessly');
+  eq(badDaily.getDaily().days['2026-11-15'].seed,reference('2026-11-15'),'11.4/5 correct day slot after mismatch');
+  const goodDay={courseVersion:1,seed:reference('2026-11-15'),bestScore:{runId:'v1:1',s:50,d:5,m:2},bestDistance:{runId:'v1:2',s:40,d:10,m:1},finished:2};
+  for(const corrupt of ['50',null,NaN,-1,Infinity]) {
+    const value=JSON.parse(json(goodDay));value.bestScore.s=corrupt;
+    const checked=h.validateDaily({v:1,days:{'2026-11-15':value}}).days['2026-11-15'];
+    eq(checked.bestScore,null,'11.4/5 invalid daily numeric field rejected without coercion');
+    eq(checked.bestDistance.d,10,'11.4/5 other valid daily argmax retained');
+    eq(checked.finished,2,'11.4/5 valid daily count retained');
+  }
+  for(const value of [null,[],1,'bad',{v:1,entries:[null,{id:'v1:1',s:'100'},{id:'v1:2',s:NaN}]}]) {
+    eq(m.validateRecords(value).entries.length,0,'11.4/5 malformed record strict numeric validation');
+  }
+  const q=harness(new Map([['spidey.scores',raw]]),new Set([rk,dk]));
+  finish(q,'v1:1',1000,1000,1,'2026-11-15');
+  eq(q.getRecords().entries.length,6,'11.4/5 quota retains all RAM history');
+  eq(q.getRecords().importedLegacy,false,'11.4/5 importedLegacy only after successful durable save');
+  eq(q.saved.get('spidey.scores'),raw,'11.4/5 quota never truncates old key');
+  eq(q.recordsStatus(),'KAYIT CİHAZA YAZILAMADI.','11.4/5 quota warning exact');
+  q.blocked.clear();finish(q,'v1:1',1000,1000,1,'2026-11-15');
+  eq(harness(q.saved).getRecords().entries.length,6,'11.4/5 retry persists full archive, no duplicate migration');
+  eq(harness(q.saved).getDaily().days['2026-11-15'].finished,1,'11.4/5 retry persists daily once');
+  const days=harness();
+  for(let i=1;i<=35;i++) finish(days,`v1:${i}`,i,i,i,days.localDay(new Date(2026,0,i)));
+  eq(Object.keys(harness(days.saved).getDaily().days).length,35,'11.4/5 all35 days survive reload, no7/30day truncation');
+  const deniedRaw=json({v:2,secret:'unreadable future'}),denied=harness(new Map([[rk,deniedRaw],[dk,deniedRaw]]),new Set(['read']));
+  finish(denied,'v1:1',1,1,1,'2026-11-15');
+  eq(denied.getRecords().entries.length,1,'11.4/5 read denial retains new run in RAM');
+  eq(denied.saved.get(rk),deniedRaw,'11.4/5 unreadable records never overwritten');
+  eq(denied.saved.get(dk),deniedRaw,'11.4/5 unreadable daily never overwritten');
+  const concurrent=harness(new Map([['spidey.scores',raw]]));concurrent.getRecords();
+  concurrent.saved.set(rk,json({v:1,importedLegacy:true,entries:[{id:'v1:90',s:90,d:90,t:1}]}));
+  finish(concurrent,'v1:1',1,1);
+  eq(concurrent.getRecords().entries.length,7,'11.4/5 re-read before write retains another writer history plus all legacy');
+  const dailyWriter=harness();dailyWriter.getDaily();
+  dailyWriter.saved.set(dk,json({v:1,days:{'2026-11-15':goodDay},legacyDays:{'2026-11-14':null}}));
+  finish(dailyWriter,'v1:1',1,1,1,'2026-11-16');
+  eq(Object.keys(dailyWriter.getDaily().days).length,2,'11.4/5 re-read preserves another writer day');
+  eq(dailyWriter.getDaily().days['2026-11-15'].bestScore.s,50,'11.4/5 re-read preserves prior daily best');
+  eq(json(dailyWriter.getDaily().legacyDays['2026-11-14']),json([null]),'11.4/5 archived mismatched null survives merge');
+  const lateFuture=json({v:2,keep:'new version from another tab'});dailyWriter.saved.set(dk,lateFuture);
+  finish(dailyWriter,'v1:2',2,2,2,'2026-11-16');
+  eq(dailyWriter.saved.get(dk),lateFuture,'11.4/5 future daily introduced after load never overwritten');
+  for(const key of [rk,dk]) {
+    const futureRaw=json({v:2,keep:'future',entries:[{s:999}]});const x=harness(new Map([[key,futureRaw]]));
+    finish(x,'v1:1',1,1,1,'2026-11-15');eq(x.saved.get(key),futureRaw,'11.4/5 future key byte unchanged');
+    eq(x.recordsStatus(),'BU KAYIT DAHA YENİ BİR SÜRÜME AİT.','11.4/5 future version visible warning');
+  }
+  // Exercise the production reset itself, with the first generator block already built.
+  const previousCourse=game.state.course;
+  const ob=rowHarness(CONFIG.startSpeed).ob;
+  ob.world.segments.push({group:{position:{z:-100}},length:20});
+  const generate=ob.generator.generateUntil.bind(ob.generator);
+  let firstBlock, firstUntil;
+  ob.generator.generateUntil=d=>{firstUntil=d;const rows=generate(d);firstBlock=json(rows);return rows;};
+  try {
+    for(const seed of [0,3068195661]) {
+      game.state.course=Object.freeze({v:1,kind:'daily',day:'2026-11-15',seed});ob.fixedSeed=99;ob.reset();
+      eq(ob.seed,seed,'11.4/5 daily seed including zero reaches first reset');
+      const expected=new PatternGenerator(seed);
+      eq(firstBlock,json(expected.generateUntil(firstUntil)),'11.4/5 first generated block uses daily stream');
+      ok(ob.generator.cursor>0,'11.4/5 first block already generated by reset');
+    }
+    game.state.course=h.createCourse();ob.fixedSeed=123;ob.reset();eq(ob.seed,123,'11.4/5 normal fixedSeed behavior retained');
+    ob.fixedSeed=null;ob.reset();ok(Number.isInteger(ob.seed)&&ob.seed>=0&&ob.seed<=0xffffffff,'11.4/5 normal randomSeed behavior retained');
+  } finally {game.state.course=previousCourse;}
+  for(const file of ['ui','city','game']) ok(!sources[file]?.includes("getItem('spidey.scores')") && !readFileSync(new URL(`../src/${file}.js`,import.meta.url),'utf8').includes("getItem('spidey.scores')"),'11.4/5 old reader removed '+file);
+  const uiSource=readFileSync(new URL('../src/ui.js',import.meta.url),'utf8');
+  const recordCopy=runInNewContext(uiSource.slice(uiSource.indexOf('const recordDay ='),uiSource.indexOf("if ($('b-record-select'))"))+'\nrecordText;',
+    {fmt:n=>n.toLocaleString('tr-TR'),multiplierLabel:m.multiplierLabel});
+  eq(recordCopy({n:'Aslan',s:8500,d:null,m:1,legacy:true}),'Aslan · 8.500 PUAN · MESAFE BU SÜRÜMDEN İTİBAREN · ×1 · ESKİ\nEski kayıtta çarpan tutulmuyordu.','11.4/5 exact visible legacy explanation and unknown distance');
+  eq(recordCopy({n:'Aslan',s:12840,d:3720,m:10,day:'2026-11-15'}),'Aslan · 12.840 PUAN · 3.720 m · TEPE ×10\n15.11.2026 · GÜNLÜK','11.4/5 exact archive peak/date/daily copy');
+  console.log('11.4 task5: FNV/local-midnight/first-seed/archive/migration/argmax/quota assertions passed');
+}
+
+// ---------- 11.4 task6: daily raw road, curve and zone fairness ----------
+{
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const { dailySeed } = await import('../src/daily-course.js');
+  const { RoadEvents } = await import('../src/road-events.js');
+  const { IronSpiderPowerup } = await import('../src/powerups/ironspider.js');
+  const { MagnetPowerup } = await import('../src/powerups/magnet.js');
+  const saved = { ...game }, savedState = { ...game.state }, savedMult = { ...game.mult };
+  const savedDocument = globalThis.document;
+  globalThis.document = { hidden: true }; // Real bus listeners must stay silent in this headless fixture.
+  const seeds = [0, 1, 0xffffffff, ...['2026-11-15','2026-11-16','2028-02-29'].map(dailySeed)];
+  const skins = ['spider','kitty','gwen','miles','raimi','mcu','ironman','panther','batman','cap','hulk'];
+  const extras = [
+    ['web', WebPowerup, '_placeCartridge'], ['ironspider', IronSpiderPowerup, '_placeCore'],
+    ['sense', SensePowerup, '_place'], ['magnet', MagnetPowerup, '_place'],
+    ['bugle', BuglePowerup, '_place'], ['spring', SpringPowerup, '_place'],
+    ['swing', SwingPowerup, '_place'], ['decoy', DecoyPowerup, '_place'],
+    ['wall', WallPowerup, '_place'], ['tracer', TracerPowerup, '_place'],
+  ];
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  eq(json([...main.matchAll(/new (\w+Powerup)\(/g)].map(m => m[1])), json(extras.map(e => e[1].name)), '11.4/6 every production extra in main registration order');
+  const generate = (seed, skin, full, batch, reuse) => {
+    game.skin = skin; game.state.webCharges = full ? 3 : 0; game.state.ironCount = full ? CONFIG.iron.maxCount : 0;
+    game.state.speed = full ? 70 : CONFIG.startSpeed; game.speedOverride = full ? 70 : null;
+    const gen = reuse || new PatternGenerator(seed);
+    if (!reuse) for (const [file, Type, method] of extras) {
+      const source = readFileSync(new URL(`../src/powerups/${file}.js`, import.meta.url), 'utf8');
+      ok(source.includes(`addExtra((ctx) => this.${method}(ctx))`), `11.4/6 actual callback ${file}`);
+      const power = Object.assign(Object.create(Type.prototype), { _lastPickupD: -Infinity, _lastA: -Infinity, _segs: [] });
+      // A daily callback must not even read the selected hero's capacity.
+      if (file === 'web') {
+        power.heroSpecials = { isHero: skin => !['spider','gwen','mcu'].includes(skin) };
+        power.getMaxCharges = () => { ok(!gen.daily,'11.4/6 daily capacity never read'); return Type.prototype.getMaxCharges.call(power); };
+      }
+      gen.addExtra(ctx => power[method](ctx));
+    }
+    gen.reset(seed, { kind: 'daily' });
+    const out = [];
+    for (let d = batch; d < 30000; d += batch) gen.generateUntil(d, out);
+    gen.generateUntil(30000, out);
+    return { gen, out, signature: json(out) };
+  };
+  let actualRows = null;
+  const rowListener = e => { if (actualRows) actualRows.push([0,1,2].map(lane => e.detail.lanes.includes(lane))); };
+  events.addEventListener('strikeWarn', rowListener); events.addEventListener('goblinToss', rowListener);
+  try {
+    const signatures = [];
+    for (const seed of seeds) {
+      const baseline = generate(seed, 'spider', false, 20); signatures.push(baseline.signature);
+      ok(baseline.out.some(d => d.type === 'event') && baseline.out.some(d => d.type === 'girder'), '11.4/6 production sample includes road zones and rows');
+      for (const skin of skins) for (const full of [false,true]) for (const batch of [20,260]) {
+        eq(generate(seed, skin, full, batch).signature, baseline.signature, `11.4/6 raw obstacle/zone/coin/all-extra equality seed${seed}/${skin}/${full}/${batch}`);
+      }
+      // Reuse every callback's actual placement history after a previous normal run.
+      baseline.gen.reset(999); baseline.gen.generateUntil(10000);
+      eq(generate(seed, 'hulk', true, 260, baseline.gen).signature, baseline.signature, '11.4/6 previous normal run does not leak extra history');
+      const zones = baseline.out.filter(d => d.type === 'event');
+      eq(json(zones.map(z => z.serial)), json(zones.map((_,i) => i+1)), '11.4/6 stable zone serials');
+    }
+    ok(signatures[3] !== signatures[4], '11.4/6 different local days produce different raw roads');
+
+    // Both inventory-dependent normal chances remain intact, with an unconditional draw.
+    for (const [Type, method, key, cfg] of [[WebPowerup,'_placeCartridge','webCharges',CONFIG.web], [IronSpiderPowerup,'_placeCore','ironCount',CONFIG.iron]]) {
+      const power = Object.assign(Object.create(Type.prototype), { getMaxCharges: () => 3 });
+      const placed = (daily, full) => {
+        game.state[key] = full ? 99 : 0; power._lastPickupD = -Infinity;
+        let draws = 0, count = 0;
+        power[method]({ daily, A:1000, routeFree:[1000,1040], route:1, farFromPickup:()=>true, rng:()=>{draws++;return (cfg.pickupChanceFull+cfg.pickupChance)/2;}, push:()=>count++ });
+        eq(draws,1,'11.4/6 placement draw always consumed'); return count;
+      };
+      eq(placed(false,false),1,'11.4/6 normal empty chance retained'); eq(placed(false,true),0,'11.4/6 normal full chance retained');
+      eq(placed(true,false),1,'11.4/6 daily uses configured empty chance'); eq(placed(true,true),1,'11.4/6 daily full uses same chance');
+    }
+    // The real spawn/remove/collect paths mutate pooled instances, never the raw descriptors.
+    const h = rowHarness(20), raw = generate(1,'spider',false,20).out, before = json(raw);
+    for (const d of raw.filter(d => d.type === 'coin' || d.type === 'car').slice(0,80)) h.ob._spawn(d);
+    ok(h.ob.active.length > 0 && h.ob.coins.length > 0,'11.4/6 real spawn has breakable meshes and coins');
+    for (const o of [...h.ob.active]) h.ob.remove(o);
+    for (const c of h.ob.coins) { c.x = h.player.x; c.z = 0; c.y = .6; }
+    h.ob._collectCoins();
+    eq(h.ob.active.length,0,'11.4/6 actual mesh removal ran'); eq(h.ob.coins.length,0,'11.4/6 actual collection ran');
+    eq(json(raw),before,'11.4/6 broken mesh/collected coin cannot rewrite raw road');
+
+    // Original two-draw algorithm is an independent reference for the shared optional buffer.
+    const reference = (rng, safePrev, aim, d) => {
+      const roll=rng(),pick=rng(),cands=[];
+      if(roll<doubleChance(d)) for(let c=0;c<3;c++) if(c!==aim)cands.push([c!==0,c!==1,c!==2]);
+      if(!cands.length)cands.push([aim===0,aim===1,aim===2]);
+      const deadly=cands[Math.min(cands.length-1,Math.floor(pick*cands.length))];
+      let delta=0;for(let p=0;p<3;p++)if(safePrev[p]){let near=3;for(let c=0;c<3;c++)if(!deadly[c])near=Math.min(near,Math.abs(p-c));delta=Math.max(delta,near);}
+      return {deadly,delta,warn:Math.max(warnAt(d),floorW(delta,d))};
+    };
+    for (const seed of seeds) for (const d of [1200,3000,10000,30000]) for (let aim=0;aim<3;aim++) for(const safePrev of [[true,true,true],[true,false,false],[false,true,true]]) {
+      eq(json(nextRow(createRng(seed),safePrev,aim,d)),json(reference(createRng(seed),safePrev,aim,d)),'11.4/6 normal nextRow exactly matches original');
+    }
+    const chaser = { mode:'away', hunt(){this.hunting=true;}, endHunt(){this.hunting=false;} };
+    const director = new RoadEvents({ player:h.player, obstacles:h.ob, chaser });
+    game.world=h.world;game.halted=false;game.speedOverride=null;game.swing=game.wall=game.web=game.heroSpecials=null;
+    game.state.mode='running';game.state.intro=false;game.state.tracerTime=0;
+    h.player.controlsLocked=false;h.player.y=5;
+    const pool=director.dailyRows, buffers=pool.map(r=>r.deadly);
+    for(const seed of seeds) for(const kind of ['venom','goblin']) {
+      h.ob.seed=seed;game.state.course=Object.freeze({kind:'daily',seed});
+      const zones=[{kind,d:5000,len:1200,serial:1},{kind,d:10000,len:1200,serial:2}];
+      const plans=[];
+      for(const zone of zones) {
+        h.world.distance=zone.d;director._begin(zone);
+        const rng=createRng((seed^0x9e3779b9^Math.imul(zone.serial,0x27d4eb2d))>>>0);
+        const expected=Array.from({length:8},()=>reference(rng,[true,true,true],Math.floor(rng()*3),zone.d));
+        eq(json(pool.map(({deadly,delta,warn})=>({deadly,delta,warn}))),json(expected),'11.4/6 eight prebuilt rows: aim draw then two nextRow draws');
+        eq(director.rng(),rng(),'11.4/6 exactly24 draws per zone, including unplayed rows');
+        for(const row of pool)for(let lane=0;lane<3;lane++) {
+          let delta=3;for(let safe=0;safe<3;safe++)if(!row.deadly[safe])delta=Math.min(delta,Math.abs(lane-safe));
+          ok(row.warn>=floorW(delta,zone.d)-1e-12,'11.4/6 all three starting lanes preserve floorW');
+          ok(row.warn-delta*(CONFIG.laneSwitchTime+CONFIG.events.switchSlack)-CONFIG.events.inputSlack>=.4,'11.4/6 every row retains reaction>=0.4s');
+        }
+        plans.push(json(pool.map(r=>r.deadly)));director._end(true);
+      }
+      // Enter the first zone under a personal power, then reach zone2 normally.
+      director.reset();h.world.distance=zones[0].d;game.heroSpecials={active:true};h.ob.hooks.onEventZone(zones[0]);director.update(0);
+      eq(director.active,null,'11.4/6 personal power still skips zone1');game.heroSpecials=null;
+      h.world.distance=zones[1].d;h.ob.hooks.onEventZone(zones[1]);director.update(0);
+      eq(json(pool.map(r=>r.deadly)),plans[1],'11.4/6 skipping zone1 cannot drift zone2');director._end(true);
+      for(const dt of [1/30,1/60]) for(const speed of [speedAt(zones[1].d),70]) for(let lane=0;lane<3;lane++) {
+        director.reset();h.player.lane=lane;h.player.x=laneX(lane);game.state.speed=speed;h.world.distance=zones[1].d;director._begin(zones[1]);
+        eq(json(pool.map(r=>r.deadly)),plans[1],'11.4/6 player lane/FPS/jet do not enter the daily plan');
+        let played=0; actualRows=[];
+        for(let t=0;t<CONFIG.events[kind].duration+2 && director.active;t+=dt) {
+          h.world.distance+=speed*dt;director.update(dt);played=Math.max(played,director.dailyIndex);
+          if(director.strike)ok(director.strike.warn>=floorW(director.strike.delta,h.world.distance)-1e-3,'11.4/6 real Venom warning safety');
+        }
+        ok(played>0&&played<=8,'11.4/6 production playback consumes a bounded plan');
+        eq(json(actualRows),json(JSON.parse(plans[1]).slice(0,played)),'11.4/6 each actual strike/bomb row matches the same planned deadly prefix for all3 lanes/FPS/jet');actualRows=null;
+        if(director.active)director._end(true);
+        eq(director.dailyRows,pool,'11.4/6 plan pool never replaced');pool.forEach((r,i)=>eq(r.deadly,buffers[i],'11.4/6 deadly buffers reused'));
+      }
+    }
+    // Daily never reads player.lane while planning or choosing a row; normal still aims at it.
+    game.state.course=null;h.ob.seed=1;h.world.distance=1200;game.state.speed=20;
+    const aimed=[];
+    for(let lane=0;lane<3;lane++){director.reset();h.player.lane=lane;director._begin({kind:'venom',d:1200,len:1000});director.t=CONFIG.events.venom.intro;director._venom(0);aimed.push([...director.strike.deadly]);director._end(true);}
+    eq(json(aimed),'[[true,false,false],[false,true,false],[false,false,true]]','11.4/6 normal Venom still aims at the player');
+
+    const curveSource=readFileSync(new URL('../src/curve.js',import.meta.url),'utf8');
+    let randomCalls=0;
+    const curve=runInNewContext(curveSource.replace(/^import .*$/gm,'').replaceAll('export ','')+'\ncurve;',{
+      CONFIG,createRng,speedAt,THREE:{Material:class {},ShaderChunk:{project_vertex:'mvPosition = modelViewMatrix * mvPosition;'},MathUtils:REAL_THREE.MathUtils},
+      Math:Object.assign(Object.create(Math),{random:()=>{randomCalls++;return .37;}}),Float32Array,
+    });
+    const sample=(seed,dt,jet)=>{
+      curve.reset({kind:'daily',seed});const points=[];let at=0;
+      for(let target=0;target<=30000;target+=100){
+        while(at<target){at=Math.min(target,at+(jet?70:speedAt(at))*dt);curve.update(at,jet?70:speedAt(at));}
+        curve.update(target,jet?70:speedAt(target));points.push([curve.bank,...curve.uniforms.curveX.value]);
+      }return json(points);
+    };
+    for(const seed of seeds){
+      const randomBefore=randomCalls;
+      const expected=sample(seed,1/60,false);
+      eq(sample(seed,1/30,false),expected,'11.4/6 curve each100m over30km independent of FPS');
+      eq(sample(seed,1/30,true),expected,'11.4/6 curve each100m over30km independent of jet/lookahead planning');
+      eq(randomCalls,randomBefore,'11.4/6 daily curve never consumes global Math.random');
+      curve.reset();curve.update(0,11);curve.update(900,32);
+      eq(sample(seed,1/60,false),expected,'11.4/6 normal curve history cleared before same daily seed');
+      curve.reset({kind:'daily',seed});curve.update(0,70);
+      const rng=createRng((seed^0x85ebca6b)>>>0);
+      eq(curve._pieces[0].s1,(CONFIG.curve.straightMin+rng()*(CONFIG.curve.straightMax-CONFIG.curve.straightMin))*speedAt(0),'11.4/6 exact curve salt and plan-start speedAt(s0)');
+    }
+    ok(randomCalls>0,'11.4/6 normal curve retains Math.random');
+    eq(sample(seeds[3],1/60,false)===sample(seeds[4],1/60,false),false,'11.4/6 local days have distinct curves');
+    let resetBeforeWorld=false;
+    game.curve={reset(course){eq(course,game.state.course,'11.4/6 explicit curve reset receives sealed context');resetBeforeWorld=true;}};
+    game.systems=[];game.intro=null;game.world={reset(){ok(resetBeforeWorld,'11.4/6 curve reset before world/system generation');}};game.player={reset(){}};
+    game._resetRun(false);
+    console.log('11.4 task6: 11 heroes x empty/full x 20/260m x 6 seeds; 30km curve FPS/jet; 24-draw pooled zone fairness passed');
+  } finally {
+    events.removeEventListener('strikeWarn',rowListener);events.removeEventListener('goblinToss',rowListener);
+    Object.assign(game,saved);Object.assign(game.state,savedState);Object.assign(game.mult,savedMult);globalThis.document=savedDocument;
+  }
+}
+
+// ---------- 11.4 task 7: real clock/camera/rigs, normal-pass capture, every exit ----------
+{
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const { mockCanvas } = await import('./mock-canvas.mjs');
+  const source = name => readFileSync(new URL(`../src/${name}.js`, import.meta.url), 'utf8');
+  let now = 0, slow = false, copyError = false, reduced = false, copies = 0, canvases = 0;
+  class Element extends EventTarget {
+    constructor(tag) { super(); this.tagName = tag; this.style = {}; this.children = []; this.attrs = {}; this.namespaceURI = 'http://www.w3.org/2000/svg'; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    appendChild(n) { this.children.push(n); return n; }
+  }
+  const doc = new EventTarget(); doc.hidden = false; doc.body = new Element('body');
+  doc.createElementNS = (ns, tag) => new Element(tag);
+  doc.createElement = tag => {
+    if (tag !== 'canvas') return new Element(tag);
+    canvases++; const canvas = mockCanvas(), ctx = canvas.getContext('2d');
+    ctx.drawImage = () => { copies++; if (slow) now += 9; if (copyError) throw Error('lost context'); };
+    return canvas;
+  };
+  const savedDocument = globalThis.document; globalThis.document = doc;
+  const names = ['createSpiderman','createHelloKitty','createGwen','createMiles','createRaimi','createMcuSpidey','createIronMan','createPanther','createBatman','createCap','createHulk','createIronSpider'];
+  const models = deathModelModules.map((m, i) => m[names[i]]());
+  globalThis.document = savedDocument;
+  const win = new EventTarget(); win.innerWidth = 390; win.innerHeight = 844; win.matchMedia = () => ({ matches: reduced });
+  const log = [], bus = new EventTarget(), credits = new Set(); let seq = 0;
+  const emit = (name, detail = {}) => { log.push({ name, detail, at: now }); bus.dispatchEvent(new CustomEvent(name, { detail })); };
+  bus.addEventListener('runFinalized', e => credits.add(e.detail.runId));
+  const globals = { CONFIG, THREE: REAL_THREE, emit, events: bus, performance: { now: () => now }, document: doc, window: win, rigOf: deathRigOf };
+  const load = (name, exports, extra = {}) => runInNewContext(source(name).replace(/^import .*$/gm, '').replaceAll('export ', '') + `\n({${exports}});`, { ...globals, ...extra });
+  const { game: g, DEATH_CAUSES: causes, deathCauseForHit: closeCauseForHit } = load('game', 'game,DEATH_CAUSES,deathCauseForHit', {
+    beginRun: () => `task7:${++seq}`, createCourse: () => ({}), getRecords: () => ({ bestScore: 0, bestDistanceM: 0 }),
+    finalizeRun: input => Object.freeze({ ...input, distance: input.distance, status: input.status }),
+  });
+  const { MenuView, CameraRig } = load('camera', 'MenuView,CameraRig', { game: g, curve: { bank: 0, offsetAt: () => 0 } });
+  const { DeathCloser, sampleDeathClose, closeBezier } = load('death-closer', 'DeathCloser,sampleDeathClose,closeBezier', { DEATH_CAUSES: causes });
+  const { Chaser: RealChaser } = load('chaser', 'Chaser', { game:g, deathCauseForHit:closeCauseForHit });
+  const root = new REAL_THREE.Group(); for (const m of models) root.add(m.root);
+  const player = { root, model: models[0], x: 0, y: 0, floorY: 0, override: null, overrideTimer: 0, controlsLocked: false,
+    reset() { this.controlsLocked = false; }, update() {}, handleAction() { throw Error('closed gameplay input'); } };
+  const camera = new REAL_THREE.PerspectiveCamera(60, 390 / 844, .1, 200), rig = new CameraRig(camera);
+  g.camera = camera; g.cameraRig = rig; g.player = player; g.world = { reset() {}, update() {} }; g.tapToStart = false;
+  const chaser = { root: new REAL_THREE.Group(), shadow: new REAL_THREE.Group(), _pickShotSide: () => 1, update() { throw Error('old Chaser clock'); } };
+  chaser.root.position.set(0, 0, 5); g.chaser = chaser;
+  const view = new MenuView(camera, player, Object.fromEntries(models.map((m, i) => [i, m])));
+  const canvas = new Element('canvas'); canvas.width = 780; canvas.height = 1688;
+  g.renderer = { domElement: canvas, getContext: () => ({ isContextLost: () => false }) };
+  const closer = g.deathCloser = new DeathCloser(g, view, doc, win);
+  // Adapter double proves sequence ownership/release, NOT task8's unimplemented real mesh pool.
+  const art = g.deathArt = { available: 47, active: 0, visibleMeshes: 0, acquisitions: 0,
+    acquire() { this.acquisitions++; this.active = 47; this.available = 0; this.visibleMeshes = 2; },
+    update(p) { this.lastPose = p; }, release() { this.available = 47; this.active = this.visibleMeshes = 0; } };
+  let cleanups = 0;
+  g.heroSpecials = { reset() { cleanups++; root.scale.setScalar(.3); camera.fov = 30; } };
+  const p = {}, C = CONFIG.deathClose;
+  const recipe = {
+    freezeMs:120,skipAfterMs:250,skipFadeMs:80,snapshotWidth:768,snapshotHeight:432,slowWidth:512,slowHeight:288,copyBudgetMs:8,
+    fitMin:4.8,fitMargin:.60,fitSide:1.8,fitUp:1.3,fitBack:4.8,firstCameraFraction:.40,fov:60,mouthFov:56,mouthDolly:.35,jawNear:.15,jawFrustum:1.10,mouthBack:.60,
+    lungeGap:.25,lungePitch:-18,meltY:.14,meltXZ:1.35,wobbleWidth:.035,wobbleWaves:6,wobbleRate:.025,wobbleRings:16,gooStart:.25,gooEnd:1.10,gooThickness:.08,
+    wrapEnd:620,hideHero:760,shakeStart:580,shakeEnd:760,shakePeriod:60,armDegrees:25,yawDegrees:6,shakeWidth:.035,
+    tendrils:6,spiralTurns:1.5,spiralRadius:.55,spiralTaper:.10,spiralFloor:.02,spiralHeight:.70,tubeBase:.10,tubeTip:.035,cocoonStart:.72,cocoonExtra:.30,cocoonMargin:.18,
+    jawSnapMs:1080,reducedJawSnapMs:500,salivaFadeMs:1120,teeth:24,toothWidth:.035,toothHeight:.10,salivaStart:.08,salivaEnd:.55,salivaWidthStart:3,salivaWidthEnd:1,salivaAlpha:.65,
+    tongueHeight:.22,eyeY:.08,eyeWidth:.23,eyeHeight:.12,eyeVertices:6,eyeAngle:35,jawOpen:.65,jawClosed:.10,irisRadius:.75,
+    popMs:60,popTurnMs:40,popStart:.78,popPeak:1.04,wordShakeMs:90,wordPeriod:30,wordShakeX:3,wordShakeY:2,holdMs:120,fadeMs:120,
+    reducedWordFadeInMs:60,reducedWordHoldMs:80,reducedWordFadeOutMs:100,font:72,smallFont:68,wordWidth:280,wordHeight:100,starWidth:320,starHeight:180,
+    smallWordWidth:260,smallWordHeight:96,smallStarWidth:296,smallStarHeight:166,smallViewport:360,starPoints:20,outline:4,
+    ink:'#0d0d14',black:'#050509',body:'#14141b',cream:'#fdf7e6',yellow:'#ffd23a',gloss:'#ffffff',rim:'#c4d0ff',teethColor:'#f4f4f6',gum:'#b8283c',mouth:'#5c0a16',mouthDark:'#1d0207',tongue:'#c83b68',
+    gagPeakMs:520,inkStartMs:780,headStarRadius:10,headStarSpacing:24,bubbleWidth:96,bubbleHeight:56,smokeStart:16,smokeEnd:36,gapScale:.55,
+  };
+  for(const [key,value] of Object.entries(recipe))eq(C[key],value,`11.4/7 design recipe ${key}`);
+  assert.deepEqual(C.salivaX,[.20,.40,.60,.80]);assert.deepEqual(C.eyeX,[.16,.61]);assert.deepEqual(C.hornRadii,[12,20,28]);assert.deepEqual(C.smokeColors,['#fdf7e6','#aeb3bf','#6a7180']);checks+=4;
+  const at = (t, low = false) => sampleDeathClose(p, t, low, true, 1.3765, 1.6802);
+  assert.deepEqual(Array.from(C.beats), [0,180,400,780,1200,1500]); assert.deepEqual(Array.from(C.reducedBeats), [0,100,220,380,560,800]); checks += 2;
+  eq(at(0).timeScale, 1, '11.4/7 B1 starts at timeScale1'); eq(at(60).timeScale, .5, '11.4/7 0-120 linear'); eq(at(120).timeScale, 0, '11.4/7 freezes120');
+  for (const [t, beat] of [[179,1],[180,2],[399,2],[400,3],[779,3],[780,4],[1199,4],[1200,5],[1499,5]]) eq(at(t).beat, beat, `11.4/7 beat boundary${t}`);
+  eq(at(400).venomY,.14,'11.4/7 meltY'); eq(at(400).venomXZ,1.35,'11.4/7 meltXZ');
+  eq(at(180).gooRadius,.25*1.3765,'11.4/7 goo start width'); eq(at(400).gooRadius,1.10*1.3765,'11.4/7 goo end width');
+  eq(at(200).wobble,.035*1.3765,'11.4/7 wobble .035W'); eq(at(200).wobblePhase,5,'11.4/7 wobble .025T');
+  eq(at(620).wrap,1,'11.4/7 wrap reaches chest620'); eq(at(780).cocoonHeight,1.6802+.30,'11.4/7 cocoon end');
+  eq(at(759).heroOpacity,1,'11.4/7 visible759'); eq(at(760).heroOpacity,0,'11.4/7 hide760');
+  for (const start of [580,640,700]) { ok(Math.abs(at(start).shake)<1e-12,'11.4/7 shake phase starts0'); ok(Math.abs(at(start+60).shake)<1e-12,'11.4/7 shake phase ends0'); ok(Math.abs(at(start+15).arm-25*Math.PI/180)<1e-12,'11.4/7 shoulder25 degrees'); }
+  eq(at(780).jawGap,.65,'11.4/7 jaw open'); eq(at(1080).jawGap,.10,'11.4/7 jaw .10 at1080'); eq(at(1200).jawGap,0,'11.4/7 jaw sealed1200');
+  eq(at(1080).iris,.75,'11.4/7 iris diagonal .75'); eq(at(1200).black,1,'11.4/7 full black1200'); eq(at(1120).salivaOpacity,0,'11.4/7 saliva fade1120');
+  eq(at(1079).tongue,.22,'11.4/7 tongue.22H'); eq(at(1080).tongue,0,'11.4/7 retract1080');
+  eq(at(1200).wordScale,.78,'11.4/7 pop .78'); eq(at(1240).wordScale,1.04,'11.4/7 pop1.04'); eq(at(1260).wordScale,1,'11.4/7 pop ends60');
+  eq(at(1380).wordOpacity,1,'11.4/7 hold120'); eq(at(1440).wordOpacity,.5,'11.4/7 fade120linear');
+  eq(at(1290).wordShake,0,'11.4/7 word shake ends90'); eq(at(620,true).wordOpacity,1,'11.4/7 reduced fade60'); eq(at(700,true).wordOpacity,1,'11.4/7 reduced hold80'); eq(at(750,true).wordOpacity,.5,'11.4/7 reduced fade100');
+  ok(Math.abs(closeBezier(.5,.4,0,.2,1)-.77556)<.00002,'11.4/7 actual bezier inversion');
+  let savedPose, beforeCredit, beforeCopies;
+  const begin = (cause='venom', low=false, index=0, width=390, height=844, trigger=null) => {
+    reduced=low; doc.hidden=false; win.innerWidth=width;win.innerHeight=height; now+=2000;
+    player.model=models[index]; for (const m of models) m.root.visible=m===player.model;
+    root.position.set(.3,0,0);root.quaternion.identity();root.scale.setScalar(1);
+    rig.owner='run';g.start();rig.resize(width,height);rig.snap(player);rig.setDolly(.7,.2,.1,.5);rig.setTilt(true);rig.kick(.11);
+    savedPose={position:camera.position.clone(),quaternion:camera.quaternion.clone(),fov:camera.fov,aspect:camera.aspect,root:root.position.clone(),scale:root.scale.clone(),
+      scalars:closer.rigKeys.map(k=>rig[k]),vectors:closer.rigVectors.map(e=>rig[e.k].clone())};
+    beforeCredit=credits.size;beforeCopies=copies;
+    if(trigger)trigger();else ok(g.sealDeathCause(cause),'11.4/7 actual death seal');
+    eq(g.state.deathCause,cause,'11.4/7 first accepted cause reaches closer');
+    ok(camera.position.equals(savedPose.position)&&camera.quaternion.equals(savedPose.quaternion)&&camera.fov===savedPose.fov,'11.4/7 C0 unchanged BEFORE normal render');
+    eq(copies,beforeCopies,'11.4/7 no copy before render');
+    g.update(.016);eq(credits.size,beforeCredit+1,'11.4/7 credit before presentation');
+  };
+  const capture=()=>{closer.afterRender(now);eq(copies,beforeCopies+1,'11.4/7 exactly one normal-pass copy');closer.afterRender(now);eq(copies,beforeCopies+1,'11.4/7 second afterRender no copy');};
+  const restored=()=>{
+    eq(closer.active,false,'11.4/7 active0');eq(closer.pendingSnapshot,false,'11.4/7 pending frame0');eq(closer.closerRAF,0,'11.4/7 closerRAF0');eq(rig.owner,'run','11.4/7 camera owner run');
+    ok(camera.position.equals(savedPose.position)&&camera.quaternion.equals(savedPose.quaternion),'11.4/7 restore position/quaternion before next start');
+    eq(camera.fov,savedPose.fov,'11.4/7 restore FOV');eq(camera.aspect,savedPose.aspect,'11.4/7 restore aspect');
+    assert.deepEqual(closer.rigKeys.map(k=>rig[k]),savedPose.scalars,'11.4/7 restore ALL shot/dolly/raise/tilt/kick scalars');checks++;
+    closer.rigVectors.forEach((e,i)=>ok(rig[e.k].equals(savedPose.vectors[i]),'11.4/7 restore shot/look vectors'));
+    ok(root.position.equals(savedPose.root)&&root.scale.equals(savedPose.scale),'11.4/7 restore root');
+    eq(art.available,47,'11.4/7 adapter all47 returned');eq(art.active,0,'11.4/7 adapter active0');eq(art.visibleMeshes,0,'11.4/7 adapter visible0');
+    eq(closer.overlay.layer.hidden,true,'11.4/7 DOM hidden');eq(credits.size,beforeCredit+1,'11.4/7 still one credit');
+  };
+  const tick=t=>{now=closer.startAt+t;closer.update(now);};
+  begin();capture();const score=g.result.score;tick(1499);eq(g.state.lastPageReady,false,'11.4/7 1499notready');tick(1500);eq(g.state.lastPageReady,true,'11.4/7 1500ready');restored();eq(g.result.score,score,'11.4/7 sealed score');
+  eq(log.filter(e=>e.name==='gameover'&&e.detail.cause==='venom').length,1,'11.4/7 one gameover');g.gameOver('bomb');eq(g.state.deathCause,'venom','11.4/7 second gameover0');
+  begin('venomEvent',true);capture();const reducedPose=camera.position.clone(), reducedQ=camera.quaternion.clone();
+  for(let t=0;t<=799;t+=17){tick(t);ok(camera.position.equals(reducedPose)&&camera.quaternion.equals(reducedQ)&&camera.fov===savedPose.fov,'11.4/7 reduced camera0');eq(closer.pose.shake,0,'11.4/7 reduced shake0');eq(closer.pose.arm,0,'11.4/7 reduced arm0');eq(closer.pose.wobble,0,'11.4/7 reduced wobble0');}
+  tick(799);eq(g.state.lastPageReady,false,'11.4/7 reduced799notready');tick(800);eq(g.state.lastPageReady,true,'11.4/7 reduced800ready');restored();
+  for(const skipTime of [0,249,250,779,1080,1380]){
+    begin();capture();tick(skipTime);const accepted=closer.skip(now);eq(accepted,skipTime>=250,`11.4/7 tap${skipTime}`);
+    if(accepted){const n=log.filter(e=>e.name==='gulp'&&e.detail.runId===g.state.runId).length;now+=79;closer.update(now);eq(g.state.lastPageReady,false,'11.4/7 skip79notready');now++;closer.update(now);eq(g.state.lastPageReady,true,'11.4/7 skip80ready');eq(log.filter(e=>e.name==='gulp'&&e.detail.runId===g.state.runId).length,n,'11.4/7 cancelled remaining audio hooks');}else{eq(closer.skipAt,null,'11.4/7 early tap not queued');tick(1500);}
+    restored();
+  }
+  const pointer=(type,id)=>{const e=new Event(type,{cancelable:true});Object.assign(e,{pointerId:id,pointerType:'touch',button:0});win.dispatchEvent(e);};
+  begin();capture();tick(300);pointer('pointerup',1);eq(closer.skipAt,null,'11.4/7 old pointerup ignored');pointer('pointerdown',2);pointer('pointercancel',2);eq(closer.skipAt,null,'11.4/7 cancelled pointer ignored');pointer('pointerdown',3);pointer('pointerup',4);eq(closer.skipAt,null,'11.4/7 other finger ignored');pointer('pointerdown',3);pointer('pointerup',3);ok(closer.skipAt!==null,'11.4/7 fresh down accepted');now+=80;closer.update(now);restored();
+  for(const code of ['Enter','Space']){begin();capture();tick(250);const e=new Event('keydown',{cancelable:true});Object.assign(e,{code,repeat:false});win.dispatchEvent(e);ok(e.defaultPrevented,'11.4/7 keyboard consumed');now+=80;closer.update(now);restored();}
+  for(const exit of ['pause0','hidden120','pagehide','menu','restart','contextloss','directReady']){
+    begin();if(exit!=='pause0')capture();if(exit==='hidden120')tick(120);
+    if(exit==='pause0')g.pause();else if(exit==='hidden120'){doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));}else if(exit==='pagehide')win.dispatchEvent(new Event('pagehide'));else if(exit==='contextloss')canvas.dispatchEvent(new Event('webglcontextlost'));else if(exit==='directReady')g.readyLastPage();else closer.finish(false);
+    restored();
+    if(exit==='menu'||exit==='restart'){
+      let beforeReset=false;g.world.reset=()=>{beforeReset=true;eq(rig.owner,'run','11.4/7 restored before world/start/intro');ok(camera.position.equals(savedPose.position),'11.4/7 C0 before reset');};
+      if(exit==='menu')g.toMenu();else g.restart();ok(beforeReset,'11.4/7 actual reset executes');g.world.reset=()=>{};
+    }
+  }
+  // Every actual rig, cause and viewport: settled camera bounds, C0 and cleanup.
+  for(const cause of Object.keys(causes))for(const [w,h] of [[390,844],[360,740],[844,390]])for(let index=0;index<11;index++){
+    begin(cause,false,index,w,h);const acquisitions=art.acquisitions;capture();tick(400);
+    eq(art.acquisitions-acquisitions,cause==='venom'||cause==='venomEvent'?1:0,'11.4/7 other10 acquire0');
+    if(cause==='venom'||cause==='venomEvent'){
+      camera.updateMatrixWorld(true);const bounds=closer.box;
+      for(let i=0;i<8;i++){const corner=new REAL_THREE.Vector3(i&1?bounds.max.x:bounds.min.x,i&2?bounds.max.y:bounds.min.y,i&4?bounds.max.z:bounds.min.z).project(camera);ok(Math.abs(corner.x)<=.84&&Math.abs(corner.y)<=.84,`11.4/7 projected bounds ${cause}/${index}/${w} ${corner.x},${corner.y}`);}
+      const center=closer.L.clone().project(camera);ok(Math.abs(center.x)<1e-12&&Math.abs(center.y)<1e-12,'11.4/7 L centered');
+    }else{eq(camera.fov,savedPose.fov,'11.4/7 D camera F0');eq(closer.overlay.gag.filter(n=>Number(n.attrs.opacity)>0).length,C.gags[cause][8],'11.4/7 each D gag part count');}
+    tick(1500);restored();
+  }
+  begin();capture();const canvasCount=canvases;for(let i=0;i<17;i++)closer.resize(i%2?844:360,i%2?390:740);eq(canvases,canvasCount,'11.4/7 17resize canvas1');eq(copies,beforeCopies+1,'11.4/7 resize never recaptures');tick(1500);restored();
+  slow=true;begin();capture();ok(closer.slowCopy,'11.4/7 >8ms selects512 next capture');tick(1500);slow=false;
+  begin();capture();eq(closer.snapshot.width,512,'11.4/7 slow fallback512');eq(closer.snapshot.height,288,'11.4/7 slow fallback288');tick(1500);
+  copyError=true;begin('train');capture();eq(closer.snapshotFallback,true,'11.4/7 copy error draws cause fallback');tick(1500);copyError=false;
+  const allocated=canvases;
+  for(let i=0;i<100;i++){begin(i%2?'bomb':'venom');capture();tick(1500);restored();}
+  eq(canvases,allocated,'11.4/7 100replay creates no canvas');ok(cleanups>0,'11.4/7 post-copy power cleanup');
+  for(const low of [false,true]){
+    begin('venom',low);capture();
+    const times=low?[0,100,220,500,560]:[0,180,400,1080,1200],hooks=['venomLunge','venomGoo','venomWrap','jawSnap','gulp'];
+    for(const t of times)tick(t);
+    assert.deepEqual(log.filter(e=>e.detail.runId===g.state.runId&&hooks.includes(e.name)).map(e=>e.name),hooks,'11.4/7 all five sound hooks in order, no caught/gulpClose alias');checks++;
+    assert.deepEqual(log.filter(e=>e.detail.runId===g.state.runId&&hooks.includes(e.name)).map(e=>e.at-closer.startAt),times,'11.4/7 exact sound times');checks++;
+    eq(log.filter(e=>e.detail.runId===g.state.runId&&e.name==='caught').length,0,'11.4/7 old caught sound0');
+    tick(low?800:1500);restored();
+  }
+  for(const cause of Object.keys(C.gags))for(const exit of ['natural','skip','hidden']){
+    begin(cause,true);const acquisitions=art.acquisitions;capture();
+    const rootPose=root.position.clone(),rootScale=root.scale.clone(),rootQ=root.quaternion.clone();
+    tick(300);ok(root.position.equals(rootPose)&&root.scale.equals(rootScale)&&root.quaternion.equals(rootQ),'11.4/7 every D reduced root0');
+    if(exit==='natural'){tick(799);eq(g.state.lastPageReady,false,'11.4/7 every D799notready');tick(800);}
+    else if(exit==='skip'){ok(closer.skip(now),'11.4/7 every D reduced skip');now+=80;closer.update(now);}
+    else{doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));}
+    eq(g.state.lastPageReady,true,'11.4/7 every D reduced/skip/background same ending');eq(art.acquisitions,acquisitions,'11.4/7 every D reduced acquire0');restored();
+  }
+  begin();capture();tick(595);
+  const expectedArm=closer.armL.clone().multiply(new REAL_THREE.Quaternion().setFromAxisAngle(new REAL_THREE.Vector3(0,0,1),25*Math.PI/180));
+  ok(closer.heroRig.shoulderL.quaternion.angleTo(expectedArm)<1e-7,'11.4/7 actual shoulder local z flail25');
+  tick(780);ok(closer.heroRig.shoulderL.quaternion.angleTo(closer.armL)<1e-7,'11.4/7 shoulder pose restored780');
+  // Old event/Off callbacks may still arrive synchronously after sealing.
+  const road=source('road-events'),release=road.slice(road.indexOf('  _releaseDolly() {'),road.indexOf('\n  _goblin(dt)'));
+  const oldEvent=runInNewContext(`new class { ${release} }`,{game:g,V:CONFIG.events.venom});oldEvent.cameraRig=rig;oldEvent.dollyOwned=true;
+  const dollyBefore=rig._dollyTo;oldEvent._releaseDolly();eq(rig._dollyTo,dollyBefore,'11.4/7 stale event dolly release0');eq(oldEvent.dollyOwned,false,'11.4/7 stale dolly ownership consumed');
+  const specialSource=source('powerups/hero-specials'),offSource=specialSource.slice(specialSource.indexOf('  deactivate(expired = false) {'),specialSource.indexOf('\n  reset() {',specialSource.indexOf('  deactivate(expired = false) {')));
+  const oldSpecial=runInNewContext(`new class { ${offSource} }`,{game:g});oldSpecial.active=true;oldSpecial.deactivate(true);eq(oldSpecial.active,true,'11.4/7 late specialOff cannot mutate closed rig');
+  const ironSource=source('powerups/ironspider'),suitOff=ironSource.slice(ironSource.indexOf('  _suitOff(withEvent) {'),ironSource.indexOf('\n  // Front crash or Venom catch'));
+  const oldIron=runInNewContext(`new class { ${suitOff} }`,{game:g});oldIron.active=true;oldIron._suitOff(true);eq(oldIron.active,true,'11.4/7 late ironOff cannot mutate closed rig');
+  tick(1500);restored();
+  begin();capture();tick(180);
+  ok(camera.position.distanceTo(savedPose.position.clone().lerp(closer.C1,.4))<1e-12,'11.4/7 B1 camera reaches40percent at180');
+  eq(camera.fov,savedPose.fov+(60-savedPose.fov)*.4,'11.4/7 B1 FOV40percent');
+  tick(400);const c1=camera.position.clone();eq(camera.fov,60,'11.4/7 B3 FOV60');
+  tick(1080);ok(Math.abs(camera.position.distanceTo(c1)-.35)<1e-12,'11.4/7 mouth dolly.35m');eq(camera.fov,56,'11.4/7 mouth FOV56');
+  eq(closer.pose.jawDistance,.25,'11.4/7 jaws near+.15');ok(Math.abs(closer.pose.jawHeight-2*.25*Math.tan(56*Math.PI/360)*1.10)<1e-12,'11.4/7 jaw frustum1.10');eq(closer.pose.mouthBack,.60,'11.4/7 inner plane.60');
+  tick(1500);restored();
+  for(const [w,h,font,ww,wh,sw,sh] of [[390,844,72,280,100,320,180],[360,740,68,260,96,296,166],[844,390,72,280,100,320,180]]){
+    begin('venom',false,0,w,h);capture();tick(1200);
+    eq(closer.overlay.word.style.fontSize,`${font}px`,'11.4/7 viewport font');eq(closer.overlay.word.style.width,`${ww}px`,'11.4/7 viewport word width');eq(closer.overlay.word.style.height,`${wh}px`,'11.4/7 viewport word height');
+    eq(closer.overlay.punch.style.width,`${sw}px`,'11.4/7 viewport star width');eq(closer.overlay.punch.style.height,`${sh}px`,'11.4/7 viewport star height');
+    const points=closer.overlay.punch.children[0].attrs.points.trim().split(' ');eq(points.length,40,'11.4/7 twenty outer star tips');eq(closer.overlay.word.textContent,'GULP!','11.4/7 Venom word');tick(1500);restored();
+  }
+  chaser.mode='away';
+  begin('train',false,0,390,844,()=>RealChaser.prototype.catchPlayer.call(chaser,'train'));capture();eq(chaser.mode,'away','11.4/7 installed closer bypasses legacy catch/lunge/caught');tick(1500);restored();
+  chaser.hooks={absorbCatch:()=>false};chaser.spare=0;chaser.catchPlayer=cause=>RealChaser.prototype.catchPlayer.call(chaser,cause);
+  for(const [cause,hit] of [['venom',{kind:'side',obstacle:{type:'low'}}],['venomEvent',{kind:'side',obstacle:{type:'event',source:'venom'}}],['bomb',{kind:'side',obstacle:{type:'event',source:'goblin'}}]]){
+    chaser.mode='away';
+    begin(cause,false,0,390,844,()=>{RealChaser.prototype.onStumble.call(chaser,hit);eq(g.state.runClosing,false,'11.4/7 first actual side hit closer0');RealChaser.prototype.onStumble.call(chaser,hit);});
+    capture();tick(1500);restored();
+  }
+  for(const cause of ['gap','unknown']){begin(cause,false,0,390,844,()=>g.gameOver(cause==='unknown'?undefined:cause));eq(g.state.lastPageReady,false,'11.4/7 direct/fallback gameOver waits for closer');capture();tick(1500);restored();}
+  const expectedGags={train:[.8,.25,0,0,0,.18,-.12,0,2,null],wagon:[.8,.25,0,0,0,.18,-.12,0,2,null],car:[.6,.15,0,0,.08,.12,0,-.10,3,'horn'],barrier:[0,.20,0,0,.18,0,-.20,0,1,null],overhead:[0,0,.25,0,-.12,0,.10,0,3,'tap'],gap:[0,3.2,4.8,0,-1.4,0,0,0,1,'fall'],gate:[0,0,.25,0,-.12,0,.10,0,3,'ding'],girder:[.4,0,0,-.20,0,0,0,.15,2,'tap'],bomb:[0,0,.35,0,0,0,0,.20,4,null],unknown:[0,0,0,0,0,0,0,0,1,'tap']};
+  assert.deepEqual(C.gags,expectedGags,'11.4/7 independent ten-cause D recipe');checks++;
+  for(const [cause,a] of Object.entries(expectedGags)){
+    begin(cause);capture();tick(179);ok(camera.position.equals(savedPose.position),'11.4/7 every D1 camera C0');
+    tick(520);ok(Math.abs(root.position.x-savedPose.root.x-a[3])<1e-12&&Math.abs(root.position.y-savedPose.root.y-a[4])<1e-12&&Math.abs(root.position.z-savedPose.root.z-a[5])<1e-12,'11.4/7 every D2 hero peak displacement');
+    ok(Math.abs(root.rotation.x-a[6])<1e-12,'11.4/7 every D2 hero pitch');ok(Math.abs(root.rotation.y-a[7])<1e-12,'11.4/7 every D2 hero yaw');
+    tick(780);if(cause==='barrier'){ok(Math.abs(root.position.y-savedPose.root.y)<1e-12,'11.4/7 barrier D3 returns780');ok(root.rotation.x===0,'11.4/7 barrier pitch returns780');}
+    tick(781);ok(Number(closer.overlay.edges[0].attrs.d.match(/V([\d.e+-]+)/)[1])<win.innerHeight*.001,'11.4/7 ink edge starts at viewport boundary without a jump');
+    tick(1500);restored();
+  }
+  // Real shared FOV callback is cancelled, not deferred until the next intro.
+  let callbacks=0;const vfx=source('vfxCore');
+  const fov=runInNewContext(vfx.slice(vfx.indexOf('let activeFovTween = null;'),vfx.indexOf('export function triggerCameraShake')).replaceAll('export ', '')+'\n({triggerCameraFov,updateCameraFov});',{THREE:REAL_THREE,game:g,events:bus});
+  g.state.runClosing=false;fov.triggerCameraFov(camera,20,.1,()=>callbacks++);emit('runClosing');g.state.runClosing=true;fov.updateCameraFov(1);g.state.runClosing=false;fov.updateCameraFov(1);eq(callbacks,0,'11.4/7 stale FOV callback never reaches new intro');
+  const specials=source('powerups/hero-specials');ok(/update\(dt\) \{\s*if \(game.state.runClosing\) return;\s*updateVfx/.test(specials),'11.4/7 guard BEFORE scale/FOV');
+  const main=source('main');eq((main.match(/setAnimationLoop\(/g)||[]).length,1,'11.4/7 single main loop');ok(!source('death-closer').includes('requestAnimationFrame('),'11.4/7 no closer rAF');
+  ok(source('ui').includes('(game.deathCloser ? 0 : OVER_DELAY_MS)'),'11.4/7 legacy750 delay0 in production');
+  console.log('11.4 task7: 12 causes x 3 viewports x 11 REAL rigs; exact clock/skip/normal-copy/restore/100 replay passed (art pool is an adapter double; task8 pending)');
 }
 
 console.log(`OK ${checks} checks`);

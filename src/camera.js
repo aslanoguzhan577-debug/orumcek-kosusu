@@ -150,6 +150,7 @@ export class MenuView {
 export class CameraRig {
   constructor(camera) {
     this.camera = camera;
+    this.owner = 'run';
     this.x = 0;
     this.refY = 0;          // damped floor/jump height the camera rides on
     this.scale = 1;         // offset multiplier from the portrait fit
@@ -173,13 +174,16 @@ export class CameraRig {
     this.raise = this._raiseTo = 0;
     this._dollyTime = this._dollyDuration = 0;
     this._kick = 0;
+    this._dollyFrom = this._followFrom = this._raiseFrom = 0;
   }
 
   kick(metres) {
+    if (this.owner === 'close') return;
     this._kick += metres;
   }
 
   setDolly(back = 0, follow = 0, raise = 0, seconds = this.raise || this._raiseTo ? 0.5 : 0) {
+    if (this.owner === 'close') return;
     this._dollyFrom = this.dolly;
     this._followFrom = this._follow;
     this._raiseFrom = this.raise;
@@ -191,11 +195,13 @@ export class CameraRig {
   }
 
   setTilt(on) {
+    if (this.owner === 'close') return;
     this._tiltOn = on;
   }
 
   // instant = jump straight into the shot (no blend), e.g. the intro clip driving the camera
   setShot(position, lookAt, instant = false) {
+    if (this.owner === 'close') return;
     this._shotOn = true;
     if (instant) this.shotBlend = 1;
     this._shotPos.copy(position);
@@ -203,10 +209,12 @@ export class CameraRig {
   }
 
   clearShot() {
+    if (this.owner === 'close') return;
     this._shotOn = false;
   }
 
   resize(width, height) {
+    if (this.owner === 'close') return;
     const c = CONFIG.camera;
     const cam = this.camera;
     const aspect = width / Math.max(1, height);
@@ -246,6 +254,7 @@ export class CameraRig {
 
   // Jump straight to the target (run start).
   snap(player) {
+    if (this.owner === 'close') return;
     this.block = 0;
     this.x = player.x * this.follow;
     this.refY = player.floorY;
@@ -259,12 +268,14 @@ export class CameraRig {
   }
 
   shake(strength = 0.15, seconds = 0.3) {
+    if (this.owner === 'close') return;
     this._shakeStrength = Math.max(this._shakeStrength, strength);
     this._shakeDuration = Math.max(seconds, 0.01);
     this._shakeTime = this._shakeDuration;
   }
 
   update(dt, player) {
+    if (this.owner === 'close') return;
     const c = CONFIG.camera;
     const kx = 1 - Math.exp(-c.dampX * dt);
     const ky = 1 - Math.exp(-c.dampY * dt);

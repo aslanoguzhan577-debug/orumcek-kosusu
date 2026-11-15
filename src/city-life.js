@@ -97,6 +97,7 @@ export function createCityLife(game, glyphs, cityShift) {
   };
   reset();
   return {
+    get snowVisible() { return weatherKind === 'snow' && forecast.kind === 'snow' && forecast.k > 0 && celebration.kind !== 'tape' && weather.visible && weather.count > 0; },
     meshes, up, down, steam, weather, sparks, airship, banner, puffs, birds, pieces, shells, celebration, reset,
     update(dt, d = game.world.distance + cityShift) {
       if (game.state.mode !== 'running' || game.halted) return;

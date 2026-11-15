@@ -177,6 +177,8 @@
             <input id="m-name" type="text" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Adını yaz">
           </label>
           <div class="bestline">EN İYİ SKOR <b id="m-best">0</b><small id="m-bestname"></small></div>
+          <div class="bestline">EN UZUN MESAFE <b id="m-distance">0 m</b></div>
+          <p id="m-record-status" class="record-status" role="status"></p>
           <button id="b-play" class="btn big" type="button">OYNA!</button>
           <div class="menu-tiles">
             <button id="b-skin" class="btn tile blue" type="button"><svg class="svg-ico" aria-hidden="true"><use href="#i-spider"/></svg>KARAKTER</button>
@@ -260,6 +262,14 @@
           <div class="o-board">
             <h3>EN İYİ 5</h3>
             <ol class="top5" id="o-list"></ol>
+            <p id="o-distance-best" class="record-status"></p>
+            <p id="o-record-status" class="record-status" role="status"></p>
+            <details class="record-archive"><summary>TÜM SAYILAR</summary>
+              <div id="record-archive-list"></div>
+              <label for="record-export">KAYITLARINI KOPYALA</label>
+              <textarea id="record-export" readonly aria-label="Bütün rekor arşivi"></textarea>
+              <button id="b-record-select" class="btn blue" type="button">METNİ SEÇ</button>
+            </details>
           </div>
         </div>
         <div class="btns">

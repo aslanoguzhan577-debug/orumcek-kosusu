@@ -12,6 +12,8 @@
 import { game } from './game.js';
 import { emit, events } from './events.js';
 import { createRng } from './patterns.js';
+import { pendingRun } from './run-results.js';
+import { initAlbum, commitAlbum } from './album.js';
 
 const KEY = 'spidey.missions';
 const PER_SET = 3;
@@ -113,9 +115,9 @@ function defaults() {
 }
 
 // null = broken save (bad numbers). Invalid mission records keep set + level, new missions.
-function load() {
+function load(source) {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY));
+    const s = source === undefined ? JSON.parse(localStorage.getItem(KEY)) : source;
     if (!Number.isInteger(s.set) || s.set < 1) return null;
     if (!Number.isInteger(s.level) || s.level < 0 || s.level > s.set - 1) return null;
     const stale = () => ({ set: s.set, level: Math.min(s.level, MAX_BASE - 1), items: makeSet(s.set) });
@@ -139,6 +141,19 @@ function load() {
 }
 
 export const missions = load() || defaults();
+const recovered = load(pendingRun()?.missionState || null);
+if (recovered) {
+  if (recovered.set > missions.set) {
+    missions.set = recovered.set;
+    missions.items = recovered.items;
+  } else if (recovered.set === missions.set) {
+    for (const it of missions.items) {
+      const old = recovered.items.find(old => old.id === it.id && old.goal === it.goal);
+      if (old) { it.progress = Math.max(it.progress, old.progress); it.done ||= old.done; }
+    }
+  }
+  missions.level = Math.max(missions.level, recovered.level);
+}
 
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(missions)); } catch (e) { /* private mode etc. */ }
@@ -148,15 +163,55 @@ function applyBase() {
   game.mult.base = Math.min(MAX_BASE, 1 + missions.level);
 }
 
+let runItems = [];
+function capture() {
+  for (const it of missions.items) {
+    let row;
+    for (const saved of runItems) if (saved.set === missions.set && saved.id === it.id) { row = saved; break; }
+    if (!row) {
+      row = { set: missions.set, id: it.id, goal: it.goal, start: it.progress, end: it.progress, done: it.done };
+      runItems.push(row);
+    }
+    row.end = it.progress;
+    row.done = row.done || it.done;
+  }
+}
+
+function measure() {
+  const st = game.state;
+  const items = missions.items;
+  for (const it of items) {
+    const read = MEASURED[it.id];
+    if (!read || it.done) continue;
+    const v = read(st);
+    if (Math.floor(v) === it.progress) continue;
+    const done = reach(items, it.id, v);
+    if (done.length) onDone(done);
+  }
+  capture();
+}
+
+game.runMissions = {
+  begin() { runItems = []; capture(); },
+  measure,
+  snapshot() { capture(); return runItems.map(row => ({ ...row })); },
+  state() { return { ...missions, items: missions.items.map(it => ({ ...it })) }; },
+  text: missionText,
+  persist,
+};
+
 function onDone(done) {
+  capture(); // the completed set must survive completeSet replacing its items
   for (const it of done) emit('missionDone', { id: it.id, text: missionText(it.id, it.goal) });
   const up = completeSet(missions);
+  capture();
   applyBase();
   persist();
   if (up) emit('missionSet', up);
 }
 
 function bump(ids, by) {
+  capture();
   const items = missions.items; // the whole event counts into the set that is open now
   const done = [];
   for (const id of ids) done.push(...count(items, id, by));
@@ -212,13 +267,14 @@ events.addEventListener('stumble', () => { stumbleAt = game.state.distance; });
 events.addEventListener('gameover', persist);
 events.addEventListener('pause', persist);
 // Every way a run ends writes the save: gameover, pause, the next run / menu (reset() below) and a
-// page that is hidden or closed. game.toMenu() emits no event of its own.
+// page that is hidden or closed. The game also flushes after its final score calculation.
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
 }
 if (typeof window !== 'undefined') window.addEventListener('pagehide', persist);
 
 applyBase();
+game.album = initAlbum(missions.level, game.mult.base, game) || { commit: commitAlbum };
 
 game.addSystem({
   reset() {
@@ -227,15 +283,6 @@ game.addSystem({
     for (const it of missions.items) if (!it.done && BY_ID.get(it.id).onerun) it.progress = 0;
   },
   update() {
-    const st = game.state;
-    const items = missions.items; // a finished set is swapped out; its leftovers are all done
-    for (const it of items) {
-      const measure = MEASURED[it.id];
-      if (!measure || it.done) continue;
-      const v = measure(st);
-      if (Math.floor(v) === it.progress) continue;
-      const done = reach(items, it.id, v);
-      if (done.length) onDone(done);
-    }
+    if (!game._updating) measure(); // in a real frame, measure after the score formula
   },
 });

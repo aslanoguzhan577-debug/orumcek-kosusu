@@ -69,6 +69,7 @@ const { createBlackPantherSkill, VIBRANIUM_SVG_ICON } = await import('../src/pow
 const { createSpiderman2002Skill, SLINGSHOT_SVG_ICON } = await import('../src/powerups/skillSpiderman2002.js');
 const { game } = await import('../src/game.js');
 const { CONFIG } = await import('../src/config.js');
+const runState = game.state;
 
 // ------------------------------------------------------------------ TEST RUNNER
 let totalAssertions = 0;
@@ -497,6 +498,117 @@ console.log('\n--- 4. REGRESSION AUDIT ACROSS ALL HEROES & SYSTEMS ---');
   for (const item of icons) {
     check(`${item.hero} SVG icon is non-empty string`, typeof item.icon === 'string' && item.icon.length > 50);
     check(`${item.hero} SVG contains <svg and </svg>`, item.icon.includes('<svg') && item.icon.includes('</svg>'));
+  }
+}
+
+// ------------------------------------------------------------------ 11.4 TASK 1
+console.log('\n--- 11.4/1: ABSORB ORDER AND EXPIRY BEFORE DEATH SEAL ---');
+{
+  const { readFile } = await import('node:fs/promises');
+  const { runInNewContext } = await import('node:vm');
+  const { Obstacles } = await import('../src/obstacles.js');
+  const { Chaser } = await import('../src/chaser.js');
+  const { IronSpiderPowerup } = await import('../src/powerups/ironspider.js');
+  const { events } = await import('../src/events.js');
+  const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+  const wiring = main.slice(main.indexOf('obstacles.hooks.onFrontHit ='), main.indexOf('player.hooks.onDoubleAction ='));
+  const env = createTestEnv('cap');
+  game.state = runState;
+  const { player, scene, cameraRig } = env;
+  player.bounceBack = () => {};
+  player.useModel = model => { player.model = model; };
+  const obstacles = Object.assign(Object.create(Obstacles.prototype), {
+    player, active: [], hooks: {}, _hitPos: new THREE.Vector3(), _sideHitTimer: 0, _graceTimer: 0,
+  });
+  const chaser = new Chaser(scene, player, obstacles, { root: new THREE.Group(), setState() {}, update() {} });
+  const install = (special, armor) => runInNewContext(wiring, { obstacles, chaser, web: { heroSpecials: special }, iron: armor });
+  const reset = () => {
+    Object.assign(runState, { mode: 'running', deathCause: null, intro: false, score: 0, coins: 0, distance: 0 });
+    game.halted = false; game.player = player; game.cameraRig = cameraRig;
+    obstacles._sideHitTimer = obstacles._graceTimer = 0;
+    chaser.reset();
+  };
+  for (const skin of ['spider', 'kitty', 'gwen', 'miles', 'raimi', 'mcu', 'ironman', 'panther', 'batman', 'cap', 'hulk']) {
+    game.skin = skin;
+    for (const kind of ['front', 'side', 'catch']) {
+      reset();
+      const order = [], hit = { kind, obstacle: { type: 'train' } };
+      const special = { active: true, absorbHit(value) { order.push(['special', value]); return true; } };
+      const armor = { _absorb(value) { order.push(['armor', value]); return true; } };
+      install(special, armor);
+      const call = () => kind === 'front' ? obstacles.hooks.onFrontHit(hit) : kind === 'side' ? obstacles.hooks.onSideHit(hit) : chaser.hooks.absorbCatch();
+      checkEqual(`${skin}/${kind}: active special absorbs first`, call(), true);
+      checkEqual(`${skin}/${kind}: armor not called after special`, order.map(x => x[0]).join(), 'special');
+      checkEqual(`${skin}/${kind}: same hit (legacy catch has no hit)`, order[0][1], kind === 'catch' ? undefined : hit);
+      special.active = false; order.length = 0;
+      checkEqual(`${skin}/${kind}: armor only at front/catch`, call(), kind !== 'side');
+      checkEqual(`${skin}/${kind}: inactive special skipped`, order.map(x => x[0]).join(), kind === 'side' ? '' : 'armor');
+      checkEqual(`${skin}/${kind}: absorb hooks alone never seal`, runState.deathCause, null);
+    }
+  }
+  const deaths = [], onDeath = e => deaths.push(e.detail);
+  events.addEventListener('gameover', onDeath);
+  for (const power of ['special', 'armor']) for (const order of ['expiry-before-hit', 'hit-before-expiry']) {
+    reset(); deaths.length = 0;
+    const special = env.heroSpecials;
+    Object.assign(special, { active: power === 'special', mode: 'cap', timeRemaining: 0.001 });
+    special.obstacles = obstacles;
+    const armor = Object.assign(Object.create(IronSpiderPowerup.prototype), {
+      active: power === 'armor', player, obstacles, normalModel: player.model, ironModel: {},
+    });
+    game.state.ironTime = 0.001;
+    install(special, armor);
+    const expire = () => power === 'special' ? special.update(0.01) : armor.update(0.01);
+    if (order === 'expiry-before-hit') expire();
+    obstacles._hit('front', { type: 'train' });
+    if (order === 'hit-before-expiry') expire();
+    const expected = order === 'expiry-before-hit' ? 'train' : null;
+    checkEqual(`${power}/${order}: first accepted death only`, runState.deathCause, expected);
+    checkEqual(`${power}/${order}: absorb means no catch/closer`, game.halted, expected !== null);
+    if (expected) game.gameOver();
+    checkEqual(`${power}/${order}: exactly one death or none`, deaths.length, expected ? 1 : 0);
+    special.active = false;
+  }
+  events.removeEventListener('gameover', onDeath);
+}
+
+// 11.4 task3: inspect actual wallet writes with old/current saves and failed atomic commits.
+{
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const { runNumber, validRunId } = await import('../src/run-results.js');
+  const source = readFileSync(new URL('../src/shop.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '').replaceAll('export ', '');
+  const wk = 'orumcek_kosusu_save';
+  for (const format of ['ff62388', 'current']) {
+    const fixture = { totalCoins:10000, upgrades:{magnet:25,spiderSense:25,ironSpider:20,heroSpecial:20,bugle:12,spring:20,swing:16,decoy:20,wall:15,tracer:20},
+      bankedHeroCharge:7, jetStarts:3, flashBoosters:9, extra:{keep:'raw'} };
+    if (format === 'current') { fixture.lastRunCreditId='v1:4'; fixture.coverPaid=[2,2,99,'3','__proto__']; }
+    const saved=new Map([[wk,JSON.stringify(fixture)],['spidey.iron','4'],['orumcek_kosusu_iron_count','4'],['spidey.daily.v1','{"v":2,"keep":"daily raw"}'],['spidey.records.v1','{"v":2,"keep":"record raw"}']]);
+    const originals=new Map(saved), writes=[];
+    let blocked=false;
+    const globals={ CONFIG, events:new EventTarget(), pendingRun:()=>null, runNumber,validRunId,
+      localStorage:{getItem:k=>saved.get(k)??null,setItem(k,v){if(blocked)throw Error('quota');saved.set(k,v);writes.push([k,JSON.parse(v)]);}},
+      readGifts:()=>({}),GIFT_SKINS:[],giftEligible:()=>false,GIFT_KEY:'spidey.gifts' };
+    const reload=()=>runInNewContext(source+'\n({creditCover,getCoverLedger,getPlayerData});',{...globals,events:new EventTarget()});
+    const shop=reload(); blocked=true;
+    checkEqual(`${format}: reward applied in session once`,shop.creditCover(3,250),true);
+    checkEqual(`${format}: retry never applies reward twice`,shop.creditCover(3,250),false);
+    checkEqual(`${format}: memory wallet survives quota`,shop.getPlayerData().totalCoins,10250);
+    checkEqual(`${format}: failed write preserves old wallet bytes`,saved.get(wk),originals.get(wk));
+    checkEqual(`${format}: failed payment not declared durable`,shop.getCoverLedger().durable.includes(3),false);
+    blocked=false;shop.creditCover(3,250);
+    checkEqual(`${format}: exactly one atomic wallet write`,writes.length,1);
+    checkEqual(`${format}: wallet writer uses existing key`,writes[0][0],wk);
+    checkEqual(`${format}: same JSON includes coins`,writes[0][1].totalCoins,10250);
+    checkEqual(`${format}: same JSON includes paid ledger`,writes[0][1].coverPaid.includes(3),true);
+    for(const key of ['upgrades','bankedHeroCharge','jetStarts','flashBoosters','extra']) checkEqual(`${format}: ${key} preserved`,JSON.stringify(writes[0][1][key]),JSON.stringify(fixture[key]));
+    checkEqual(`${format}: validator whitelists and deduplicates paid`,JSON.stringify(writes[0][1].coverPaid),format==='current'?'[2,3]':'[3]');
+    const again=reload();again.creditCover(3,250);
+    checkEqual(`${format}: reload reward zero`,again.getPlayerData().totalCoins,10250);
+    for(const key of ['spidey.iron','orumcek_kosusu_iron_count','spidey.daily.v1','spidey.records.v1']) checkEqual(`${format}: ${key} byte-equivalent`,saved.get(key),originals.get(key));
+    const secondTab=reload();shop.creditCover(4,500);secondTab.creditCover(4,500);
+    checkEqual(`${format}: other tab re-reads paid before credit`,JSON.parse(saved.get(wk)).totalCoins,10750);
+    checkEqual(`${format}: second tab cannot discard other paid issues`,JSON.stringify(JSON.parse(saved.get(wk)).coverPaid),format==='current'?'[2,3,4]':'[3,4]');
   }
 }
 

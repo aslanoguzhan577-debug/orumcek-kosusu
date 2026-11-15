@@ -3,8 +3,9 @@ import { Vector3 } from 'three';
 import { game } from './game.js';
 import { events, emit } from './events.js';
 import { createRng } from './patterns.js';
-import { nextRow, nearestSafe, warnAt, restAt, rewardFor } from './event-logic.js';
+import { nextRow, nearestSafe, warnAt, restAt, floorW, rewardFor } from './event-logic.js';
 import { laneX } from './world.js';
+import { planDailyRows } from './daily-course.js';
 
 const E = CONFIG.events, V = E.venom, G = E.goblin;
 
@@ -17,6 +18,7 @@ export class RoadEvents {
     this.art = art;
     this.whips = Array.from({ length: 4 }, () => ({ lane: 1, at: -Infinity, impact: -Infinity }));
     this.rows = Array.from({ length: 8 }, () => ({ D: 0, deadly: [false, false, false], warn: 0, hit: false, done: true }));
+    this.dailyRows = Array.from({ length: 8 }, () => ({ deadly: [false, false, false], delta: 0, warn: 0, left: 0, phase: 'warn', hit: false }));
     this.bombs = Array.from({ length: 8 }, () => ({ lane: 0, D: 0, fly: 0, from: new Vector3(), live: false }));
     this.safePrev = [true, true, true];
     this.hand = new Vector3();
@@ -37,6 +39,8 @@ export class RoadEvents {
     this.active = null;
     this.zone = null;
     this.strike = null;
+    this.daily = false;
+    this.dailyIndex = 0;
     this.t = this.cooldown = this.hits = this.dodged = 0;
     this.outroAt = null;
     for (const whip of this.whips) whip.at = whip.impact = -Infinity;
@@ -63,6 +67,11 @@ export class RoadEvents {
   }
 
   _begin(zone) {
+    this.daily = game.state.course?.kind === 'daily';
+    this.dailyIndex = 0;
+    if (this.daily) {
+      this.rng = planDailyRows(this.obstacles.seed, zone, this.dailyRows);
+    }
     this.active = zone;
     this.t = this.cooldown = this.hits = this.dodged = 0;
     this.strike = null;
@@ -121,12 +130,18 @@ export class RoadEvents {
     if (this.t >= 0.25 && this.t - dt < 0.25) for (let lane = 0; lane < 3; lane++) this.art.warnings?.hide(lane);
     if (this.t >= 0.9 && this.outroAt == null) this.chaser.pose = 'reach';
     if (this.cooldown > 0) this.cooldown -= dt;
-    if (!this.strike && this.t >= V.intro && this.cooldown <= 0 && this.t < V.duration - V.outro) {
-      const lane = this.player.lane;
-      const row = nextRow(this.rng, [lane === 0, lane === 1, lane === 2], lane, d);
+    if (!this.strike && this.t >= V.intro && this.cooldown <= 0 && this.t < V.duration - V.outro
+      && (!this.daily || this.dailyIndex < this.dailyRows.length)) {
+      const lane = this.daily ? 0 : this.player.lane;
+      const row = this.daily ? this.dailyRows[this.dailyIndex] : nextRow(this.rng, [lane === 0, lane === 1, lane === 2], lane, d);
+      if (this.daily) row.warn = Math.max(row.warn, warnAt(d), floorW(row.delta, d));
       // A double may require a longer warning than the base tempo; fit that actual warning.
       if (V.duration - V.outro - this.t >= row.warn + V.slamTime) {
-        this.strike = { ...row, left: row.warn, phase: 'warn', hit: false };
+        if (this.daily) {
+          this.dailyIndex++;
+          row.left = row.warn; row.phase = 'warn'; row.hit = false;
+          this.strike = row;
+        } else this.strike = { ...row, left: row.warn, phase: 'warn', hit: false };
         for (let lane = 0; lane < 3; lane++) if (row.deadly[lane]) {
           const first = lane === 0 ? 0 : lane === 2 ? 2 : this.whips[0].impact < this.whips[2].impact ? 0 : 2;
           const i = this.whips[first].impact <= this.whips[first + 1].impact ? first : first + 1;
@@ -152,7 +167,7 @@ export class RoadEvents {
           for (let lane = 0; lane < 3; lane++) {
             if (!s.deadly[lane]) continue;
             if (Math.abs(this.player.x - laneX(lane)) < E.laneHalf && this.player.y < E.hitHeight && !this.obstacles.graced) {
-              if (this.obstacles.eventHit(laneX(lane))) {
+              if (this.obstacles.eventHit(laneX(lane), 'venom')) {
                 s.hit = true;
                 this.hits++;
                 emit('strikeHit', { position: this._position(0.8) });
@@ -194,7 +209,7 @@ export class RoadEvents {
   }
 
   _releaseDolly() {
-    if (this.dollyOwned && !game.wall?.active && !(game.heroSpecials?.active && game.heroSpecials.mode === 'raimi')
+    if (!game.state.runClosing && this.cameraRig?.owner !== 'close' && this.dollyOwned && !game.wall?.active && !(game.heroSpecials?.active && game.heroSpecials.mode === 'raimi')
       && (this.cameraRig._dollyTo == null || this.cameraRig._dollyTo === V.dolly)) this.cameraRig.setDolly(0, 0, 0, 0.5);
     this.dollyOwned = false;
   }
@@ -225,16 +240,18 @@ export class RoadEvents {
       if (!nearest || row.D < nearest.D) nearest = row;
       if (!row.hit && z >= -G.blastAhead && this.player.y < E.hitHeight && !this.obstacles.graced) {
         for (let lane = 0; lane < 3; lane++) if (row.deadly[lane] && Math.abs(this.player.x - laneX(lane)) < E.laneHalf) {
-          if (this.obstacles.eventHit(laneX(lane))) { row.hit = true; this.hits++; this.art.goblin?.setState('laugh'); }
+          if (this.obstacles.eventHit(laneX(lane), 'goblin')) { row.hit = true; this.hits++; this.art.goblin?.setState('laugh'); }
           break;
         }
       }
       if (game.halted) { this._end(true); return; }
     }
     if (nearest) this._sense(nearest.deadly, (nearest.D - d) / speed);
-    if (this.t >= this.nextToss && this.nextToss <= G.duration - G.outro - G.lead) {
-      const aim = this.safePrev[this.player.lane] ? this.player.lane : nearestSafe(this.safePrev.map((safe) => !safe), this.player.lane);
-      const next = nextRow(this.rng, this.safePrev, aim, d);
+    if (this.t >= this.nextToss && this.nextToss <= G.duration - G.outro - G.lead
+      && (!this.daily || this.dailyIndex < this.dailyRows.length)) {
+      const aim = this.daily ? 0 : this.safePrev[this.player.lane] ? this.player.lane : nearestSafe(this.safePrev.map((safe) => !safe), this.player.lane);
+      const next = this.daily ? this.dailyRows[this.dailyIndex] : nextRow(this.rng, this.safePrev, aim, d);
+      if (this.daily) next.warn = Math.max(next.warn, warnAt(d), floorW(next.delta, d));
       const D = Math.max(d + speed * G.lead, this.lastD + speed * next.warn);
       let rowSlot = null, freeBombs = 0, needed = 0;
       for (const row of this.rows) if (row.done) { rowSlot = row; break; }
@@ -243,6 +260,7 @@ export class RoadEvents {
       // Resolve the whole blast window before the early boundary, including this frame's travel.
       if (D + G.blastBehind + speed * dt > this.active.d + this.active.len - speed * E.endMargin) this.nextToss = Infinity;
       else if (rowSlot && freeBombs >= needed) {
+        if (this.daily) this.dailyIndex++;
         rowSlot.D = D; rowSlot.warn = next.warn; rowSlot.hit = rowSlot.done = false;
         let sumX = 0;
         for (let lane = 0; lane < 3; lane++) { rowSlot.deadly[lane] = next.deadly[lane]; if (next.deadly[lane]) sumX += laneX(lane); }

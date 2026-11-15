@@ -13,14 +13,13 @@ export const restAt = (d) => lerp(E.restEasy, E.restHard, ease(d)) * lerp(1, E.r
 export const doubleChance = (d) => clamp((difficultyAt(d) - E.doubleFrom) / E.doubleSpan, 0, E.doubleMax);
 
 // Always consume two draws so the event seed stays independent of the selected row.
-export function nextRow(rng, safePrev, aim, d) {
+export function nextRow(rng, safePrev, aim, d, out) {
   const roll = rng(), pick = rng();
-  const cands = [];
-  if (roll < doubleChance(d)) {
-    for (let c = 0; c < 3; c++) if (c !== aim) cands.push([c !== 0, c !== 1, c !== 2]);
-  }
-  if (!cands.length) cands.push([aim === 0, aim === 1, aim === 2]);
-  const deadly = cands[Math.min(cands.length - 1, Math.floor(pick * cands.length))];
+  const double = roll < doubleChance(d);
+  let safe = Math.min(1, Math.floor(pick * 2));
+  if (safe >= aim) safe++;
+  const row = out || { deadly: [false, false, false] }, deadly = row.deadly;
+  for (let c = 0; c < 3; c++) deadly[c] = double ? c !== safe : c === aim;
   let delta = 0;
   for (let p = 0; p < 3; p++) {
     if (!safePrev[p]) continue;
@@ -28,7 +27,9 @@ export function nextRow(rng, safePrev, aim, d) {
     for (let c = 0; c < 3; c++) if (!deadly[c]) near = Math.min(near, Math.abs(p - c));
     delta = Math.max(delta, near);
   }
-  return { deadly, delta, warn: Math.max(warnAt(d), floorW(delta, d)) };
+  row.delta = delta;
+  row.warn = Math.max(warnAt(d), floorW(delta, d));
+  return row;
 }
 
 export function nearestSafe(deadly, lane) {

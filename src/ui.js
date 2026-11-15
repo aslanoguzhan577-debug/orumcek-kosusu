@@ -26,29 +26,19 @@ import { UNIBEAM_SVG_ICON } from './powerups/skillIronMan.js';
 import { VIBRANIUM_SVG_ICON } from './powerups/skillBlackPanther.js';
 import { GIFT_SKINS, readGifts, giftEligible, pillView, pillTap, createOnboarding, TIMING, helpPageIndex, helpSwipeStep } from './ui-onboarding.js';
 import { timerFraction } from './hud-layout.js';
+import { CONFIG } from './config.js';
+import { getRecords, topRecords, multiplierLabel, recordsStatus } from './run-results.js';
 
 const KEY_NAME = 'spidey.name';
 const KEY_SKIN = 'spidey.skin';
-const KEY_SCORES = 'spidey.scores';
 const KEY_HELP = 'spidey.helpSeen';
-const OVER_DELAY_MS = 750;   // let the crash be seen before the game-over card
+const OVER_DELAY_MS = CONFIG.results.legacyOverDelayMs; // task 7/9 replace the existing presentation delay
 const MAX_NAME = 12;
 
 // ---------- storage (always guarded) ----------
 function lsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
 function lsSet(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* private mode etc. */ } }
 
-function loadScores() {
-  try {
-    const arr = JSON.parse(lsGet(KEY_SCORES) || '[]');
-    if (!Array.isArray(arr)) return [];
-    return arr
-      .filter((e) => e && Number.isFinite(e.s))
-      .map((e) => ({ n: String(e.n || '').slice(0, MAX_NAME), s: Math.floor(e.s), t: e.t || 0 }))
-      .sort((a, b) => b.s - a.s)
-      .slice(0, 5);
-  } catch (e) { return []; }
-}
 
 // ---------- DOM ----------
 const $ = (id) => document.getElementById(id);
@@ -82,7 +72,7 @@ if ($('intro-hint')) $('intro-hint').textContent = coarse ? 'Geçmek için dokun
 const reduceMotion = () => Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 // ---------- state ----------
-let scores = loadScores();
+let scores = topRecords();
 let current = '';          // screen name currently shown
 let forced = null;         // 'menu' | 'help' overlay chosen by the player
 let helpReturn = null;
@@ -372,9 +362,12 @@ function heartRain() {
 }
 
 function refreshMenu() {
+  scores = topRecords();
   const top = scores[0];
   el.best.textContent = top ? fmt(top.s) : '0';
   el.bestName.textContent = top && top.n ? top.n : '';
+  if ($('m-distance')) $('m-distance').textContent = fmt(getRecords().bestDistanceM) + ' m';
+  if ($('m-record-status')) $('m-record-status').textContent = recordsStatus();
   paintMissions();
 }
 
@@ -733,23 +726,20 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- game over / scores ----------
 function recordScore(detail) {
+  if (detail.id && lastResult?.runId === detail.id) return false;
   const name = getName() || 'Adsız';
   const score = Math.max(0, Math.floor(detail.score || 0));
-  const prevBest = scores.length ? scores[0].s : 0;
-  const entry = { n: name, s: score, t: Date.now() };
-  if (score > 0) {
-    scores.push(entry);
-    scores.sort((a, b) => b.s - a.s);
-    scores = scores.slice(0, 5);
-    lsSet(KEY_SCORES, JSON.stringify(scores));
-  }
+  scores = topRecords();
+  const entry = getRecords().entries.find(e => e.id === detail.id);
   lastResult = {
+    runId: detail.id || null,
     name, score,
     coins: detail.coins || 0,
     distance: detail.distance || 0,
-    record: score > 0 && score > prevBest,
+    record: score > 0 && score > (detail.bestScore ?? getRecords().bestScore),
     entry,
   };
+  return true;
 }
 
 function paintOver() {
@@ -760,15 +750,28 @@ function paintOver() {
   el.oDist.textContent = fmt(r.distance);
   el.oBest.textContent = fmt(scores.length ? scores[0].s : r.score);
   el.oRecord.hidden = !r.record;
+  if ($('o-distance-best')) $('o-distance-best').textContent = `EN UZUN MESAFE ${fmt(getRecords().bestDistanceM)} m`;
+  if ($('o-record-status')) $('o-record-status').textContent = recordsStatus();
+  if ($('record-export')) $('record-export').value = getRecords().entries.map(recordText).join('\n\n');
+  if ($('record-archive-list')) {
+    $('record-archive-list').textContent = '';
+    for (const entry of getRecords().entries) {
+      const p = document.createElement('p'); p.textContent = recordText(entry);
+      $('record-archive-list').appendChild(p);
+    }
+  }
   el.share.textContent = 'SKORU PAYLAŞ';
   el.oList.textContent = '';
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < CONFIG.results.recordRows; i++) {
     const li = document.createElement('li');
     const e = scores[i];
     if (e) {
-      if (e === r.entry) li.className = 'me';
+      if (e.id === r.entry?.id) li.className = 'me';
       const rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = String(i + 1);
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = e.n || 'Adsız';
+      const meta = document.createElement('small'); meta.textContent = multiplierLabel(e) + (e.day ? ` · ${recordDay(e.day)} GÜNLÜK` : '');
+      if (e.legacy) meta.title = 'Eski kayıtta çarpan tutulmuyordu.';
+      nm.appendChild(meta);
       const sc = document.createElement('span'); sc.className = 'sc'; sc.textContent = fmt(e.s);
       li.append(rk, nm, sc);
     } else {
@@ -779,11 +782,21 @@ function paintOver() {
   }
 }
 
+const recordDay = day => day.split('-').reverse().join('.');
+function recordText(e) {
+  return `${e.n || 'Adsız'} · ${fmt(e.s)} PUAN · ${e.d === null ? 'MESAFE BU SÜRÜMDEN İTİBAREN' : `${fmt(e.d)} m`} · ${multiplierLabel(e)}`
+    + (e.legacy ? '\nEski kayıtta çarpan tutulmuyordu.' : '') + (e.day ? `\n${recordDay(e.day)} · GÜNLÜK` : '');
+}
+if ($('b-record-select')) onButton($('b-record-select'), () => { $('record-export').focus(); $('record-export').select(); });
+
+events.addEventListener('runFinalized', (e) => {
+  if (e.detail.result.status !== 'finished') return;
+  if (recordScore(e.detail.result) && lastResult.record) emit('newRecord', { score: lastResult.score });
+});
 events.addEventListener('gameover', (e) => {
-  recordScore(e.detail || {});
-  if (lastResult && lastResult.record) emit('newRecord', { score: lastResult.score });
+  if (recordScore(game.result || e.detail || {}) && lastResult.record) emit('newRecord', { score: lastResult.score });
   paintOver();
-  overAt = performance.now() + OVER_DELAY_MS;
+  overAt = performance.now() + (game.deathCloser ? 0 : OVER_DELAY_MS);
 });
 events.addEventListener('start', () => { if (getName().toLowerCase() === 'demet') heartRain(); forced = null; overAt = Infinity; resetHudCache(); giftArmed = true; giftLeft = stripLeft = 0; });
 

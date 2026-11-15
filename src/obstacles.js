@@ -24,7 +24,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { emit } from './events.js';
-import { game } from './game.js';
+import { game, deathCauseForHit } from './game.js';
 import { laneX } from './world.js';
 import { PatternGenerator, randomSeed, descLanes } from './patterns.js';
 import { createObstacleArt } from './obstacle-art.js';
@@ -151,10 +151,10 @@ export class Obstacles {
       onSideHit: () => false,
       onSideStumble: () => {},
       onEventZone: () => {},
-      onCrash: () => {
+      onCrash: (hit) => {
         this.player.setOverride('caught', Infinity);
         this.player.controlsLocked = true;
-        game.gameOver();
+        game.gameOver(deathCauseForHit(hit));
       },
     };
 
@@ -180,8 +180,9 @@ export class Obstacles {
     this._sideHitTimer = 0;
     this._graceTimer = 0;
 
-    this.seed = this.fixedSeed != null ? this.fixedSeed : randomSeed();
-    this.generator.reset(this.seed);
+    this.seed = game.state.course?.kind === 'daily' ? game.state.course.seed
+      : this.fixedSeed != null ? this.fixedSeed : randomSeed();
+    this.generator.reset(this.seed, game.state.course);
     let farZ = 0;
     for (const s of this.world.segments) farZ = Math.min(farZ, s.group.position.z - s.length / 2);
     this._generateUntil(this.world.distance - farZ);
@@ -304,9 +305,9 @@ export class Obstacles {
 
   get graced() { return this._graceTimer > 0; }
 
-  eventHit(x) {
+  eventHit(x, source) {
     if (this.graced) return false;
-    this._hit('side', { type: 'event', x, z: 0, dz: 0, length: 0, speed: 0, parts: [], halfWidth: 1 });
+    this._hit('side', { type: 'event', source, x, z: 0, dz: 0, length: 0, speed: 0, parts: [], halfWidth: 1 });
     return true;
   }
 

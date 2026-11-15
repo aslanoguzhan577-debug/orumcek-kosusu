@@ -466,6 +466,7 @@ export class HeroSpecials {
   }
 
   update(dt) {
+    if (game.state.runClosing) return;
     updateVfx(dt);
     updateCameraFov(dt);
     const running = game.state.mode === 'running' && !game.halted;
@@ -883,6 +884,7 @@ export class HeroSpecials {
   }
 
   deactivate(expired = false) {
+    if (game.deathCloser && game.state.runClosing && !game.deathCloser.cleaningPowers) return;
     const mode = this.mode;
     this.active = false;
     this.timeRemaining = 0;

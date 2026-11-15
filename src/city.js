@@ -27,6 +27,7 @@ import { TRACK } from './world.js';
 import { emit, events } from './events.js';
 import { createAnnouncer, districtInfo, districtAt, dayPhaseAt, dressFor, segCentre, loopMetre, loopOf, loopFlavor } from './city-logic.js';
 import { buildSlots, bugleDeck, heroSlot, recordPassed } from './bugle-logic.js';
+import { getRecords, topRecords } from './run-results.js';
 import { createCityPieces } from './city-pieces.js';
 import { createBoards } from './city-boards.js';
 import { createChinatown } from './city-chinatown.js';
@@ -468,6 +469,61 @@ function makeSkyline(atlases) {
 }
 
 // ---------- public API ----------
+export function createCitySight(game, portals, chinatown, life, cityShift) {
+  const frustum = new THREE.Frustum(), projection = new THREE.Matrix4(), matrix = new THREE.Matrix4();
+  const box = new THREE.Box3(), point = new THREE.Vector3();
+  const ferryBox = new THREE.Box3(), partBox = new THREE.Box3();
+  for (const mesh of portals.vapur.children) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    ferryBox.union(partBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrix));
+  }
+  const head = chinatown.dragon.head, weather = life.weather;
+  for (const mesh of [head, weather]) if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  const seen = { night: 0, snow: 0, ferry: 0, dragon: 0 };
+  let runId = null;
+  const visible = (local, transform) => {
+    box.makeEmpty();
+    for (let i = 0; i < 8; i++) {
+      point.set(i & 1 ? local.max.x : local.min.x, i & 2 ? local.max.y : local.min.y, i & 4 ? local.max.z : local.min.z).applyMatrix4(transform);
+      point.x += game.curve.offsetAt(point.z);
+      box.expandByPoint(point);
+    }
+    if (!frustum.intersectsBox(box)) return false;
+    let x0 = 1, y0 = 1, x1 = -1, y1 = -1;
+    for (let i = 0; i < 8; i++) {
+      point.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(projection);
+      x0 = Math.min(x0, point.x); x1 = Math.max(x1, point.x);
+      y0 = Math.min(y0, point.y); y1 = Math.max(y1, point.y);
+    }
+    const canvas = game.renderer.domElement;
+    return Math.max(0, Math.min(1, x1) - Math.max(-1, x0)) * (canvas.clientWidth || canvas.width) / 2
+      * Math.max(0, Math.min(1, y1) - Math.max(-1, y0)) * (canvas.clientHeight || canvas.height) / 2 >= 1;
+  };
+  const sight = (id, lap) => { if (seen[id] !== lap) { seen[id] = lap; emit('citySight', { id, lap }); } };
+  return () => {
+    const st = game.state;
+    if (st.mode !== 'running' || st.intro || st.runClosing || game.halted || document.hidden || !st.runId) return;
+    if (runId !== st.runId) { runId = st.runId; for (const id in seen) seen[id] = 0; }
+    const d = game.world.distance + cityShift, lap = loopOf(d), id = districtAt(d);
+    game.album?.visit(id, lap);
+    if (id === 'neon' && dayPhaseAt(d) === 'night' && loopMetre(d) >= CONFIG.album.nightMetre) sight('night', lap);
+    projection.multiplyMatrices(game.camera.projectionMatrix, game.camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(projection);
+    const ferry = portals.vapur;
+    if (seen.ferry !== lap && ferry.visible && ferry.parent?.visible && visible(ferryBox, ferry.matrixWorld)) sight('ferry', lap);
+    if (seen.dragon !== lap && head.visible && head.count > 0) {
+      head.getMatrixAt(0, matrix); matrix.premultiply(head.matrixWorld);
+      if (visible(head.geometry.boundingBox, matrix)) sight('dragon', lap);
+    }
+    if (seen.snow !== lap && lap === CONFIG.album.snowLap && life.snowVisible && weather.visible && weather.count > 0) {
+      for (let i = 0; i < weather.count; i++) {
+        weather.getMatrixAt(i, matrix); matrix.premultiply(weather.matrixWorld);
+        if (visible(weather.geometry.boundingBox, matrix)) { sight('snow', lap); break; }
+      }
+    }
+  };
+}
+
 export function initCity(game) {
   const world = game.world;
   const textures = [];
@@ -554,15 +610,13 @@ export function initCity(game) {
     return decks[tier * 16 + flags];
   };
   const refreshBugle = () => {
-    let name = 'ÖRÜMCEK', skin = 'spider', list = [];
+    let name = 'ÖRÜMCEK', skin = 'spider';
+    const list = topRecords();
     try {
       name = (localStorage.getItem('spidey.name') || name).replace(/\s+/g, ' ').trim().slice(0, 12).toLocaleUpperCase('tr-TR') || 'ÖRÜMCEK';
       skin = localStorage.getItem('spidey.skin') || skin;
-      const saved = JSON.parse(localStorage.getItem('spidey.scores') || '[]');
-      if (Array.isArray(saved)) list = saved.filter((e) => e && Number.isFinite(e.s))
-        .map((e) => ({ n: String(e.n || '').slice(0, 12).toLocaleUpperCase('tr-TR'), s: Math.floor(e.s) })).sort((a, b) => b.s - a.s).slice(0, 5);
     } catch (e) { /* private mode or malformed scores: keep the existing save untouched */ }
-    const nextBest = list.length ? Math.max(0, list[0].s) : 0, mult = game.mult.base;
+    const nextBest = getRecords().bestScore, mult = game.mult.base;
     const next = `${name}|${skin}|${nextBest}|${list.length}|${mult}`;
     if (next === signature) return;
     best = nextBest; signature = next;
@@ -697,6 +751,7 @@ export function initCity(game) {
   const off = world.onRecycle((seg) => assign(seg));
   const chinatown = createChinatown(game, atlases.chinese, pieces, cityShift, variants, textures);
   const life = createCityLife(game, atlases.blimp, cityShift);
+  const afterRender = createCitySight(game, portals, chinatown, life, cityShift);
 
   const skyline = makeSkyline(atlases);
   const waterMat = new THREE.MeshBasicMaterial({ map: atlases.water, fog: true });
@@ -772,6 +827,7 @@ export function initCity(game) {
     variants,
     pieces, materials, boards, portals, chinatown, bridgeClamps, life,
     updateIdle,
+    afterRender,
     dispose() {
       dayCycle.update(0);
       chinatown.dispose();
