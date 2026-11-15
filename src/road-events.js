@@ -73,7 +73,7 @@ export class RoadEvents {
       for (const whip of this.whips) whip.at = whip.impact = -Infinity;
       this.chaser.hunt();
       this.chaser.pose = 'roar';
-      this.cameraRig?.setDolly(V.dolly, 0);
+      this.cameraRig?.setDolly(V.dolly, 0, V.cameraRaise, 0.35);
       this.dollyOwned = !!this.cameraRig;
       this.art.warnings?.flicker();
     } else {
@@ -195,7 +195,7 @@ export class RoadEvents {
 
   _releaseDolly() {
     if (this.dollyOwned && !game.wall?.active && !(game.heroSpecials?.active && game.heroSpecials.mode === 'raimi')
-      && (this.cameraRig._dollyTo == null || this.cameraRig._dollyTo === V.dolly)) this.cameraRig.setDolly(0, 0);
+      && (this.cameraRig._dollyTo == null || this.cameraRig._dollyTo === V.dolly)) this.cameraRig.setDolly(0, 0, 0, 0.5);
     this.dollyOwned = false;
   }
 

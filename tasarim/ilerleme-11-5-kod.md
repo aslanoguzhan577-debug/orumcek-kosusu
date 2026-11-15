@@ -45,6 +45,24 @@ tools/test-skills.mjs, HARITA.md and this file.
   8.8 s closing pose implemented. No duplicate or aborted payment.
 
 ## Kendi kararlarım
+- 2026-11-14 yüksek Venom kamerası: mevcut 1.6 m dolly korunur, kameranın Y'sine
+  9.40 m eklenir; bakış hedefi aynı kalır. Ek yükseklik aşağı eğimi kendiliğinden
+  artırır: 390×844'te yaklaşık 38.70°, 844×390'da 39.89° (yataydan aşağı).
+  Zemindeki kamera yüksekliği sırasıyla 14.105 / 12.731 m; zıplama takibi buna
+  mevcut jumpFollow kadar eklenir. Ayrı kamera sahibi veya sabit shot eklenmez.
+- Eşik ölçümü: gerçek M4/M5, Venom ve oyuncu mesh köşeleri, normal boyunca
+  genişletilen ink hull'ları ve curved-world shader ofseti projekte edildi.
+  60 Hz uyarı kareleri, üç oyuncu şeridi, zemin/1.5 m zıplama tepesi, iki ekran
+  oranı ve ±1/220 m en dar viraj kontrol edildi. Düz yolda eşik ~7.73 m;
+  belirleyici viraj/kenar şerit taraması eşiği [8.16504, 8.16797] m aralığına
+  daralttı. Üst sınır ×1.15 = 9.39316 m; santimetreye yukarı yuvarlama 9.40 m.
+  Daha küçük yükseltmelerde en az bir uyarı merkezi tendril ekran kutusuna girer.
+  Bu ölçüt kutuları kullanır; yalnızca görünür üçgen/raycast örtüşmesiyle gevşetilmez.
+- Nihai headless tarama (seed11507, 20000 m, tüm uyarı kareleri): uyarı merkezi ile
+  en yakın Venom/tendril ekran kutusu arası en az 20.836 px / 12.748 px;
+  oyuncunun ekran kenarına payı en az 86.300 px / 62.669 px (portre / yatay).
+  En büyük tendril ekran alanı bu taramada olayın 3.4333 saniyesinde yakalandı.
+  Tam projeksiyon/assert: tools/test-skills.mjs:627; GPU/telefon çizimi ölçülmedi.
 - Task15: report the exact recipes' full atlas memory, including three stickers
   and mipmaps; preserve all required art and flag E's conflicting <1.5MB sublimit.
 - Task15: use PLAN.md for local measurement notes; external vault access is
@@ -82,6 +100,21 @@ tools/test-skills.mjs, HARITA.md and this file.
 - Task 10: main primes all eight instances during existing warm-up, explicitly
   uploads all three maps, then restores zero counts before display.
 - Task 10: process blast emits before row hits, so a catch cannot swallow bombBlast.
+
+## Sahip kararı 2026-11-14: Venom hamlesinde yüksek kamera
+
+Sahip, kolların tarzını koruyarak tehlikeli şeritleri üstten görmek istedi.
+Yalnız Venom'un ilk şerit flicker uyarısıyla mevcut dolly sahibi 0.35 s smoothstep
+ile yükselir, olay boyunca tutar; bitiş/iptalde 0.5 s smoothstep ile tam normal
+koşu pozuna döner (src/road-events.js:76,196; src/camera.js:182,267,315).
+Menü/restart snap yüksekliği anında sıfırlar; ölüm aynı dönüş yolunu kullanır.
+Pause kamera/olay saatini dondurur, resume kaldığı yerden tamamlar. Wall/Raimi
+devralması hedeflerini korur ve Venom yüksekliğini 0.5 s içinde temizler.
+Tendril/Venom, uyarı görselleri, olay süreleri ve Goblin kamerası değişmedi.
+Seçilen değerler ve ölçüm gerekçesi yukarıdaki Kendi kararlarım bölümündedir.
+Kontrol kapısı: test-skills OK2979403; HUD17/17; hero22/22; deep119/119;
+quality, değiştirilmemiş check-patterns (>=0.4s) ve audio geçti. Değişen dört
+JS/MJS için node --check ve git diff --check geçti. Commit/arka plan işi yok.
 
 ## Section G
 - Q1: YES: toon.js:373-384 passes the radius+offset sphere point to deform and

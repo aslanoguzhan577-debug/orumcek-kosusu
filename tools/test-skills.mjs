@@ -624,6 +624,152 @@ game.mult.run = 0;
 eq(fl.use(), true, 'a fresh run can spend the spare');
 eq(game.mult.run, 5, 'and it starts at x5 again');
 
+// Real geometry/projection must load before the lightweight resolver used below.
+{
+  const THREE = await import('three');
+  const { mockCanvas } = await import('./mock-canvas.mjs');
+  const { readFile } = await import('node:fs/promises');
+  const { runInNewContext } = await import('node:vm');
+  const { curve } = await import('../src/curve.js');
+  const { laneX, createBlobShadow } = await import('../src/world.js');
+  const { createVenom } = await import('../src/models/venom.js');
+  const { createSpiderman } = await import('../src/models/spiderman.js');
+  const { createTendrils, createLaneWarnings } = await import('../src/event-art.js');
+  const savedDocument = globalThis.document;
+  globalThis.document = { createElement: () => mockCanvas() };
+  // Private bus/game isolate the real director and chase rig from the rest of this suite.
+  const events = new EventTarget(), game = {
+    state: { mode: 'running', intro: false, speed: 26, tracerTime: 0, senseTime: 0 },
+    mult: {}, world: { distance: 20000 }, halted: false, speedOverride: null,
+  };
+  const emit = (name, detail = {}) => events.dispatchEvent(new CustomEvent(name, { detail }));
+  const globals = { THREE, Vector3: THREE.Vector3, CONFIG, curve, game, events, emit,
+    createBlobShadow, laneX, createRng, nextRow, nearestSafe, warnAt, restAt, rewardFor };
+  const load = async (path, name) => runInNewContext((await readFile(new URL(path, import.meta.url), 'utf8'))
+    .replace(/^import .*$/gm, '').replaceAll('export ', '') + `\n${name};`, globals);
+  const CameraRig = await load('../src/camera.js', 'CameraRig');
+  const Chaser = await load('../src/chaser.js', 'Chaser');
+  const RoadEvents = await load('../src/road-events.js', 'RoadEvents');
+  const venom = createVenom(), hero = createSpiderman(), tendrils = createTendrils(), warnings = createLaneWarnings();
+  const camera = new THREE.PerspectiveCamera(60, 1, .1, 500), rig = new CameraRig(camera);
+  const player = { x: 0, y: 0, floorY: 0, lane: 1, root: hero.root };
+  const obstacles = { seed: 11507, hooks: { onEventZone() {} }, active: [], graced: true };
+  Object.assign(game, { camera, cameraRig: rig, player, obstacles });
+  const chaser = new Chaser(new THREE.Scene(), player, obstacles, venom);
+  const director = new RoadEvents({ player, obstacles, chaser, cameraRig: rig, art: { tendrils, warnings } });
+  const p = new THREE.Vector3(), normal = new THREE.Vector3();
+  const project = () => { p.x += curve.offsetAt(p.z); return p.project(camera); };
+  const bounds = (root) => {
+    root.updateWorldMatrix(true, true);
+    const boxes = [];
+    root.traverseVisible(mesh => {
+      if (!mesh.isMesh) return;
+      const box = new THREE.Box3(), a = mesh.geometry.attributes.position, n = mesh.geometry.attributes.normal;
+      for (let i = 0; i < a.count; i++) {
+        p.fromBufferAttribute(a, i);
+        // Match the outline vertex shader, as well as the curved-world shader.
+        const thickness = mesh.material.userData.outlineThickness?.value || 0;
+        if (thickness) p.addScaledVector(normal.fromBufferAttribute(n, i).normalize(), thickness);
+        p.applyMatrix4(mesh.matrixWorld); box.expandByPoint(project());
+      }
+      boxes.push(box);
+    });
+    return boxes;
+  };
+  const frame = (dt) => {
+    if (game.state.mode === 'paused') return;
+    hero.update(dt, 26); chaser.update(dt); director.update(dt);
+    chaser.root.rotation.z = -curve.bank * CONFIG.curve.lean;
+    rig.update(dt, player); camera.updateMatrixWorld();
+  };
+  const start = (width, height, lane, jump) => {
+    director.reset(); game.state.mode = 'running';
+    player.lane = lane; player.x = laneX(lane); player.y = jump;
+    hero.root.position.set(player.x, jump, 0);
+    rig.resize(width, height); rig.snap(player); chaser.reset();
+    ok(director.start('venom'), 'projection fixture starts the real Venom event');
+  };
+  const measurements = [];
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    let clearance = Infinity, playerEdge = Infinity, samples = 0, largestArea = 0, largestAt = 0;
+    for (const bend of [-1, 0, 1]) for (const lane of [0, 1, 2]) for (const jump of [0, CONFIG.jumpHeight]) {
+      curve.bank = bend;
+      const offsets = curve.uniforms.curveX.value;
+      for (let i = 0; i < offsets.length; i++) offsets[i] = bend * (i * CONFIG.curve.sampleStep) ** 2 / (2 * CONFIG.curve.radiusMin);
+      start(width, height, lane, jump);
+      for (let i = 0; i < 595; i++) {
+        frame(1 / 60);
+        if (director.strike?.phase !== 'warn') continue;
+        samples++;
+        const tendrilBoxes = tendrils.flatMap(t => bounds(t.mesh));
+        const boxes = [...tendrilBoxes, ...bounds(chaser.root)];
+        const area = tendrilBoxes.reduce((sum, b) => sum + (b.max.x - b.min.x) * (b.max.y - b.min.y), 0);
+        if (area > largestArea) { largestArea = area; largestAt = director.t; }
+        for (const marker of warnings.root.children.filter((m, i) => i % 2 === 0)) {
+          marker.getWorldPosition(p); project();
+          ok(Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(p.z) < 1, 'all three warning centres stay in view');
+          for (const b of boxes) {
+            const dx = Math.max(b.min.x - p.x, 0, p.x - b.max.x) * width / 2;
+            const dy = Math.max(b.min.y - p.y, 0, p.y - b.max.y) * height / 2;
+            const gap = Math.hypot(dx, dy);
+            ok(gap > 0, 'warning centre is outside every real tendril/Venom mesh screen box');
+            clearance = Math.min(clearance, gap);
+          }
+        }
+        for (const b of bounds(hero.root)) {
+          const edge = Math.min((1 - Math.max(Math.abs(b.min.x), Math.abs(b.max.x))) * width / 2,
+            (1 - Math.max(Math.abs(b.min.y), Math.abs(b.max.y))) * height / 2);
+          ok(edge > 0 && b.min.z > -1 && b.max.z < 1, 'whole real player including outlines stays in view');
+          playerEdge = Math.min(playerEdge, edge);
+        }
+      }
+    }
+    ok(samples > 0 && largestAt > 0, 'pre-strike maximum and all warning frames were projected');
+    measurements.push({ viewport: `${width}x${height}`, clearance, playerEdge, largestAt,
+      height: camera.position.y, pitch: THREE.MathUtils.radToDeg(Math.atan2(camera.position.y - rig._look.y, camera.position.z + CONFIG.camera.lookAhead)) });
+  }
+  curve.bank = 0; curve.uniforms.curveX.value.fill(0);
+  start(390, 844, 1, 0);
+  frame(.175); eq(rig.raise, CONFIG.events.venom.cameraRaise / 2, '0.35 s smoothstep is halfway at 0.175 s');
+  frame(.175); eq(rig.raise, CONFIG.events.venom.cameraRaise, 'raised pose reaches its exact target at 0.35 s');
+  game.state.mode = 'paused'; const frozen = json([camera.position, camera.quaternion, rig.raise, director.t]);
+  frame(1); eq(json([camera.position, camera.quaternion, rig.raise, director.t]), frozen, 'pause freezes owned camera and event');
+  game.state.mode = 'running'; frame(1 / 60);
+  for (const reason of ['resolve', 'abort', 'gameover', 'menu']) {
+    start(390, 844, 1, 0); frame(.35);
+    if (reason === 'gameover') emit('gameover');
+    else if (reason === 'menu') { director.reset(); rig.snap(player); }
+    else director._end(reason === 'abort');
+    rig.update(.25, player);
+    if (reason !== 'menu') eq(rig.raise, CONFIG.events.venom.cameraRaise / 2, `${reason}: halfway back at 0.25 s`);
+    if (reason === 'abort') {
+      game.state.mode = 'paused'; frame(1);
+      eq(rig.raise, CONFIG.events.venom.cameraRaise / 2, 'pause also freezes the return blend');
+      game.state.mode = 'running';
+    }
+    rig.update(.25, player);
+    eq(rig.raise, 0, `${reason}: exact zero raise after exit`); eq(rig.dolly, 0, `${reason}: exact zero dolly after exit`);
+    const restored = json([camera.position, camera.quaternion]);
+    rig.snap(player); eq(json([camera.position, camera.quaternion]), restored, `${reason}: exact normal run camera restored`);
+  }
+  for (const [back, follow, owner] of [[CONFIG.wall.camBack, 0, 'wall'], [2.2, 1, 'raimi']]) {
+    start(390, 844, 1, 0); frame(.35);
+    if (owner === 'wall') game.wall = { active: true };
+    else game.heroSpecials = { active: true, mode: 'raimi' };
+    rig.setDolly(back, follow); director.update(1 / 60); rig.update(.5, player);
+    eq(rig._dollyTo, back, `${owner}: existing owner keeps its dolly`);
+    eq(rig._followTo, follow, `${owner}: existing owner keeps its follow`);
+    eq(rig.raise, 0, `${owner}: no Venom raise leaks into takeover`);
+    game.wall = game.heroSpecials = null;
+  }
+  director.reset(); rig.snap(player);
+  ok(director.start('goblin'), 'Goblin still starts');
+  eq(rig._dollyTo, 0, 'Goblin camera unchanged'); eq(rig._raiseTo, 0, 'Goblin never raises the camera');
+  director.reset();
+  globalThis.document = savedDocument;
+  console.log('Venom camera real-mesh projection:', json(measurements));
+}
+
 // ---------- kayış ritmi (player.js): spam uzatmaz, ayağa kalkış hatırlanır ----------
 const { register } = await import('node:module');
 register('./stub-hooks.mjs', import.meta.url); // node'da three yok: src/player.js öyle yüklenir

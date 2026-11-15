@@ -5,8 +5,8 @@
 // rig.shake(strength, seconds) gives a small decaying shake (for G11 effects).
 // rig.setTilt(on) lifts the view a little (G9 web zip).
 // rig.kick(m) punches the view m metres toward the hero (negative: away), springing back;
-// rig.setDolly(back, follow) eases the camera `back` metres away and follows `follow` (0..1)
-// of a jump instead of jumpFollow (hero specials).
+// rig.setDolly(back, follow, raise, seconds) also lifts the owned dolly shot; an explicit
+// duration uses a finite smoothstep so event entry/exit restores the exact run pose.
 // rig.setShot(position, lookAt) blends to a fixed shot (G8 catch cam); rig.clearShot()
 // blends back. snap() drops both instantly (run start / menu).
 // Curved world (curve.js): the view yaws toward the road ahead and banks a little.
@@ -170,6 +170,8 @@ export class CameraRig {
     this._dollyTo = 0;
     this._follow = 0;
     this._followTo = 0;
+    this.raise = this._raiseTo = 0;
+    this._dollyTime = this._dollyDuration = 0;
     this._kick = 0;
   }
 
@@ -177,9 +179,15 @@ export class CameraRig {
     this._kick += metres;
   }
 
-  setDolly(back = 0, follow = 0) {
+  setDolly(back = 0, follow = 0, raise = 0, seconds = this.raise || this._raiseTo ? 0.5 : 0) {
+    this._dollyFrom = this.dolly;
+    this._followFrom = this._follow;
+    this._raiseFrom = this.raise;
+    this._dollyTime = 0;
+    this._dollyDuration = seconds;
     this._dollyTo = back;
     this._followTo = follow;
+    this._raiseTo = raise;
   }
 
   setTilt(on) {
@@ -246,6 +254,7 @@ export class CameraRig {
     this.shotBlend = 0;
     this._shotOn = false;
     this.dolly = this._dollyTo = this._follow = this._followTo = this._kick = 0;
+    this.raise = this._raiseTo = this._dollyTime = this._dollyDuration = 0;
     this._place();
   }
 
@@ -262,8 +271,17 @@ export class CameraRig {
     this.block += ((this._blocked(player) ? 1 : 0) - this.block) * (1 - Math.exp(-c.blockRate * dt));
     this.x += (player.x * lerp(this.follow, Math.max(this.follow, c.followBlocked), this.block) - this.x) * kx;
     const kd = 1 - Math.exp(-4 * dt);
-    this.dolly += (this._dollyTo - this.dolly) * kd;
-    this._follow += (this._followTo - this._follow) * kd;
+    if (this._dollyDuration) {
+      this._dollyTime = Math.min(this._dollyDuration, this._dollyTime + dt);
+      const u = this._dollyTime / this._dollyDuration, k = u * u * (3 - 2 * u);
+      this.dolly = lerp(this._dollyFrom, this._dollyTo, k);
+      this._follow = lerp(this._followFrom, this._followTo, k);
+      this.raise = lerp(this._raiseFrom, this._raiseTo, k);
+    } else {
+      this.dolly += (this._dollyTo - this.dolly) * kd;
+      this._follow += (this._followTo - this._follow) * kd;
+      this.raise += (this._raiseTo - this.raise) * kd;
+    }
     this._kick *= Math.exp(-12 * dt);
     const targetY = player.floorY + (player.y - player.floorY) * Math.max(c.jumpFollow, this._follow);
     this.refY += (targetY - this.refY) * ky;
@@ -304,6 +322,7 @@ export class CameraRig {
     this._look.x += curve.offsetAt(-c.curveLook) * c.curveYaw * (c.lookAhead + camZ) / (c.curveLook + camZ);
     const back = this.dolly - this._kick;
     if (back) this._pos.addScaledVector(_d.subVectors(this._pos, this._look).normalize(), back);
+    this._pos.y += this.raise;
     if (this.shotBlend > 0.001) {
       this._pos.lerp(this._shotPos, this.shotBlend);
       this._look.lerp(this._shotLook, this.shotBlend);

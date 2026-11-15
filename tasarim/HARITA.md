@@ -16,7 +16,7 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `ui.css` | comic UI and responsive layouts | 38 shared .btn; 146 cover/fit; 177 mobile menu OYNA/tiles/sound; 924 market header/badge/rows; 242 comic; 367 HEAD top HUD; 700 retained dock; 771 guidance shell; 1121 minimum 12px key hint; 1126 HEAD toast/banner |
 | `src/main.js` | renderer, systems and single view owner | 55 renderer; 132 setSkin preview refresh; 184 city; 188 start restore; 200 full-window resize; 212 MenuView; 214 setMenuView; 235 loop; 264 menu-only scissor; 278 full-frame run render; 282 warm-up | | 11.5 wiring: 165-170 event art/Goblin/shadow/RoadEvents; warm-up also event instances/maps and face
 | `src/game.js` | run state, flow, per-frame update contract | 14-38 state (33-35 event fields); 45 mult (incl. `event`); 53 API; 69 `naturalSpeed`; 117 `emit('menu')`; 182-227 update; 230-258 reset |
-| `src/config.js` | all tunables | 4 `CONFIG`; 6-37 core; 147-470 systems (372-395 `events`); 471 `city` tables; 481 single owner budget (150 / 250000 / 60000000 bytes); 482 banners; 483 dragon |
+| `src/config.js` | all tunables | 4 `CONFIG`; 6-37 core; 147-470 systems (372-395 `events`, 392 Venom cameraRaise9.4); 471 `city` tables; 481 single owner budget (150 / 250000 / 60000000 bytes); 482 banners; 483 dragon |
 | `src/events.js` | single `EventTarget` bus | 2-5 name contract (incl. `menu`, `newRecord {score}`, `districtEnter {id,lap}`, `recordPass {score}`); 10 bus; 12-14 `emit` |
 | `src/player.js` | lanes, jump, gravity, slide, hitbox, model state | 39 class; 107-119 actions; 214-300 update |
 | `src/world.js` | endless track segments, shared track material, fence measurements and recycle callbacks | 24 `laneX`; 40-41 fence outer face/top; 100 class; 110 `trackMaterial`; 134 `onRecycle`; 150 `update`; 202 blob shadow |
@@ -24,11 +24,11 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `src/obstacle-art.js` | shared obstacle art with merged ink hulls kept at their own colour (no day-cycle writes); coins keep their rim | 17 `OUTLINE_T`; 40 ShapeBuilder; 43 hull list; 81 merged hull geometry; 474 createObstacleArt; 476 ink hull material; 480 kinds; 505 obstacleMaterial; 506 `rims` = hull material + its constant base; 508 addRow |
 | `src/event-logic.js` | pure event row/timing/reward maths | 8 rAt; 9 floorW; 11 warnAt; 12 restAt; 13 doubleChance; 16 nextRow; 34 nearestSafe; 43 rewardFor |
 | `src/patterns.js` | pure seeded track generator | 49 `createRng`; 66-121 speed/difficulty/length; 128 `descLanes`; 136 `girderOffset`; 157 class; 192 `_block`; 330-342 extras; 349 `_row`; 352-356 `ROW_HOME` district mask; 373 `_placeRow`; 399 `_eventZone`; 402 district event kind; 41 imports `districtAt`/`loopMetre`/`ROW_HOME` |
-| `src/road-events.js` | automatic zone-entry Venom/Goblin director with manual console entry, pooled rows/bombs, model/shadow, hits/sense/rewards and owned dolly | 12 constructor; 25 chained zone hook; 33 reset; 58 manual start; 65 begin; 99 zone crossing; 118 Venom; 202 Goblin; 271 flight/shadow; 302 bomb matrices; 332 reward; 341 end |
+| `src/road-events.js` | automatic zone-entry Venom/Goblin director with manual console entry, pooled rows/bombs, model/shadow, hits/sense/rewards and owned dolly | 12 constructor; 25 chained zone hook; 33 reset; 58 manual start; 65 begin; 76 first-warning raised dolly0.35s; 99 zone crossing; 118 Venom; 196 owned release0.5s (wall/Raimi preserved); 202 Goblin; 271 flight/shadow; 302 bomb matrices; 332 reward; 341 end |
 | `src/event-art.js` | load-time lane warnings, four outlined tendrils and eight pooled bombs/rings/columns; exact M4-M6 recipes | 8 createLaneWarnings; 57 controls; 76 createTendrils; 137 createBombs; 164 createBombMarkers; 187 createBombColumns |
 | `src/chaser.js` | Venom chase/hunt, stumble, catch cam | 43 class; 57-59 hooks; 76 reset; 131 hunt; 139 endHunt; 149 stumble; 172 catch; 235 update |
 | `src/intro.js` | start-of-run clip and its camera | 28 class; 37-47 phases; 67 `begin`; 80-134 update/emit |
-| `src/camera.js` | cached menu hero fit/restore and chase rig | 24 heroViewDistance FOV35/fit1.18; 30 MenuView; 51 visible-mesh local bounds; 68 enter snapshot; 92 select; 109 fit; 124 spin/tween; 135 restore; 150 CameraRig; 201 resize; 240 snap; 258 update |
+| `src/camera.js` | cached menu hero fit/restore and chase rig | 24 heroViewDistance FOV35/fit1.18; 30 MenuView; 51 visible-mesh local bounds; 68 enter snapshot; 92 select; 109 fit; 124 spin/tween; 135 restore; 150 CameraRig; 182 setDolly(back,follow,raise,seconds), optional finite smoothstep; 209 resize; 248 snap clears raise; 267 update; 315 placement raises Y and pitches downward |
 | `src/input.js` | keyboard/swipe/tap/double-tap to actions | 19-29 `KEYMAP`; 37 `createInput`; 121-133 listeners |
 | `src/curve.js` | curved-world material patch and bend state | 48-70 shader patch; 122 `curve`; 126 update; 157 `offsetAt` |
 | `src/xray.js` | player silhouette through obstacles | 35 `createXray`; 14 render order |
@@ -110,7 +110,7 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `tools/serve.py` | local no-cache server on port 5173 | 5-12 |
 | `tools/check-patterns.mjs` | fairness/solvability invariant test | 1-20 contract; 22-23 imports |
 | `tools/check-quality.mjs` | adaptive-resolution assertion script | 1-23 |
-| `tools/test-skills.mjs` | powers/audio/city fairness, life/weather/celebration soak, festival K6 cadence and resource bounds | 25 task10 pure rules; 250 deterministic150 seeds x30km; 1610 ink; 1652-1664 no building dots; 2090 independent banner phases; 2177 life soak; 2228 celebrations; 2285 resource cap; 2320-2322 403-loop worst; 2355 K6 |
+| `tools/test-skills.mjs` | powers/audio/city fairness, life/weather/celebration soak, festival K6 cadence and resource bounds | 25 task10 pure rules; 250 deterministic150 seeds x30km; 627 real Venom camera projection (390×844/844×390, all warning frames/lanes/jump/curves), finite entry/exit, pause and ownership; later ink/city/resource assertions retained |
 | `tools/test-audio.mjs` | fake `AudioContext` lifecycle + music/stinger/leak soak; imported by `test-skills.mjs`, also runnable alone | 24-79 fake context; 81-95 pump + cap asserts; 97-202 behaviour asserts |
 | `tools/test-ui-hud-qa.mjs` | DOM-mocked HUD/market/hero/comic QA | 381 exact HEAD markup/CSS, live values, full frame; 479 guidance once across runs + HEAD toasts; 809 real districts/future hooks silent; 641 360x740 market header/OYNA geometry from CSS; all ability/gift/market/preview/comic checks retained |
 | `tools/test-hero-specials-qa.mjs` | simulation QA of 8 specials | 1-2 |
@@ -178,7 +178,7 @@ Audio auto-listens to **every** `SOUNDS` key except `start` and `i_*` (`audio.js
 | `stumble` | obstacles.js:496 | `{position}` | audio auto; fx.js:829; missions.js:194 (resets no-stumble run) |
 | `crash` | obstacles.js:502 | `{position}` | audio auto; fx.js:842 |
 | `coin` | obstacles.js:519; magnet.js:126 | `{position}` | audio auto; fx.js:671; missions COUNTED (163) |
-| `eventStart` | road-events.js:85 | `{kind,duration}` | fx.js:708 shake/green flash/delayed HAHA; audio auto; music.js:477 tension; 11.2 UI listener ui.js:514 (no on-screen output by owner decision) |
+| `eventStart` | road-events.js:85 | `{kind,duration}` | Venom first-warning flicker and raised owned dolly already started at :76 (0.35s ease); fx.js:708 shake/green flash/delayed HAHA; audio auto; music.js:477 tension; 11.2 UI listener ui.js:514 (no on-screen output by owner decision) |
 | `strikeWarn` | road-events.js:135 | `{lanes,warn}` | M4 fill/M5 rear; audio rising hiss of length warn |
 | `strikeSlam` | road-events.js:148 | `{lanes}` | M4 flash/M5 slam; fx.js:684 chunks/puffs/rings/one SLAK; audio crack/thud |
 | `strikeHit` | road-events.js:158 | `{position}` | fx.js:695 hit-stop/impact/flash; existing stumble sound |
@@ -187,7 +187,7 @@ Audio auto-listens to **every** `SOUNDS` key except `start` and `i_*` (`audio.js
 | `bombBlast` | road-events.js:210 | `{position,lane}` | hide bomb/ring/column; fx.js:700 glow/chunks/puffs/shake/one BOOM per row; audio throttled boom |
 | `eventDodge` | road-events.js:169,221 | `{kind,position}` | fx.js:698 gold sparks; missions.js:194 typed count; audio rising pentatonic tick |
 | `eventReward` | road-events.js:337 | `{kind,coins,mult,clean,position}` | run-coin deposit; fx.js:713 fountain/clean punchline; audio fanfare; 11.2 UI listener ui.js:514 (no on-screen output by owner decision) |
-| `eventEnd` | road-events.js:352 | `{kind,clean,hits,dodged,aborted}` | missions.js:198 clean !aborted count; music.js:478 tension sync; fx.js:712 cancels delayed HAHA |
+| `eventEnd` | road-events.js:352 | `{kind,clean,hits,dodged,aborted}` | owned Venom dolly released at :344/:196 with exact0.5s return; missions.js:198 clean !aborted count; music.js:478 tension sync; fx.js:712 cancels delayed HAHA |
 | `eventBonusOff` | road-events.js:97 | `{}` | multiplier expires; audio down-chime; 11.2 UI listener ui.js:514 (no on-screen output by owner decision) |
 | `rowWarn` | obstacles.js:346 | `{type, open?, position}` | typed audio klaxon/bell/honk; 11.2 UI listener ui.js:514 (no caption by owner decision) |
 | `rowPass` | obstacles.js:350 | `{type,position}` | fx.js:674 HOP/sparks/lines; missions.js:190 typed count; audio whoosh |
@@ -390,7 +390,12 @@ pose starts at 8.8 s; reward/end happen at 10 s (S.2); an early zone boundary fi
 new slam. Pause/hit-stop freeze dt; restart/menu/gameover clear event state and reward clocks.
 
 Art is optional and injected; the director imports no art module and reset/end hide supplied
-objects. Task 8 supplies M4/M5 warnings/tendrils and owned camera dolly (wall/Raimi takeover is preserved).
+objects. M4/M5 warnings/tendrils retain their art/timing. Venom's first warning flicker starts
+the existing owned dolly with +9.4 m Y and a0.35s smoothstep (road-events.js:76);
+the unchanged look target gives a38.70°/39.89° downward pitch at390×844/844×390.
+End/abort releases it in0.5s (:196); snap clears it immediately (camera.js:248).
+Pause/resume freezes/continues the blend; wall/Raimi takeover is preserved. See the
+2026-11-14 owner decision and measured clearance in ilerleme-11-5-kod.md.
 Task 9 supplies independent Goblin duration/dispatch and eight pooled rows/bombs (road-events.js:202).
 Goblin never starts or ends a Venom hunt; bomb rows use the shared side-hit/sense/reward rules.
 Tosses reserve lead and warning distance; the final blast window resolves before the zone boundary.
