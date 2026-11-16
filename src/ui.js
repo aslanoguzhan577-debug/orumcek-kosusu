@@ -818,7 +818,7 @@ function paintLastPage(r) {
   if ($('share-fallback')) $('share-fallback').hidden = true;
   $('lp-word').textContent = DEATH_CAUSES[cause].word;
   $('lp-cause').textContent = DEATH_CAUSES[cause].copy[variant];
-  $('lp-burp').hidden = !(cause === 'venom' || cause === 'venomEvent');
+  $('lp-burp').hidden = false; // G2: every death ends in Venom's gulp, so every last page burps
   const closer = game.deathCloser, frame = $('lp-frame');
   if (closer?.snapshot && closer.snapshot.parentNode !== frame && frame.insertBefore) frame.insertBefore(closer.snapshot, frame.firstChild);
   $('lp-label').textContent = !closer?.snapshot || closer.snapshotFallback ? 'SON KARE ÇİZERDE KALDI.' : 'SON KARE';

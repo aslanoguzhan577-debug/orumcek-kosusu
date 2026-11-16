@@ -224,8 +224,21 @@
   const opacity=(q,value)=>attr(q,'opacity',clamp(value));
   const beats=[0,180,400,780,1200,1500],reducedBeats=[0,100,220,380,560,800];
   const hooks=['venomLunge','venomGoo','venomWrap','jawSnap@1080','gulp'];
+  // G1: every death ends in the gulp; other causes first play a cause beat (300 ms, reduced 150) and then the full gulp.
+  function closeLead(low=reduce){const d=currentDeath();return d.id==='venom'||d.id==='venomEvent'?0:low?150:300;}
   function closeAt(ms,low=reduce){
-    const d=currentDeath(),gulp=d.id==='venom'||d.id==='venomEvent',times=low?reducedBeats:beats;
+    const lead=closeLead(low);
+    if(ms<lead){
+      const r=closePart(low?260:180+ms/lead*340,low,true),punch=$('.close-punch');
+      if(punch){punch.style.opacity=String(low?1:1-clamp((ms-lead+60)/60));punch.style.transform='scale(.62)';punch.querySelectorAll('strong span').forEach((n,i)=>{n.textContent=[...currentDeath().word][i]||'';n.style.transform='scale(1)';});}
+      if(scene)scene.dataset.beat='C';
+      const clock=document.querySelector('#close-clock');if(clock)clock.textContent='NEDEN · '+Math.round(ms)+' / '+(lead+(low?800:1500))+' ms · '+currentDeath().word;
+      return {...r,beat:'C'};
+    }
+    return closePart(ms-lead,low,false);
+  }
+  function closePart(ms,low,asCause){
+    const d=currentDeath(),gulp=!asCause,times=low?reducedBeats:beats;
     const index=times.slice(1).findIndex(t=>ms<t),beat='B'+((index<0?4:index)+1),W=kitty?1.1748:1.3765,H=kitty?1.7531:1.6802;
     const px=90/1.3765,heroH=H*px*1.9,heroW=W*px;
     const gooAlpha=clamp((ms-100)/120),wrapAlpha=clamp((ms-220)/160),jawAlpha=clamp((ms-380)/180);
@@ -305,7 +318,7 @@
   }
   function finishClose(event){if(!scene)return;closing=false;cancelAnimationFrame(closeFrame);closeFrame=0;scene.hidden=true;result.hidden=false;$$('[data-world]').forEach(n=>n.setAttribute('opacity',0));$$('[data-mouth]').forEach(n=>n.setAttribute('opacity',0));paintCopy();if(document.hidden||event?.type==='pagehide'){counterFrames.forEach(cancelAnimationFrame);counterFrames.clear();$$('[data-number]').forEach(n=>n.textContent=digitFormat(Number(n.dataset.number)));}else paintCounters();}
   function startClose(){if(!scene)return;cancelAnimationFrame(closeFrame);result.hidden=true;scene.hidden=false;$$('[data-world]').forEach(n=>n.setAttribute('opacity',1));closeStart=performance.now();skipStart=null;downAt=-1;closing=true;lastBeat='';closeAt(0);closeFrame=requestAnimationFrame(closeTick);}
-  function closeTick(now){if(!closing)return;const elapsed=now-closeStart;if(skipStart!==null){$('.close-black').style.opacity=String(clamp((now-skipStart)/80));if(now-skipStart>=80){finishClose();return;}}else {closeAt(elapsed);if(elapsed>=(reduce?800:1500)){finishClose();return;}}closeFrame=requestAnimationFrame(closeTick);}
+  function closeTick(now){if(!closing)return;const elapsed=now-closeStart;if(skipStart!==null){$('.close-black').style.opacity=String(clamp((now-skipStart)/80));if(now-skipStart>=80){finishClose();return;}}else {closeAt(elapsed);if(elapsed>=(reduce?800:1500)+closeLead()){finishClose();return;}}closeFrame=requestAnimationFrame(closeTick);}
   function skipClose(){if(!closing||performance.now()-closeStart<250||skipStart!==null)return;skipStart=performance.now();}
   if(scene){
     $$('[data-hero-core] [fill="#70a64b"]').forEach(n=>n.setAttribute('data-body-color','fill'));
@@ -343,5 +356,5 @@
   console.assert(168+6*(15*8*2+8)+352+24+192+24+8+8+12+8===2284,'Pooled triangle budget');
 
   // Static checker can call these without importing anything into the game.
-  window.stage114Fixture={covers,coverArt,measureAlbum,HEROES,COMPOSITION,titleLines,shareText,deaths,closeAt,startClose,finishClose,skipClose,beats,reducedBeats,get closing(){return closing;},get closeFrame(){return closeFrame;}};
+  window.stage114Fixture={closeLead,covers,coverArt,measureAlbum,HEROES,COMPOSITION,titleLines,shareText,deaths,closeAt,startClose,finishClose,skipClose,beats,reducedBeats,get closing(){return closing;},get closeFrame(){return closeFrame;}};
 })();

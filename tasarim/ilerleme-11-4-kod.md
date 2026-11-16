@@ -634,3 +634,37 @@ Bu turda düzeltilen: kapak hedef dalı (C9, ölüydü), BİR DAHA! hızlı çif
 | proto 11-4 / 11-2 | OK — 4 pages … / OK — 6 pages … |
 
 Git durumu değiştirilmedi (commit/push yok). Gerçek telefon/GPU: SAHİP CİHAZ KONTROLÜ BEKLİYOR.
+
+## Sahip geri bildirimi: her ölüm Venom'a (opus-11-4, G1–G5)
+
+**Kalan (G):** G1–G5 bitti, kapı yeşil (aşağıda). Açık: sahip cihaz kontrolü; commit sahibin/yöneticinin.
+
+### Kök neden («TAK! ve ekran kapanıyor»)
+- Hata değil, eski tasarım kararı + Görev7 kodu: 12 nedenden yalnız `venom`/`venomEvent` yutmayı oynatıyordu. Tren/bariyer/araba vb. 10 neden D1–D5 kapanışını oynuyordu: kamera kayması, iki krem çizgi, sözcük (TAK!), 780 ms'den sonra dört siyah mürekkep kenarı ekranı kapatıyor, 1500'de son sayfa. Sahibin gördüğü «ekran kapanıyor» bu kenar kapanışıdır.
+- Ek olarak `src/chaser.js:174` kapanış kuruluyken eski Chaser yakalamasını (yaklaşma/lunge) tamamen atlıyordu; Venom-dışı ölümlerde Venom hiç görünmüyordu.
+- Canlı site (https://aslanoguzhan577-debug.github.io/orumcek-kosusu/, kendi sekmemde): konsolda hata yok (yalnız önceden var olan three/Canvas2D uyarıları); `main.js`, `death-closer.js`, `death-art.js`, `ui.js`, `album.js`, `cover-art.js` boyutları commit 5649794 ile birebir. GitHub Pages her dosyayı `cache-control: max-age=600` ile veriyor: bir push'tan sonra en çok 10 dakika eski/yeni modül karışabilir, ama bu belirtiyi açıklamıyor; önbellek sorun değil, değişiklik yapılmadı.
+
+### Ekran görüntüsü bulguları (yerel oyun, kendi sekmem, yazımlar engelli, 390×844)
+- Tren, düzeltmeden önce (yeni G1 kodu ilk hali): 150 ms TAK! isabet noktasında ✓; 450 ms Venom kameranın önünden atlayıp kahramanı tamamen örtüyordu; 800 ms koza/goo; 1200 ms çeneler gri (toon ışığı), göz uçurtma biçimli; dil ve dişler orta bantta.
+- Gap: kahraman yola gömülüyor, goo/koza yolun altında kalıp görünmüyordu, kadraj kayıyordu.
+- Düzeltilenler: Venom lunge'u kahramanın yanına (`lungeSide .55W`), göz prototipin Venom gözü, gap'te kahraman çukura düşüp B1'de kenara çekiliyor (koza yol seviyesinde), çene normali.
+- İkinci tur görüntüler (düzeltmelerden sonra): tren 800 ms dokunaçlar kahramanda, 1000 ms dokunaçlar kozanın yüzeyinde + «İMDAT!» balonu, 1150 ms siyah çene/kırmızı ağız/dişler/dil; Venom yan yakalama (Kitty) 150 ms Venom yanda, 450 ms Kitty ortada goo üstünde; 1100 ms düz mürekkep çeneler. Bulunan ve düzeltilen: (1) çeneler toon ışığında griydi ve alt kısımda büyük gri parlama bandı vardı → çene kutuları ışıksız renkli mesh'e taşındı (#14141b); siyah 2032→2008, renkli 252→276, toplam 2284 / 47 parça / 2 çağrı aynı; (2) kamera düzleminden derindeki köşeler ekranı kaplamıyordu (alt kenar ~%89'da kalıyordu) → ekran oranı derinliğe göre ölçekleniyor; (3) dokunaçlar 620 ms'den sonra kozanın içinde kayboluyordu → koza yüzeyine biniyorlar; (4) koza parlaması dikdörtgen gibiydi → incelendi; (5) ağız içi çok geç büyüyordu → `jaw*4`.
+
+### Yapılanlar (G1–G5)
+- `src/death-closer.js:218` her ölüm yutmaya gider: `lead` (venom/venomEvent 0, diğerleri 300, reduced 150), `drop` (gap). `:294` update: toplam lead+1500 (reduced lead+800), nedenin sesi 0'da, beş yutma kancası +lead. `:318` paint: neden beat'inde C0'dan L'ye .30 m kamera tekmesi; sonra B1–B5 kamera yolu tg ile. `:351` poseRoots: D2 geri tepmesi (gap hariç), gap düşüşü ve B1'de kenara çekilme, `:368` lunge kahramanın yanına. `:375` paintOverlay: neden sözcüğü + çarpma çizgileri isabet noktasında, sonra aynı havuz sözcüğü ortada GULP!; mürekkep kenarları kapalı; salya her ölümde. `afterRender` havuzu her ölümde alır.
+- `src/death-art.js:46` Venom gözü prototip biçimi, `:115` ekran oranı derinlikle ölçeklenir (çeneler alt kenarı kaplar), `:141` dokunaçlar kozanın yüzeyine biner, `:173` çene kutuları ışıksız renkli mesh'te (#14141b). Siyah 2008 + renkli 276 = 2284.
+- `src/config.js:28` `lungeSide .55`, `:62` neden beat'i ayarları (`causeMs 300`, `reducedCauseMs 150`, `causeKick .30`, `causeWordScale .62`, `causeFadeMs 60`, `causeRiseMs 180`, `causeLift .25`, `causeAhead .8`, `gapDrop -.6`).
+- `src/ui.js:821` GEĞİRK! (ve burp) her ölümde.
+- Tasarım: `tasarim/11-4-bir-kosu-daha.md` «G · Her ölüm Venom'a», `tasarim/11-4-gorevler.md` checklist G1–G3 satırları; prototip `tasarim/proto/11-4-proto.js` `closeLead`/`closeAt` (neden seçiliyse neden beat'i + yutma), checker G assert'leri.
+
+### Değişen 11.4 assert'leri (G'nin bilerek değiştirdiği beklentiler)
+- `test-skills` 11.4/7: «other10 acquire0» → «every cause acquires the gulp pool»; «D camera F0» / «each D gag part count» → neden beat'inde aynı ölçümler (150 ms); «every D reduced acquire0» → +1; «every D799notready/800» → reduced 949/950; «every D2 hero peak displacement/pitch/yaw», «barrier D3 returns780», «ink edge starts…» → neden beat'i geri tepmesi 150'de, kamera tekmesi .30 m, 300'de C0, gap düşüşü/çekilmesi, kenar opaklığı 0; tren/bomba/gap kapanışları 1500 yerine 1800'de bitirilir.
+- `test-skills` 11.4/8: «black2032» → 2008, «colour252» → 276 (toplam 2284 aynı); «other causes acquire0/draw0» → 47/2 ve 1800 sonra havuz iadesi.
+- `test-ui-hud-qa` 11.4/9: «R6 GEĞİRK! only for Venom causes» → her ölümde.
+- Yeni: 12 neden × 3 viewport × 11 rig her nedende yutma, lead+1499/lead+1500, neden sözcüğü ve isabet noktası, GULP!'e dönüş; tren 249/250 skip + 80 ms, bariyer pause 0, araba horn + beş kanca +300 (reduced +150); #20 tren ölümünü saymaz, venomEvent'i bir kez sayar (UI); prototip neden beat'i.
+
+### Son kapı (G)
+test-skills `OK 3048242 checks` · test-ui-hud-qa `Total: 24 | Passed: 24 | Failed: 0` · hero-specials `Success Rate: 100.0%` · deep-audit `ALL 4 CRITICAL QA DOMAINS PASSED` · check-quality `OK: … 47-part 2-mesh gulp pool prewarmed` · check-patterns `OK: every seed has a passable route…` · test-audio `OK: audio lifecycle…`; `node --check` temiz; proto 11-4/11-2 OK. Geçici `tools/.opus-shot.js` silindi, sekme kapatıldı, emülasyon sıfırlandı, yazımlar sekmede engellendiği için localStorage'a dokunulmadı.
+
+### Doğrulanamayan
+Gerçek iPhone/GPU; ölümler `sealDeathCause` ile tetiklendi (gerçek engele çarpmak değil; gap'te gerçek çukur yoktu); önizleme paneli kapalı/gizliyken sekmede rAF zamanlayıcıyla sürüldü ve kareler canvas'tan kompozitlendi (DOM katmanları yaklaşık çizildi). Canlı sitede oynanmadı (yalnız dosya/konsol kontrolü). Önizleme sunucusu kapalıydı; «oyun» sunucusunu ben başlattım, çalışır bıraktım; bu panelde «seed» sekmesini yeniden oluşturdu (oyunu açtı, dokunulmadı).

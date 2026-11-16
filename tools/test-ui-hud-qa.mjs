@@ -1050,7 +1050,7 @@ test('11.4/9: last page paints cause copy, R6 GEĞİRK!, peak label, badges, cov
       assertEqual(game.result.runsBefore, runs, 'finalize carries finishedRunsBefore');
       assertEqual(getOrCreateElement('lp-cause').textContent, DEATH_CAUSES[cause].copy[runs % 3], 'cause copy variant runsBefore%3 ' + cause);
       assertEqual(getOrCreateElement('lp-word').textContent, DEATH_CAUSES[cause].word, 'cause word ' + cause);
-      assertEqual(getOrCreateElement('lp-burp').hidden, !(cause === 'venom' || cause === 'venomEvent'), 'R6 GEĞİRK! only for Venom causes: ' + cause);
+      assertEqual(getOrCreateElement('lp-burp').hidden, false, 'G2: GEĞİRK! on every death (R6 was Venom-only): ' + cause);
       assertEqual(getOrCreateElement('lp-score-label').textContent, 'SKOR · TEPE ×7', 'peak multiplier label');
       assertEqual(getOrCreateElement('lp-target').textContent, game.result.target.text, 'sealed target text');
       assertEqual(getOrCreateElement('lp-target-land').textContent, game.result.target.text, 'landscape footer target');
@@ -1113,6 +1113,12 @@ test('11.4/10: album paints 20 R7/R8 covers once, exact progress copy, hero memo
       assert(locked.includes('HENÜZ BASILMADI') && locked.includes('data-hero="generic"'), 'locked cover ' + n + ' generic silhouette');
     }
     assert(coverArt(1, { skin: 'nobody' }).includes('data-hero="spider"'), 'unknown skin draws spider');
+    // G2: every death shows the gulp, but cover #20 still counts only the Venom causes.
+    const caught0 = album114.getAlbum().counters.venomCaught;
+    album114.commitAlbum({ id: 'v1:900001', status: 'finished', cause: 'train', score: 1, coins: 0, distance: 1, multiplierPeak: 1 });
+    assertEqual(album114.getAlbum().counters.venomCaught, caught0, 'a train death never counts for #20 YUTULDUN!');
+    album114.commitAlbum({ id: 'v1:900002', status: 'finished', cause: 'venomEvent', score: 1, coins: 0, distance: 1, multiplierPeak: 1 });
+    assertEqual(album114.getAlbum().counters.venomCaught, caught0 + 1, 'a venomEvent death counts once');
     // Album UI: twenty cards built once; detail shows KAHRAMAN.
     game.state.mode = 'menu';
     for (let i = 0; i < 20; i++) { getOrCreateElement('b-album').dispatch('click'); getOrCreateElement('b-album-back').dispatch('click'); }

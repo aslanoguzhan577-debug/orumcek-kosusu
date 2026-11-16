@@ -25,7 +25,7 @@ export const CONFIG = {
     snapshotWidth: 768, snapshotHeight: 432, slowWidth: 512, slowHeight: 288, copyBudgetMs: 8,
     fitMin: 4.8, fitMargin: .60, fitSide: 1.8, fitUp: 1.3, fitBack: 4.8, firstCameraFraction: .40,
     fov: 60, mouthFov: 56, mouthDolly: .35, jawNear: .15, jawFrustum: 1.10, mouthBack: .60,
-    lungeGap: .25, lungePitch: -18, meltY: .14, meltXZ: 1.35,
+    lungeGap: .25, lungeSide: .55, lungePitch: -18, meltY: .14, meltXZ: 1.35,
     wobbleWidth: .035, wobbleWaves: 6, wobbleRate: .025, wobbleRings: 16,
     gooStart: .25, gooEnd: 1.10, gooThickness: .08,
     wrapEnd: 620, hideHero: 760, shakeStart: 580, shakeEnd: 760, shakePeriod: 60,
@@ -58,6 +58,8 @@ export const CONFIG = {
     cries: ['İMDAT!', 'YİNE Mİ?!', 'HOP HOP!'], cryStart: 640, cryEnd: 780, cryWidth: 104, cryHeight: 52, smallCryWidth: 96, smallCryHeight: 48,
     cryTilt: -4, cryFont: 24, cryPopStart: .6, cryPopPeak: 1.08, cryOffsetX: 12, cryOffsetY: 6, cryMargin: 12,
     pulseXZ: .08, pulseY: .04, glyphStaggerMs: 12, glyphs: 6,
+    // G1 (owner feedback): every death ends in the gulp; non-Venom causes lead with a cause beat
+    causeMs: 300, reducedCauseMs: 150, causeKick: .30, causeWordScale: .62, causeFadeMs: 60, causeRiseMs: 180, causeLift: .25, causeAhead: .8, gapDrop: -.6,
     cocoonSink: .05, cocoonPower: 8, // sink: the barrel starts under the road so soles never poke out; superellipse profile |r/R|^n + |y/h|^n = 1: barrel, so posed box corners and flailing arms stay inside
     // R4 jagged grin: tooth height multipliers (upper as written, lower reversed), tip lean, lick and squint
     toothPattern: [1, .62, .86, .5, .92, .7, 1, .58, .88, .66, .95, .54], toothLean: .30,

@@ -381,3 +381,20 @@ R7 ayırt edici şekiller (300×400 kapak koordinatı, maskot transform'u içind
 | cap | #1d4ed8 | beyaz | göğüste krem 5 köşe yıldız (1 path) |
 | ironman | #f2b705 | beyaz | göğüs ışığı #bde8ff daire (1 path) |
 | panther | #2b2d42 | beyaz | yuvarlak kulaklar (1 path) + gümüş #c4d0ff kolye (1 path) |
+
+## G · Her ölüm Venom'a (sahip geri bildirimi, 16.11.2026, bağlayıcı)
+
+Sahip «TAK! deyip ekran kapanıyor, Venom yok» dedi: oyunda Venom her ölümde kovalayandır. Bu bölüm A'daki «yalnız venom/venomEvent yutar» kararının ve D1–D5 diğer-neden kapanışının **yerine** geçer.
+
+| Konu | Kesin değer |
+|---|---|
+| Sıra | venom/venomEvent: B1–B5 0–1500 ms (değişmedi). Diğer 10 neden: **neden beat'i 0–300 ms**, ardından B1–B5 300–1800 ms (R2–R5 dahil, bütün saatler +300). |
+| Neden beat'i | Koşu donar (timeScale 1→0, 0–120 lineer). Neden sözcüğü (TAK!/KORNA!/PAT!/TOK!/HOP?/DİNG!/DONK!/POF!; unknown PAT!) isabet noktasında (hero L + .25H yukarı, .8 m ileri, ekrana projekte, kenardan 72/52 px içeride) mevcut pop eğrisiyle, ölçek .62, son 60 ms'de solar. Nedenin mevcut çarpma çizgileri (C.gags parça sayısı) aynı noktada. Kamera C0'dan L'ye doğru .30 m tekme, sin(πt/300), 300'de C0'a döner. Kahraman D2 satırındaki geri tepme (konum/pitch/yaw) sin(πt/300) ile 150'de tepe, 300'de sıfır. Ses: nedenin mevcut kancası (horn/tap/fall/ding; tren/vagon/bariyer/bomba çarpışma sesi zaten çaldı) 0 ms'de, sonra beş yutma kancası +300. |
+| Gap | Kahraman 0–300 ms'de çukura .6 m iner, B1 (300–480) içinde dokunaçlarla çukur kenarına çekilir; yutma yol seviyesinde, kahraman kadrajın ortasında. |
+| Venom'un gelişi | B1 lunge'u kahramanın arkasında değil yanında biter (.55W, kamera tarafının tersi): koşu kamerasından kahramanı örtmez. |
+| Reduced | Neden sözcüğü 0–150 ms sabit (pop yok), sonra 800 ms yutma cross-fade'i: toplam 950 ms; sarsıntı/kamera hareketi yok. |
+| Geçiş | 250 ms'den sonra taze dokunuş → 80 ms siyah → son sayfa; pause/hidden/pagehide hemen son sayfa (neden beat'i dahil). |
+| Son sayfa | Gerçek neden ve üç anlatı satırı aynen (tren: «TRENİN ACİLESİ VARMIŞ…»). GEĞİRK! etiketi ve burp sesi **her ölümde**. |
+| Kapak #20 | YUTULDUN! yalnız venom/venomEvent'i sayar (değişmedi). |
+| Havuz/bütçe | 47 parça, 2 mesh, 2284 üçgen, 150 çağrı / 200.320 üçgen / 45,96 MB aynı. Çeneler ışıksız mesh'e taşındı (koyu gri parlama bandı yüzünden): siyah 2008 + renkli 276. Tek koşu kredisi aynı. |
+| Kaldırılan | D2/D3 kahraman yolu, D kamera Δ'ları ve D4 dört mürekkep kenarı artık oynatılmaz (kenarlar havuzda kalır, opaklık 0). |

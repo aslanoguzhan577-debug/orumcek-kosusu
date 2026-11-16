@@ -214,9 +214,14 @@ export class DeathCloser {
     g.player.root.updateMatrixWorld(true);
     this.box.copy(entry.box).applyMatrix4(g.player.root.matrixWorld); this.box.getSize(this.size);
     this.W = this.size.x; this.H = this.size.y; this.D = this.size.z;
+    // G1: every death ends in the gulp; non-Venom causes first play a 300 ms (reduced 150 ms) cause beat.
+    this.lead = this.venom ? 0 : this.reduced ? C.reducedCauseMs : C.causeMs;
+    this.drop = this.cause === 'gap' ? C.gapDrop : 0;
+    this.t = 0; this.wordAlpha = 0; this.causeSound = false;
     this.floor = this.box.min.y; // the posed hero's soles: a mid-air death is wrapped where it happened
     this.L.set(g.player.root.position.x, this.floor + .5 * this.H, g.player.root.position.z);
     g.player.controlsLocked = true; rig.owner = 'close';
+    this.wordPhase = this.venom ? 1 : 0;
     const word = Array.from(this.venom ? 'GULP!' : DEATH_CAUSES[this.cause].word);
     this.overlay.glyphs.forEach((n, i) => { n.textContent = word[i] || ''; });
     this.overlay.word.setAttribute('aria-label', word.join(''));
@@ -247,7 +252,7 @@ export class DeathCloser {
     gSilentCleanup(this.game, this.model, this.nodes);
     if (this.game.xray) this.game.xray.enabled = false;
     this.game.camera.position.copy(this.C0); this.game.camera.quaternion.copy(this.q0); this.game.camera.fov = this.fov0; this.game.camera.updateProjectionMatrix();
-    if (this.venom) this.game.deathArt?.acquire(this.runId, this.W, this.H, this.D);
+    this.game.deathArt?.acquire(this.runId, this.W, this.H, this.D);
     this.update(now);
   }
 
@@ -292,93 +297,108 @@ export class DeathCloser {
       const k = progress(now, this.skipAt, this.skipAt + C.skipFadeMs);
       this.overlay.black.style.background = C.black;
       this.overlay.black.style.opacity = String(mix(this.skipBlack, 1, k));
-      this.overlay.punch.style.opacity = this.overlay.word.style.opacity = String(this.pose.wordOpacity * (1 - k));
+      this.overlay.punch.style.opacity = this.overlay.word.style.opacity = String(this.wordAlpha * (1 - k));
       this.overlay.cry.style.opacity = String(this.pose.cry * (1 - k));
       if (k === 1) this.finish();
       return;
     }
-    const t = Math.max(0, now - this.startAt);
-    if (t >= (this.reduced ? C.reducedBeats[5] : C.beats[5])) { this.finish(); return; }
+    const t = Math.max(0, now - this.startAt), tg = t - this.lead;
+    if (tg >= (this.reduced ? C.reducedBeats[5] : C.beats[5])) { this.finish(); return; }
     this.paint(now);
+    // G1: a non-Venom death first plays its own cause sound, then the five gulp hooks shifted by the cause beat.
+    if (!this.causeSound) { this.causeSound = true; const sound = !this.venom && C.gags[this.cause][9]; if (sound) emit(sound, this.soundDetail); }
     const b = this.reduced ? C.reducedBeats : C.beats;
-    if (this.venom) {
-      while (this.soundIndex < 5) {
-        const at = this.soundIndex === 3 ? (this.reduced ? C.reducedJawSnapMs : C.jawSnapMs) : b[this.soundIndex];
-        if (t < at) break;
-        emit(HOOKS[this.soundIndex++], this.soundDetail);
-      }
-    } else if (!this.soundIndex && t >= b[1]) {
-      this.soundIndex = 1;
-      const sound = C.gags[this.cause][9]; if (sound) emit(sound, this.soundDetail);
+    while (this.soundIndex < 5) {
+      const at = this.soundIndex === 3 ? (this.reduced ? C.reducedJawSnapMs : C.jawSnapMs) : b[this.soundIndex];
+      if (tg < at) break;
+      emit(HOOKS[this.soundIndex++], this.soundDetail);
     }
   }
 
   paint(now) {
-    const t = Math.max(0, now - this.startAt), g = this.game, camera = g.camera;
-    const p = sampleDeathClose(this.pose, t, this.reduced, this.venom, this.W, this.H, this.D);
+    const t = Math.max(0, now - this.startAt), tg = Math.max(0, t - this.lead), g = this.game, camera = g.camera;
+    this.t = t;
+    const p = sampleDeathClose(this.pose, tg, this.reduced, true, this.W, this.H, this.D);
     p.heroX = this.L.x; p.heroZ = this.L.z; p.floor = this.floor;
     if (!this.reduced) {
-      if (this.venom) {
-        const k = t < C.beats[1] ? C.firstCameraFraction * smooth(progress(t, 0, C.beats[1]))
-          : mix(C.firstCameraFraction, 1, smooth(progress(t, C.beats[1], C.beats[2])));
+      if (t < this.lead) {
+        // G1 cause beat: a small kick of the real run camera toward the hit, back to C0 by the end of the beat.
+        camera.position.copy(this.C0).addScaledVector(this.direction.subVectors(this.L, this.C0).normalize(), C.causeKick * Math.sin(Math.PI * t / this.lead));
+        camera.quaternion.copy(this.q0); camera.fov = this.fov0;
+      } else {
+        const k = tg < C.beats[1] ? C.firstCameraFraction * smooth(progress(tg, 0, C.beats[1]))
+          : mix(C.firstCameraFraction, 1, smooth(progress(tg, C.beats[1], C.beats[2])));
         camera.position.copy(this.C0).lerp(this.C1, k);
         this.look.copy(this.look0).lerp(this.L, k); camera.lookAt(this.look);
         camera.quaternion.multiply(this.roll.copy(this.roll0).slerp(this.identity, k));
         if (k === 0) camera.quaternion.copy(this.q0);
         camera.fov = mix(this.fov0, C.fov, k);
-        if (t >= C.beats[3]) {
+        if (tg >= C.beats[3]) {
           camera.position.addScaledVector(this.direction.subVectors(this.L, this.C1).normalize(), C.mouthDolly * p.jaw);
           camera.lookAt(this.L); camera.fov = mix(C.fov, C.mouthFov, p.jaw);
         }
-      } else {
-        const a = C.gags[this.cause], k = p.rise;
-        camera.position.copy(this.C0);
-        if (this.cause === 'gap') this.point.set(this.L.x, this.floor + a[1], this.L.z + a[2]).sub(this.C0);
-        else this.point.set(a[0] * this.side, a[1], a[2]);
-        camera.position.addScaledVector(this.point, k);
-        if (t >= C.beats[1]) { camera.lookAt(this.L); this.q1.copy(camera.quaternion); camera.quaternion.copy(this.q0).slerp(this.q1, k); }
-        camera.fov = this.fov0;
       }
-      camera.updateProjectionMatrix(); this.poseRoots();
+      camera.updateProjectionMatrix();
     }
+    this.poseRoots();
     p.jawDistance = camera.near + C.jawNear;
     p.jawHeight = 2 * p.jawDistance * Math.tan(camera.fov * rad / 2) * C.jawFrustum;
     p.jawWidth = p.jawHeight * camera.aspect; p.mouthBack = C.mouthBack;
-    if (this.venom) g.deathArt?.update(p, camera);
+    g.deathArt?.update(p, camera);
     this.paintOverlay();
   }
 
   poseRoots() {
-    const p = this.pose, g = this.game, root = g.player.root, r = this.heroSaved;
+    const p = this.pose, g = this.game, root = g.player.root, r = this.heroSaved, t = this.t, low = this.reduced;
     root.position.copy(r.position); root.quaternion.copy(r.quaternion); root.scale.copy(r.scale); root.visible = r.visible;
-    if (this.venom) {
-      root.position.x += p.x; root.rotateY(p.yaw); root.visible = r.visible && p.heroOpacity > 0;
-      if (this.heroRig) {
-        this.heroRig.shoulderL.quaternion.copy(this.armL); this.heroRig.shoulderL.rotateZ(p.arm);
-        this.heroRig.shoulderR.quaternion.copy(this.armR); this.heroRig.shoulderR.rotateZ(-p.arm);
-      }
-      const v = g.chaser.root, saved = this.venomSaved;
-      v.position.copy(saved.position).lerp(this.point.set(root.position.x, root.position.y, root.position.z + C.lungeGap), p.lunge);
-      v.quaternion.copy(saved.quaternion); v.rotateX(C.lungePitch * rad * p.lunge);
-      v.scale.copy(saved.scale); v.scale.x *= p.venomXZ; v.scale.z *= p.venomXZ; v.scale.y *= p.venomY;
-      v.visible = p.venomOpacity > 0;
-    } else {
-      const a = C.gags[this.cause], k = p.rise, bounce = this.cause === 'barrier' ? k * (1 - p.settle) : k;
-      root.position.x += a[3] * this.side * k; root.position.y += a[4] * bounce; root.position.z += a[5] * k;
-      root.rotateX(a[6] * bounce); root.rotateY(a[7] * k * (this.cause === 'bomb' ? 1 - p.settle : 1));
-      if (this.cause === 'gap') { root.scale.multiplyScalar(mix(1, C.gapScale, k)); if (p.ms >= C.inkStartMs) root.visible = false; }
+    // Gap: the hero drops into the pit during the cause beat, then the tendrils pull him back to the pit edge during B1.
+    if (!low) root.position.y += this.drop * (t < this.lead ? smooth(t / this.lead) : 1 - smooth(progress(t - this.lead, 0, C.beats[1])));
+    if (low) { root.visible = r.visible && p.heroOpacity > 0; return; }
+    if (t < this.lead && this.cause !== 'gap') { // cause recoil from the design's D2 row, back to the T0 pose by the end of the beat (gap: the drop is the fall)
+      const a = C.gags[this.cause], k = Math.sin(Math.PI * t / this.lead);
+      root.position.x += a[3] * this.side * k; root.position.y += a[4] * k; root.position.z += a[5] * k;
+      root.rotateX(a[6] * k); root.rotateY(a[7] * k);
     }
+    root.position.x += p.x; root.rotateY(p.yaw); root.visible = r.visible && p.heroOpacity > 0;
+    if (this.heroRig) {
+      this.heroRig.shoulderL.quaternion.copy(this.armL); this.heroRig.shoulderL.rotateZ(p.arm);
+      this.heroRig.shoulderR.quaternion.copy(this.armR); this.heroRig.shoulderR.rotateZ(-p.arm);
+    }
+    const v = g.chaser.root, saved = this.venomSaved;
+    // The lunge ends beside the hero (away from the camera side), so Venom never hides the hero from the run camera.
+    v.position.copy(saved.position).lerp(this.point.set(root.position.x - this.side * C.lungeSide * this.W, root.position.y, root.position.z + C.lungeGap), p.lunge);
+    v.quaternion.copy(saved.quaternion); v.rotateX(C.lungePitch * rad * p.lunge);
+    v.scale.copy(saved.scale); v.scale.x *= p.venomXZ; v.scale.z *= p.venomXZ; v.scale.y *= p.venomY;
+    v.visible = p.venomOpacity > 0;
   }
 
   paintOverlay() {
-    const o = this.overlay, p = this.pose, w = this.width, h = this.height;
+    const o = this.overlay, p = this.pose, w = this.width, h = this.height, t = this.t, inBeat = t < this.lead;
     o.black.style.opacity = String(p.black);
-    o.black.style.background = this.venom && !this.reduced && p.beat === 4
+    o.black.style.background = !this.reduced && p.beat === 4
       ? `radial-gradient(circle at center,transparent ${p.iris * Math.hypot(w, h)}px,${C.black} ${p.iris * Math.hypot(w, h)}px)` : C.black;
-    o.word.style.opacity = o.punch.style.opacity = String(p.wordOpacity);
+    // G1 cause beat: the cause word pops at the hit point; afterwards the same pooled word becomes GULP! in the centre.
+    let cx = w / 2, cy = h / 2, beatAlpha = 0;
+    if (inBeat) {
+      const camera = this.game.camera; camera.updateMatrixWorld();
+      this.point.set(this.L.x, this.L.y + C.causeLift * this.H, this.L.z - C.causeAhead).project(camera);
+      cx = Math.max(C.cryMargin + 60, Math.min(w - C.cryMargin - 60, (this.point.x + 1) / 2 * w));
+      cy = Math.max(C.cryMargin + 40, Math.min(h - C.cryMargin - 40, (1 - this.point.y) / 2 * h));
+      beatAlpha = this.reduced ? 1 : 1 - progress(t, this.lead - C.causeFadeMs, this.lead);
+    } else if (this.wordPhase === 0) {
+      this.wordPhase = 1;
+      const word = Array.from('GULP!');
+      o.glyphs.forEach((n, i) => { n.textContent = word[i] || ''; });
+      o.word.setAttribute('aria-label', 'GULP!');
+    }
+    o.word.style.left = o.punch.style.left = inBeat ? `${cx}px` : '50%';
+    o.word.style.top = o.punch.style.top = inBeat ? `${cy}px` : '50%';
+    this.wordAlpha = inBeat ? beatAlpha : p.wordOpacity;
+    o.word.style.opacity = o.punch.style.opacity = String(this.wordAlpha);
+    const pop = inBeat ? C.causeWordScale * (this.reduced ? 1 : popAt(t)) : 1;
     const shake = `translate(calc(-50% + ${p.wordShake * C.wordShakeX}px),calc(-50% + ${p.wordShake * C.wordShakeY}px))`;
-    o.word.style.transform = shake; o.punch.style.transform = `${shake} scale(${p.wordScale})`;
-    for (let i = 0; i < C.glyphs; i++) o.glyphs[i].style.transform = `scale(${p.glyphScales[i]})`;
+    o.word.style.transform = `${shake} scale(${pop})`; o.punch.style.transform = `${shake} scale(${inBeat ? pop : p.wordScale})`;
+    for (let i = 0; i < C.glyphs; i++) o.glyphs[i].style.transform = `scale(${inBeat ? 1 : p.glyphScales[i]})`;
     o.cry.style.opacity = String(p.cry);
     if (p.cry) {
       const camera = this.game.camera; camera.updateMatrixWorld();
@@ -388,25 +408,19 @@ export class DeathCloser {
       this.cryTop = Math.max(m, Math.min(h - m - this.cryH, y - C.cryOffsetY - this.cryH));
       o.cry.style.transform = `translate(${this.cryLeft}px,${this.cryTop}px) rotate(${C.cryTilt}deg) scale(${p.cryScale})`;
     }
-    for (let i = 0; i < 4; i++) {
-      const n = o.edges[i]; n.setAttribute('fill', C.black); n.setAttribute('opacity', String(p.edges > 0 ? 1 : 0));
-      n.setAttribute('d', i === 0 ? `M0 0H${w}V${h * p.edges / 2}L0 ${h * p.edges * .4}Z`
-        : i === 1 ? `M0 ${h}H${w}V${h * (1 - p.edges / 2)}L0 ${h * (1 - p.edges * .4)}Z`
-        : i === 2 ? `M0 0V${h}L${w * p.edges / 2} ${h}L${w * p.edges * .4} 0Z`
-        : `M${w} 0V${h}L${w * (1 - p.edges / 2)} ${h}L${w * (1 - p.edges * .4)} 0Z`);
-    }
+    for (let i = 0; i < 4; i++) o.edges[i].setAttribute('opacity', '0'); // the gulp's jaws close the page now
     // B4 saliva: four DOM ribbons (alpha .65) at x=.20/.40/.60/.80, length .08->.55 of the height, 3->1 px.
     for (let i = 0; i < 4; i++) {
       const n = o.saliva[i], x = C.salivaX[i] * w, len = p.salivaLength * h;
-      n.setAttribute('opacity', String(this.venom ? p.salivaOpacity : 0));
-      if (!this.venom) continue;
+      n.setAttribute('opacity', String(p.salivaOpacity));
       n.setAttribute('fill', 'none'); n.setAttribute('stroke', C.rim); n.setAttribute('stroke-width', p.salivaWidth);
       n.setAttribute('d', `M${x} ${h / 2 - len / 2}Q${x + 10} ${h / 2} ${x} ${h / 2 + len / 2}`);
     }
-    const a = C.gags[this.cause], cx = w / 2, cy = h / 2;
+    // The cause's own impact lines around the hit point, only during the cause beat.
+    const a = C.gags[this.cause], rise = this.reduced ? 1 : smooth(progress(t, 0, C.causeRiseMs));
     for (let i = 0; i < 4; i++) {
-      const n = o.gag[i]; n.setAttribute('opacity', String(!this.venom && i < a[8] ? p.gagOpacity : 0));
-      if (this.venom || i >= a[8]) continue;
+      const n = o.gag[i]; n.setAttribute('opacity', String(inBeat && i < a[8] ? beatAlpha : 0));
+      if (!inBeat || i >= a[8]) continue;
       n.setAttribute('fill', 'none'); n.setAttribute('stroke', C.cream); n.setAttribute('stroke-width', C.outline);
       if (this.cause === 'car') {
         const r = C.hornRadii[i]; n.setAttribute('stroke', C.yellow); n.setAttribute('d', `M${cx - r} ${cy}Q${cx} ${cy - 2 * r} ${cx + r} ${cy}`);
@@ -415,17 +429,17 @@ export class DeathCloser {
         n.setAttribute('fill', C.yellow); n.setAttribute('stroke', C.ink);
         n.setAttribute('d', `M${x} ${y - r}l${r / 3} ${r * .7}l${r * .7} 0l${-r * .5} ${r * .5}l${r * .2} ${r * .8}l${-r * .7} ${-r * .5}l${-r * .7} ${r * .5}l${r * .2} ${-r * .8}l${-r * .5} ${-r * .5}l${r * .7} 0Z`);
       } else if (this.cause === 'bomb') {
-        const r = mix(C.smokeStart, C.smokeEnd, p.rise), x = cx + (i - 1) * r;
+        const r = mix(C.smokeStart, C.smokeEnd, rise), x = cx + (i - 1) * r;
         if (i < 3) { n.setAttribute('fill', C.smokeColors[i]); n.setAttribute('stroke', C.smokeColors[i]); n.setAttribute('d', `M${x - r} ${cy}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0`); }
         else { n.setAttribute('stroke', C.ink); n.setAttribute('d', `M${cx - r} ${cy - r}q${r} ${-r} ${r * 2} 0`); }
-      } else if (this.cause === 'gap') n.setAttribute('d', `M12 ${h * .84}H${w - 12}`);
+      } else if (this.cause === 'gap') n.setAttribute('d', `M${cx - 70} ${cy + 46}H${cx + 70}`);
       else if (this.cause === 'barrier' || this.cause === 'unknown') {
         n.setAttribute('fill', C.cream); n.setAttribute('stroke', C.ink);
         const letters = this.cause === 'unknown' ? `M${cx - 10} ${cy - 38}q0 -14 17 -10q20 9 -5 23v5m0 5v3`
           : `M${cx - 28} ${cy - 10}v-30h10q14 0 0 15h-10M${cx - 4} ${cy - 10}l10 -30l10 30m-16 -10h12M${cx + 18} ${cy - 40}h24m-12 0v30`;
         n.setAttribute('d', `M${cx - C.bubbleWidth / 2} ${cy - C.bubbleHeight}h${C.bubbleWidth}v${C.bubbleHeight}h${-C.bubbleWidth}Z${letters}`);
       } else if (this.cause === 'girder') n.setAttribute('d', `M${cx - 40} ${cy + (i ? 20 : -20)}l80 ${i ? -40 : 40}`);
-      else n.setAttribute('d', `M${cx - 40} ${cy + i * 28}q-30 -20 -40 10`);
+      else n.setAttribute('d', `M${cx - 40 - 30 * rise} ${cy + i * 28}q-30 -20 -40 10`);
     }
   }
 

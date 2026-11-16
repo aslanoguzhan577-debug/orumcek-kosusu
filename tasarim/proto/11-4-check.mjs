@@ -92,6 +92,12 @@ for(const name of names){
     const bubble=document.querySelector('.close-bubble');
     for(const [t,on] of [[639,'0'],[640,'1'],[700,'1'],[779,'1'],[780,'0']]){api.closeAt(t,false);assert.equal(bubble.style.opacity,on,'R2 bubble at '+t);}
     api.closeAt(1230,false);assert.equal(document.querySelectorAll('.close-punch strong span').map(n=>n.textContent).join(''),'GULP!','R5 five glyphs');
+    // G1: a train death shows its cause beat, then the same gulp shifted by 300 ms.
+    const cause=document.querySelector('[data-cause]');cause.value='train';
+    assert.equal(api.closeLead(false),300);assert.equal(api.closeLead(true),150);
+    api.closeAt(150,false);assert.equal(document.querySelector('.closing-stage').dataset.beat,'C','G cause beat');assert.equal(document.querySelectorAll('.close-punch strong span').map(n=>n.textContent).join(''),'TAK!','G cause word');
+    api.closeAt(300+700,false);assert.equal(bubble.style.opacity,'1','G gulp bubble at 300+700');api.closeAt(300+1230,false);assert.equal(document.querySelectorAll('.close-punch strong span').map(n=>n.textContent).join(''),'GULP!','G train ends in GULP!');
+    cause.value='venom';
   }
   const numberStart=now;
   for(;now<numberStart+1200&&frames.size;now+=100)step();

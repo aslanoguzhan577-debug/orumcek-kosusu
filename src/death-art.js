@@ -7,10 +7,11 @@ import { toonMaterial, TubeShape } from './models/toon.js';
 const C = CONFIG.deathClose;
 const clamp = n => Math.max(0, Math.min(1, n));
 const smooth = n => { n = clamp(n); return n * n * (3 - 2 * n); };
+const mix = (a, b, t) => a + (b - a) * t;
 const rgb = hex => new THREE.Color(hex);
 
-// Black: goo 12x8 (168) + 6 tubes 16x8 (6x248) + cocoon 16x12 (352) + 2 jaw boxes (24) = 2032 triangles.
-// Colour: 24 tooth prisms (192) + 2 gums (24) + 4 gloss quads (8) + 2 eyes (8) + tongue strip (12) + 4 saliva quads (8) = 252.
+// Black (lit toon): goo 12x8 (168) + 6 tubes 16x8 (6x248) + cocoon 16x12 (352) = 2008 triangles.
+// Colour (unlit): 24 tooth prisms (192) + 2 gums (24) + 4 gloss quads (8) + 2 eyes (8) + tongue strip (12) + 4 saliva quads (8) + 2 jaw boxes (24) = 276. Total 2284.
 export const DEATH_ART_PARTS = { goo: 1, tendrils: 6, cocoon: 1, jaws: 2, teeth: 24, gums: 2, gloss: 4, eyes: 2, tongue: 1, saliva: 4 };
 
 function merge(templates) {
@@ -41,7 +42,8 @@ const strip = segments => {
   return { position: new Float32Array((segments + 1) * 6), normal: new Float32Array((segments + 1) * 6), index };
 };
 // Almond eye in its box (0..1); the inner corner (x=1) sits low (the 35 degree slant). Mirrored for the right eye.
-const EYE = [[0, .40], [.30, .05], [.70, .10], [1, .95], [.65, .85], [.25, .80]];
+// The prototype's Venom eye (tasarim/proto/11-4-yutma.html upper jaw path) in its box; mirrored for the right eye.
+const EYE = [[0, .54], [.22, 0], [1, .33], [.8, .8], [.3, 1], [.11, .89]];
 
 export class DeathArt {
   constructor(scene) {
@@ -50,9 +52,9 @@ export class DeathArt {
     this.points = Array.from({ length: 16 }, () => new THREE.Vector3());
     this.radii = new Float32Array(16);
     const black = merge([fromGeometry(new THREE.SphereGeometry(1, 12, 8)),
-      ...this.tubes.map(t => fromGeometry(t.geometry)), fromGeometry(new THREE.SphereGeometry(1, 16, 12)), box, box]);
+      ...this.tubes.map(t => fromGeometry(t.geometry)), fromGeometry(new THREE.SphereGeometry(1, 16, 12))]);
     const colour = merge([...Array.from({ length: C.teeth }, prism), box, box, quad(), quad(), quad(), quad(),
-      fan6(), fan6(), strip(6), quad(), quad(), quad(), quad()]);
+      fan6(), fan6(), strip(6), quad(), quad(), quad(), quad(), box, box]);
     this.black = black; this.colour = colour;
     // Same toon recipe as the event tendrils (event-art.js createTendrils): gloss #ffffff, sheen, rim #c4d0ff.
     this.blackMaterial = toonMaterial(0x14141b, { shade: 'soft',
@@ -73,6 +75,7 @@ export class DeathArt {
     paint(r[26], '#3c0610', C.mouth); paint(r[27], C.mouthDark, '#3c0610'); paint(r[28], C.gloss); paint(r[29], C.gloss);
     paint(r[30], C.teethColor); paint(r[31], C.teethColor); paint(r[32], C.tongue);
     for (let k = 33; k < 37; k++) paint(r[k], C.rim);
+    paint(r[37], C.body); paint(r[38], C.body); // jaws #14141b
     this.meshes = [new THREE.Mesh(black.geometry, this.blackMaterial), new THREE.Mesh(colour.geometry, this.colourMaterial)];
     this.meshes.forEach((m, i) => { m.visible = false; m.frustumCulled = false; m.renderOrder = 10 + i; scene.add(m); });
     this.parts = Object.values(DEATH_ART_PARTS).reduce((a, b) => a + b, 0);
@@ -109,7 +112,8 @@ export class DeathArt {
   }
   // Camera-space point (screen fractions u/v on a plane at distance d) -> world, written into vertex k.
   screen(geometry, k, u, v, d, cam, fw, fh) {
-    this.v.set((u - .5) * fw, (.5 - v) * fh, -d).applyMatrix4(cam.matrixWorld);
+    const s = d / this.d0; // keep screen fractions true at any depth (jaw box backs, mouth plane)
+    this.v.set((u - .5) * fw * s, (.5 - v) * fh * s, -d).applyMatrix4(cam.matrixWorld);
     this.set(geometry, k, this.v.x, this.v.y, this.v.z);
   }
 
@@ -133,12 +137,17 @@ export class DeathArt {
     } else this.collapse(B, goo);
     // Six tendrils: spiral theta = i*pi/3 + 3*pi*q, r = (.55 - .10q)W, y = floor + .02H + .70Hq; R3 pulse about the hero axis.
     const wrapOn = on(p.wrapOpacity) && p.ms < (low ? C.reducedBeats[4] : C.beats[4]);
+    const cRadius = p.cocoonRadius * p.pulseXZ, cHalf = (p.cocoonHeight + C.cocoonSink) / 2 * p.pulseY, cBase = floor - C.cocoonSink;
+    const onCocoon = low ? 1 : smooth((p.ms - C.wrapEnd) / (C.beats[3] - C.wrapEnd));
     for (let i = 0; i < C.tendrils; i++) {
       const range = R[1 + i];
       if (!wrapOn || p.wrap <= 0) { this.collapse(B, range); continue; }
       for (let j = 0; j < 16; j++) {
-        const q = j / 15 * p.wrap, th = i * Math.PI / 3 + C.spiralTurns * 2 * Math.PI * q, r = (C.spiralRadius - C.spiralTaper * q) * W * p.pulseXZ;
-        this.points[j].set(x0 + Math.cos(th) * r, floor + (C.spiralFloor * H + C.spiralHeight * H * q) * p.pulseY, z0 + Math.sin(th) * r);
+        const q = j / 15 * p.wrap, th = i * Math.PI / 3 + C.spiralTurns * 2 * Math.PI * q, y = floor + (C.spiralFloor * H + C.spiralHeight * H * q) * p.pulseY;
+        // Once the cocoon grows the tendrils ride on its surface (they would vanish inside it otherwise).
+        const yy = Math.min(1, Math.abs((y - cBase - cHalf) / cHalf)), onSkin = cRadius * Math.pow(1 - yy ** C.cocoonPower, 1 / C.cocoonPower) * 1.04;
+        const r = mix((C.spiralRadius - C.spiralTaper * q) * W * p.pulseXZ, Math.max(onSkin, .3 * W), onCocoon);
+        this.points[j].set(x0 + Math.cos(th) * r, y, z0 + Math.sin(th) * r);
         this.radii[j] = (C.tubeBase + (C.tubeTip - C.tubeBase) * j / 15) * W;
       }
       const tube = this.tubes[i]; tube.set(this.points, this.radii, .1);
@@ -158,17 +167,15 @@ export class DeathArt {
     } else this.collapse(B, cocoon);
     // Jaws and everything on them live on the camera's near plane (near + .15), sized 1.10x the frustum.
     const jawsOn = on(p.jawOpacity) && p.black < 1;
-    const d = p.jawDistance, fh = p.jawHeight / C.jawFrustum, fw = p.jawWidth / C.jawFrustum;
+    const d = this.d0 = p.jawDistance, fh = p.jawHeight / C.jawFrustum, fw = p.jawWidth / C.jawFrustum;
     const vUp = .5 - p.jawGap / 4, vLow = .5 + p.jawGap / 4, lift = vUp - (.5 - C.jawOpen / 4);
     for (let s = 0; s < 2; s++) {
-      const range = R[2 + C.tendrils + s];
-      if (!jawsOn) { this.collapse(B, range); continue; }
+      const range = Q[37 + s]; // flat ink jaws live in the unlit mesh: a lit box near the lens showed a grey specular band
+      if (!jawsOn) { this.collapse(K, range); continue; }
       const top = s ? vLow : -.1, bottom = s ? 1.1 : vUp;
       for (let k = 0; k < range.count; k++) {
         const rx = range.rest[k * 3], ry = range.rest[k * 3 + 1], rz = range.rest[k * 3 + 2];
-        this.screen(B, range.start + k, .5 + rx * 1.2, ry > 0 ? top : bottom, d + .03 + rz * .06, camera, fw, fh);
-        this.n.set(range.restNormal[k * 3], range.restNormal[k * 3 + 1], range.restNormal[k * 3 + 2]).transformDirection(camera.matrixWorld);
-        const j = range.start + k; nor[j * 3] = this.n.x; nor[j * 3 + 1] = this.n.y; nor[j * 3 + 2] = this.n.z;
+        this.screen(K, range.start + k, .5 + rx * 1.2, ry > 0 ? top : bottom, d + .03 + rz * .06, camera, fw, fh);
       }
     }
     B.attributes.position.needsUpdate = B.attributes.normal.needsUpdate = true;
@@ -194,13 +201,13 @@ export class DeathArt {
       }
     }
     // Inside of the mouth: two halves of a back plane at mouthBack, grown from the centre with the jaw.
-    const grow = smooth(p.jaw * 2), bfh = fh * C.mouthBack / d, bfw = fw * C.mouthBack / d;
+    const grow = smooth(p.jaw * 4);
     for (let s = 0; s < 2; s++) {
       const range = Q[26 + s], k = range.start;
       if (!jawsOn) { this.collapse(K, range); continue; }
       const a = .5 - .55 * grow, b = .5 + .55 * grow, top = s ? .5 : a, bottom = s ? b : .5;
-      this.screen(K, k, a, top, C.mouthBack, camera, bfw, bfh); this.screen(K, k + 1, b, top, C.mouthBack, camera, bfw, bfh);
-      this.screen(K, k + 2, b, bottom, C.mouthBack, camera, bfw, bfh); this.screen(K, k + 3, a, bottom, C.mouthBack, camera, bfw, bfh);
+      this.screen(K, k, a, top, C.mouthBack, camera, fw, fh); this.screen(K, k + 1, b, top, C.mouthBack, camera, fw, fh);
+      this.screen(K, k + 2, b, bottom, C.mouthBack, camera, fw, fh); this.screen(K, k + 3, a, bottom, C.mouthBack, camera, fw, fh);
     }
     // Gloss highlights (billboards): goo top and cocoon upper-left streak.
     this.right.setFromMatrixColumn(camera.matrixWorld, 0); this.up.setFromMatrixColumn(camera.matrixWorld, 1); this.toward.setFromMatrixColumn(camera.matrixWorld, 2);
@@ -216,7 +223,7 @@ export class DeathArt {
     else this.collapse(K, Q[28]);
     if (wrapOn && (low || p.ms >= C.wrapEnd)) {
       const t = this.toward, rr = p.cocoonRadius * p.pulseXZ * 1.02;
-      billboard(Q[29], x0 + t.x * rr - this.right.x * .4 * rr, floor + p.cocoonHeight * .62, z0 + t.z * rr - this.right.z * .4 * rr, .12, .35 * p.cocoonHeight);
+      billboard(Q[29], x0 + t.x * rr - this.right.x * .4 * rr, floor + p.cocoonHeight * .62, z0 + t.z * rr - this.right.z * .4 * rr, .06, .30 * p.cocoonHeight);
     } else this.collapse(K, Q[29]);
     // Eyes ride the upper jaw; R4 squint .12 -> .07 about the eye box centre.
     for (let e = 0; e < 2; e++) {

@@ -254,5 +254,9 @@ Her satır bağlayıcı task item/assert'tir. Tam sözleşme ana tasarım A/B/D 
 | R8 dört kompozisyon A/B/C/D ataması, başlık bandı taşmaz | 10 |
 | R9 Daily Bugle günlük panel | 11 |
 | R10 diğer kapanış zenginleştirmesi yalnız DOM | 7 |
+| G1 her 12 neden yutma ile biter: neden beat'i 0–300 (sözcük isabet noktasında, çarpma çizgileri, .30 m kamera tekmesi, D2 geri tepme), yutma 300–1800; venom/venomEvent 0–1500 | 7,8 |
+| G1 gap: çukura .6 m, B1'de kenara çekilme; Venom lunge yanda | 7 |
+| G2 skip 250/80, pause/hidden, reduced 150+800=950, GEĞİRK!+burp her ölümde, #20 yalnız Venom, havuz/kamera 1800 sonra geri | 7,9,12 |
+| G3 gerçek oyunda ekran görüntüsü kontrolü (390×844, 844×390; tren/bariyer/gap/Venom; Hulk/Kitty) | 12 |
 
 Task10 ek assert:20cover hook+progress template endeksi20/20; reward/palette/art her issue'da; migration/error/pending reward görünür. Task11 ek assert:records eski×1 açıklaması,global score/distance ayrı,değişmez eski archive;geceyarısı demo aktifshare15/nextstart16. Task9 ek assert:empty/multi/fallback/error/migrated ve hedef4dal prototype seçimi;panel/badge başlangıç-progress sıfırdan değil start→final. Task12 son koşul:bu tasarım turunda yalnız11-4md/html/sharedjs/css ve ilerleme düzenlenir;game/git state değişmez;report anında agent/server/background job0.

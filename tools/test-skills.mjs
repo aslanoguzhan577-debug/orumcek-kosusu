@@ -5321,24 +5321,38 @@ await import('./test-audio.mjs');
   }
   // Every actual rig, cause and viewport: settled camera bounds, C0 and cleanup.
   for(const cause of Object.keys(causes))for(const [w,h] of [[390,844],[360,740],[844,390]])for(let index=0;index<11;index++){
-    begin(cause,false,index,w,h);const acquisitions=art.acquisitions;capture();tick(400);
-    eq(art.acquisitions-acquisitions,cause==='venom'||cause==='venomEvent'?1:0,'11.4/7 other10 acquire0');
-    if(cause==='venom'||cause==='venomEvent'){
+    begin(cause,false,index,w,h);const acquisitions=art.acquisitions;capture();
+    const lead=cause==='venom'||cause==='venomEvent'?0:300; // G1: every other cause leads with its 300 ms cause beat
+    if(lead){tick(150);eq(camera.fov,savedPose.fov,'11.4/G cause beat keeps the run FOV');eq(closer.overlay.gag.filter(n=>Number(n.attrs.opacity)>0).length,C.gags[cause][8],'11.4/G cause beat shows the cause impact lines');
+      eq(closer.overlay.glyphs.map(n=>n.textContent).join(''),causes[cause].word,'11.4/G cause word at the hit point');ok(closer.overlay.word.style.left.endsWith('px'),'11.4/G cause word placed at the projected hit point');}
+    tick(lead+400);
+    eq(art.acquisitions-acquisitions,1,'11.4/G every cause acquires the gulp pool');
+    {
       camera.updateMatrixWorld(true);const bounds=closer.box;
       for(let i=0;i<8;i++){const corner=new REAL_THREE.Vector3(i&1?bounds.max.x:bounds.min.x,i&2?bounds.max.y:bounds.min.y,i&4?bounds.max.z:bounds.min.z).project(camera);ok(Math.abs(corner.x)<=.84&&Math.abs(corner.y)<=.84,`11.4/7 projected bounds ${cause}/${index}/${w} ${corner.x},${corner.y}`);}
       const center=closer.L.clone().project(camera);ok(Math.abs(center.x)<1e-12&&Math.abs(center.y)<1e-12,'11.4/7 L centered');
-      tick(700);eq(closer.overlay.cry.style.opacity,'1','11.4/R2 cry visible700');ok(closer.cryLeft>=12&&closer.cryTop>=12&&closer.cryLeft+closer.cryW<=w-12&&closer.cryTop+closer.cryH<=h-12,`11.4/R2 cry inside screen ${index}/${w}x${h}`);
-      eq(closer.cryW,w<=360?96:104,'11.4/R2 cry width');eq(closer.cryH,w<=360?48:52,'11.4/R2 cry height');tick(780);eq(closer.overlay.cry.style.opacity,'0','11.4/R2 hidden at jaws780');
-    }else{eq(camera.fov,savedPose.fov,'11.4/7 D camera F0');eq(closer.overlay.gag.filter(n=>Number(n.attrs.opacity)>0).length,C.gags[cause][8],'11.4/7 each D gag part count');}
-    tick(1500);restored();
+      tick(lead+700);eq(closer.overlay.cry.style.opacity,'1','11.4/R2 cry visible700');ok(closer.cryLeft>=12&&closer.cryTop>=12&&closer.cryLeft+closer.cryW<=w-12&&closer.cryTop+closer.cryH<=h-12,`11.4/R2 cry inside screen ${index}/${w}x${h}`);
+      eq(closer.cryW,w<=360?96:104,'11.4/R2 cry width');eq(closer.cryH,w<=360?48:52,'11.4/R2 cry height');tick(lead+780);eq(closer.overlay.cry.style.opacity,'0','11.4/R2 hidden at jaws780');eq(closer.overlay.glyphs.map(n=>n.textContent).join(''),'GULP!','11.4/G the pooled word becomes GULP! after the cause beat');
+    }
+    tick(lead+1499);eq(g.state.lastPageReady,false,'11.4/G not ready before lead+1500');tick(lead+1500);eq(g.state.lastPageReady,true,'11.4/G ready at lead+1500 (1800 for non-Venom)');restored();
+  }
+  // G2 for a non-Venom cause: skip 249/250 + 80 ms, pause at 0, cause sound then the five hooks shifted by 300 (reduced 150).
+  begin('train');capture();tick(249);eq(closer.skip(now),false,'11.4/G train tap249 ignored');tick(250);eq(closer.skip(now),true,'11.4/G train tap250 accepted');now+=80;closer.update(now);eq(g.state.lastPageReady,true,'11.4/G train skip -> last page after 80 ms');restored();
+  begin('barrier');g.pause();eq(g.state.lastPageReady,true,'11.4/G barrier pause at 0 -> last page');restored();
+  for(const low of [false,true]){
+    begin('car',low);capture();const hooks=['venomLunge','venomGoo','venomWrap','jawSnap','gulp'],times=(low?[0,100,220,500,560]:[0,180,400,1080,1200]).map(t=>t+(low?150:300));
+    tick(0);for(const t of times)tick(t);
+    assert.deepEqual(log.filter(e=>e.detail.runId===g.state.runId&&['horn',...hooks].includes(e.name)).map(e=>e.name),['horn',...hooks],'11.4/G car: horn at 0, then the five gulp hooks');checks++;
+    assert.deepEqual(log.filter(e=>e.detail.runId===g.state.runId&&hooks.includes(e.name)).map(e=>e.at-closer.startAt),times,'11.4/G gulp hooks shifted by the cause beat');checks++;
+    tick(low?950:1800);restored();
   }
   for(const [runs,cry] of [[0,'İMDAT!'],[4,'YİNE Mİ?!'],[5,'HOP HOP!']]){g.album={runs,peak:0,commit(){}};begin();eq(closer.overlay.cryText.textContent,cry,'11.4/R2 cry = finishedRunsBefore%3');capture();tick(1500);restored();}g.album=null;
   begin();capture();const canvasCount=canvases;for(let i=0;i<17;i++)closer.resize(i%2?844:360,i%2?390:740);eq(canvases,canvasCount,'11.4/7 17resize canvas1');eq(copies,beforeCopies+1,'11.4/7 resize never recaptures');tick(1500);restored();
   slow=true;begin();capture();ok(closer.slowCopy,'11.4/7 >8ms selects512 next capture');tick(1500);slow=false;
   begin();capture();eq(closer.snapshot.width,512,'11.4/7 slow fallback512');eq(closer.snapshot.height,288,'11.4/7 slow fallback288');tick(1500);
-  copyError=true;begin('train');capture();eq(closer.snapshotFallback,true,'11.4/7 copy error draws cause fallback');tick(1500);copyError=false;
+  copyError=true;begin('train');capture();eq(closer.snapshotFallback,true,'11.4/7 copy error draws cause fallback');tick(1800);copyError=false;
   const allocated=canvases;
-  for(let i=0;i<100;i++){begin(i%2?'bomb':'venom');capture();tick(1500);restored();}
+  for(let i=0;i<100;i++){begin(i%2?'bomb':'venom');capture();tick(1800);restored();}
   eq(canvases,allocated,'11.4/7 100replay creates no canvas');ok(cleanups>0,'11.4/7 post-copy power cleanup');
   for(const low of [false,true]){
     begin('venom',low);capture();
@@ -5352,11 +5366,12 @@ await import('./test-audio.mjs');
   for(const cause of Object.keys(C.gags))for(const exit of ['natural','skip','hidden']){
     begin(cause,true);const acquisitions=art.acquisitions;capture();
     const rootPose=root.position.clone(),rootScale=root.scale.clone(),rootQ=root.quaternion.clone();
+    tick(100);eq(closer.overlay.word.style.opacity,'1','11.4/G reduced cause word still 0-150');eq(closer.overlay.word.style.transform.includes('scale(0.62)'),true,'11.4/G reduced: no pop');
     tick(300);ok(root.position.equals(rootPose)&&root.scale.equals(rootScale)&&root.quaternion.equals(rootQ),'11.4/7 every D reduced root0');
-    if(exit==='natural'){tick(799);eq(g.state.lastPageReady,false,'11.4/7 every D799notready');tick(800);}
+    if(exit==='natural'){tick(949);eq(g.state.lastPageReady,false,'11.4/G reduced 949 not ready');tick(950);}
     else if(exit==='skip'){ok(closer.skip(now),'11.4/7 every D reduced skip');now+=80;closer.update(now);}
     else{doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));}
-    eq(g.state.lastPageReady,true,'11.4/7 every D reduced/skip/background same ending');eq(art.acquisitions,acquisitions,'11.4/7 every D reduced acquire0');restored();
+    eq(g.state.lastPageReady,true,'11.4/7 every D reduced/skip/background same ending');eq(art.acquisitions,acquisitions+1,'11.4/G reduced also acquires the gulp pool');restored();
   }
   begin();capture();tick(595);
   const expectedArm=closer.armL.clone().multiply(new REAL_THREE.Quaternion().setFromAxisAngle(new REAL_THREE.Vector3(0,0,1),25*Math.PI/180));
@@ -5385,23 +5400,26 @@ await import('./test-audio.mjs');
     const points=closer.overlay.punch.children[0].attrs.points.trim().split(' ');eq(points.length,40,'11.4/7 twenty outer star tips');eq(closer.overlay.glyphs.map(n=>n.textContent).join(''),'GULP!','11.4/7 Venom word, R5 one glyph per span');eq(closer.overlay.glyphs.length,6,'11.4/R5 six pooled glyphs');tick(1500);restored();
   }
   chaser.mode='away';
-  begin('train',false,0,390,844,()=>RealChaser.prototype.catchPlayer.call(chaser,'train'));capture();eq(chaser.mode,'away','11.4/7 installed closer bypasses legacy catch/lunge/caught');tick(1500);restored();
+  begin('train',false,0,390,844,()=>RealChaser.prototype.catchPlayer.call(chaser,'train'));capture();eq(chaser.mode,'away','11.4/7 installed closer bypasses legacy catch/lunge/caught');tick(1800);restored();
   chaser.hooks={absorbCatch:()=>false};chaser.spare=0;chaser.catchPlayer=cause=>RealChaser.prototype.catchPlayer.call(chaser,cause);
   for(const [cause,hit] of [['venom',{kind:'side',obstacle:{type:'low'}}],['venomEvent',{kind:'side',obstacle:{type:'event',source:'venom'}}],['bomb',{kind:'side',obstacle:{type:'event',source:'goblin'}}]]){
     chaser.mode='away';
     begin(cause,false,0,390,844,()=>{RealChaser.prototype.onStumble.call(chaser,hit);eq(g.state.runClosing,false,'11.4/7 first actual side hit closer0');RealChaser.prototype.onStumble.call(chaser,hit);});
-    capture();tick(1500);restored();
+    capture();tick(1800);restored();
   }
-  for(const cause of ['gap','unknown']){begin(cause,false,0,390,844,()=>g.gameOver(cause==='unknown'?undefined:cause));eq(g.state.lastPageReady,false,'11.4/7 direct/fallback gameOver waits for closer');capture();tick(1500);restored();}
+  for(const cause of ['gap','unknown']){begin(cause,false,0,390,844,()=>g.gameOver(cause==='unknown'?undefined:cause));eq(g.state.lastPageReady,false,'11.4/7 direct/fallback gameOver waits for closer');capture();tick(1800);restored();}
   const expectedGags={train:[.8,.25,0,0,0,.18,-.12,0,2,null],wagon:[.8,.25,0,0,0,.18,-.12,0,2,null],car:[.6,.15,0,0,.08,.12,0,-.10,3,'horn'],barrier:[0,.20,0,0,.18,0,-.20,0,1,null],overhead:[0,0,.25,0,-.12,0,.10,0,3,'tap'],gap:[0,3.2,4.8,0,-1.4,0,0,0,1,'fall'],gate:[0,0,.25,0,-.12,0,.10,0,3,'ding'],girder:[.4,0,0,-.20,0,0,0,.15,2,'tap'],bomb:[0,0,.35,0,0,0,0,.20,4,null],unknown:[0,0,0,0,0,0,0,0,1,'tap']};
   assert.deepEqual(C.gags,expectedGags,'11.4/7 independent ten-cause D recipe');checks++;
   for(const [cause,a] of Object.entries(expectedGags)){
-    begin(cause);capture();tick(179);ok(camera.position.equals(savedPose.position),'11.4/7 every D1 camera C0');
-    tick(520);ok(Math.abs(root.position.x-savedPose.root.x-a[3])<1e-12&&Math.abs(root.position.y-savedPose.root.y-a[4])<1e-12&&Math.abs(root.position.z-savedPose.root.z-a[5])<1e-12,'11.4/7 every D2 hero peak displacement');
-    ok(Math.abs(root.rotation.x-a[6])<1e-12,'11.4/7 every D2 hero pitch');ok(Math.abs(root.rotation.y-a[7])<1e-12,'11.4/7 every D2 hero yaw');
-    tick(780);if(cause==='barrier'){ok(Math.abs(root.position.y-savedPose.root.y)<1e-12,'11.4/7 barrier D3 returns780');ok(root.rotation.x===0,'11.4/7 barrier pitch returns780');}
-    tick(781);ok(Number(closer.overlay.edges[0].attrs.d.match(/V([\d.e+-]+)/)[1])<win.innerHeight*.001,'11.4/7 ink edge starts at viewport boundary without a jump');
-    tick(1500);restored();
+    begin(cause);capture();tick(0);ok(camera.position.distanceTo(savedPose.position)<1e-12,'11.4/G cause beat starts at C0');
+    tick(150);const kick=camera.position.distanceTo(savedPose.position);ok(Math.abs(kick-.30)<1e-9,'11.4/G camera kick .30 m toward the hit at 150');
+    if(cause!=='gap'){ok(Math.abs(root.position.x-savedPose.root.x-a[3])<1e-12&&Math.abs(root.position.y-savedPose.root.y-a[4])<1e-12&&Math.abs(root.position.z-savedPose.root.z-a[5])<1e-12,'11.4/G cause recoil peak = D2 row at 150');
+      ok(Math.abs(root.rotation.x-a[6])<1e-12,'11.4/G recoil pitch');ok(Math.abs(root.rotation.y-a[7])<1e-12,'11.4/G recoil yaw');}
+    else ok(Math.abs(root.position.y-savedPose.root.y-C.gapDrop*.5)<1e-12,'11.4/G gap: halfway into the pit at 150');
+    tick(300);ok(camera.position.distanceTo(savedPose.position)<1e-9,'11.4/G camera back at C0 when the gulp starts');
+    if(cause==='gap'){ok(Math.abs(root.position.y-savedPose.root.y-C.gapDrop)<1e-12,'11.4/G gap: in the pit at 300');tick(480);ok(Math.abs(root.position.y-savedPose.root.y)<1e-12,'11.4/G gap: pulled to the pit edge by 480');}
+    ok(closer.overlay.edges.every(n=>n.attrs.opacity==='0'),'11.4/G no ink-edge closer any more');
+    tick(1800);restored();
   }
   // Real shared FOV callback is cancelled, not deferred until the next intro.
   let callbacks=0;const vfx=source('vfxCore');
@@ -5416,7 +5434,7 @@ await import('./test-audio.mjs');
   const DeathArt = RealDeathArt;
   const scene8 = new REAL_THREE.Scene(), realArt = g.deathArt = new DeathArt(scene8);
   assert.deepEqual(DEATH_ART_PARTS,{goo:1,tendrils:6,cocoon:1,jaws:2,teeth:24,gums:2,gloss:4,eyes:2,tongue:1,saliva:4},'11.4/8 part table');checks++;
-  eq(realArt.parts,47,'11.4/8 47 parts');eq(scene8.children.length,2,'11.4/8 two merged meshes');eq(realArt.black.triangles,2032,'11.4/8 black2032');eq(realArt.colour.triangles,252,'11.4/8 colour252');eq(realArt.triangles,2284,'11.4/8 total2284');
+  eq(realArt.parts,47,'11.4/8 47 parts');eq(scene8.children.length,2,'11.4/8 two merged meshes');eq(realArt.black.triangles,2008,'11.4/G black2008 (jaws moved to the unlit mesh)');eq(realArt.colour.triangles,276,'11.4/G colour276');eq(realArt.triangles,2284,'11.4/8 total2284');
   ok(realArt.bytes<=300000,'11.4/8 geometry reserve <= .300 MB: '+realArt.bytes);eq(realArt.colourMaterial.map,null,'11.4/8 texture0');
   ok(realArt.blackMaterial.isMaterual!==undefined||realArt.blackMaterial.isMaterial,'11.4/8 toon material');eq(realArt.colourMaterial.vertexColors,true,'11.4/8 one vertex-colour material');
   // Worst point: today's bound + 2 calls / 2284 triangles / 0 texture bytes.
@@ -5447,7 +5465,7 @@ await import('./test-audio.mjs');
     tick(1500);restored();eq(realArt.available,47,'11.4/8 all47 returned');eq(realArt.visibleMeshes,0,'11.4/8 visibleMeshes0');ok(scene8.children.every(m=>!m.visible),'11.4/8 meshes hidden after close');
   }
   ok(Math.abs(boxes[hulk][0]-1.3765)<1e-3,'11.4/8 Hulk width1.3765 (widest) '+boxes[hulk][0]);ok(Math.abs(boxes[kitty][1]-1.7531)<1e-3,'11.4/8 Kitty height1.7531 (tallest, NOT smallest) '+boxes[kitty][1]);ok(Math.abs(boxes[0][0]-1.1092)<1e-3,'11.4/8 spider small width1.1092');
-  for(const cause of ['train','bomb','gap']){begin(cause);capture();tick(700);eq(realArt.active,0,'11.4/8 other causes acquire0');eq(realArt.visibleMeshes,0,'11.4/8 other causes draw0');tick(1500);restored();}
+  for(const cause of ['train','bomb','gap']){begin(cause);capture();tick(1000);eq(realArt.active,47,'11.4/G other causes gulp too');eq(realArt.visibleMeshes,2,'11.4/G other causes draw the gulp');tick(1800);restored();eq(realArt.available,47,'11.4/G pool returned after an 1800 ms close');}
   for(let i=0;i<100;i++){begin(i%2?'venomEvent':'venom',i%3===0);capture();tick(i%5===0?300:1500);if(closer.active)closer.finish();restored();}
   ok(arrays[0]===realArt.black.geometry.attributes.position.array&&arrays[1]===realArt.colour.geometry.attributes.position.array&&arrays[2]===realArt.black.geometry.index.array,'11.4/8 100 replays reuse the same buffers');
   eq(scene8.children.length,2,'11.4/8 100 replays add no mesh');eq(realArt.available,47,'11.4/8 pool intact after 100');
