@@ -229,6 +229,38 @@ try {
   assert.equal(context.trace.length, 0, 'event sounds obey pause'); game.state.mode = 'running'; emit('resume');
   audio.setSfxOn(false); emit('eventStart', { kind: 'goblin' }); emit('eventReward', { clean: true });
   assert.equal(context.trace.length, 0, 'event sounds obey effects mute'); audio.setSfxOn(true); audio.setMusicOn(true); pump(1);
+  // 11.4 closing + last page hooks: recipe, mute, cancel and record/cover ordering.
+  pump(2);
+  const one = (name, detail) => { context.trace = []; emit(name, detail); const out = context.trace.slice(); return out; };
+  const tones = list => list.filter(e => e.kind === 'oscillator');
+
+  const gulpT = tones(one('gulp', { runId: 'v1:9' }));
+  assert.ok(gulpT.length === 1 && gulpT[0].f === 48 && gulpT[0].type === 'sine' && near(gulpT[0].duration, 0.19), 'gulp sine 120->48 Hz (the fake records the ramp target), 160 ms (+30 ms tail)');
+  assert.equal(one('gulp').length, 2, 'gulp = sine + 80 ms noise');
+  const burpT = tones(one('burp')); assert.ok(burpT.length === 1 && burpT[0].f === 60 && near(burpT[0].duration, 0.17), 'R6 burp sine 95->60 Hz 140 ms');
+  for (const [name, freq, dur, type] of [['horn', 330, 0.12, 'square'], ['tap', 160, 0.08, 'sine'], ['fall', 100, 0.24, 'sine']]) {
+    const t = tones(one(name)); assert.ok(t.length === 1 && t[0].f === freq && t[0].type === type && near(t[0].duration, dur + 0.03), name + ' recipe');
+  }
+  assert.equal(one('venomGoo').length, 1, 'venomGoo one noise voice'); assert.equal(one('venomWrap').length, 1, 'venomWrap one noise voice');
+  assert.ok(one('jawSnap').every(e => near(e.duration, 0.09)), 'jawSnap 60 ms snap, not the 600 ms crash');
+  assert.equal(one('ding').length, 2, 'ding reuses the land recipe');
+  pump(2); assert.equal(one('venomLunge').length > 0, true, 'venomLunge plays'); assert.equal(one('venomLunge').length, 0, 'venomLunge never twice inside the venomNear gap');
+  pump(2); emit('venomNear'); assert.equal(one('venomLunge').length, 0, 'a fresh venomNear blocks the lunge repeat');
+  pump(2);
+  // skip/pause/hidden: deathCloseCancel stops the in-flight closer voices; last page sounds are not closer voices.
+  emit('gulp'); assert.ok(audio.closerVoices() > 0, 'closer voices tracked'); emit('deathCloseCancel', { runId: 'v1:9' });
+  assert.equal(audio.closerVoices(), 0, 'cancel stops every tracked closer voice');
+  pump(1);
+  const slap = one('coverSlap'); assert.equal(tones(slap).map(e => Math.round(e.f)).join(','), '523,659,784', 'coverSlap C5 E5 G5');
+  assert.ok(near(tones(slap)[1].t - tones(slap)[0].t, 0.08), 'notes 80 ms apart'); pump(2);
+  emit('newRecord', { score: 5 }); const late = tones(one('coverSlap'));
+  assert.ok(near(late[0].t - context.currentTime, 0.24), 'with a fresh record stinger the cover fanfare moves 240 ms'); pump(3);
+  assert.equal(one('lastPagePanel').length, 1, 'panel tick'); assert.equal(one('lastPagePanel').length, 0, 'panel ticks keep a 100 ms gap'); pump(1);
+  audio.setSfxOn(false);
+  for (const name of ['venomLunge', 'venomGoo', 'venomWrap', 'jawSnap', 'gulp', 'horn', 'tap', 'fall', 'ding', 'lastPagePanel', 'burp', 'coverSlap']) assert.equal(one(name).length, 0, name + ' obeys effects mute');
+  audio.setSfxOn(true); pump(2);
+  { const src = (await import('node:fs')).readFileSync(new URL('../src/audio.js', import.meta.url), 'utf8'); // start frequencies/gains (the fake records only ramp targets)
+    for (const r of ["f: 120, to: 48, dur: 0.16, vol: 0.18", "dur: 0.08, vol: 0.04", "f: 95, to: 60, dur: 0.14, vol: 0.10", "f: 440, to: 330, dur: 0.12, vol: 0.08", "f: 300, to: 160, dur: 0.08, vol: 0.08", "f: 400, to: 100, dur: 0.24, vol: 0.08", "dur: 0.14, vol: 0.10, filter: 'lowpass', f1: 450, f2: 150", "dur: 0.22, vol: 0.08, filter: 'bandpass', f1: 600, f2: 220", "SOUNDS.land(), 0.5", "}, 0.30);", "[523.25, 659.25, 783.99]"]) assert.ok(src.includes(r), 'design recipe ' + r); }
   context.trace = null; emit('venomNear');
   let peak = 0;
   for (let minute = 0; minute < 20; minute++) {

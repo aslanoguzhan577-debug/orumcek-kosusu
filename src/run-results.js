@@ -85,7 +85,7 @@ export function finalizeRun(input) {
   if (committed) return committed;
   const missions = (input.missions || []).map(m => Object.freeze({ ...m }));
   const badges = missions.filter(m => m.end > m.start);
-  const { missionText, ...fields } = input;
+  const { missionText, covers, ...fields } = input; // covers only feed the target, never the stored result
   const missionState = input.missionState && Object.freeze({ ...input.missionState,
     items: Object.freeze(input.missionState.items.map(it => Object.freeze({ ...it }))) });
   const course = Object.freeze({ ...(input.course || { v: 1, kind: 'normal', day: null, seed: null }) });

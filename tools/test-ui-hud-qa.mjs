@@ -947,8 +947,8 @@ test('11.4/2: sealed result records once before legacy screen, keeps archive and
   const previous = { ...game }, state = { ...game.state };
   const onRecord = e => recordEvents.push(e.detail), recordEvents = [];
   const { totalCoins: before } = shop.getPlayerData();
-  // Existing score storage is kept intact; the view alone displays five rows.
-  const old = JSON.parse(mockStorage.getItem('spidey.scores') || '[]').length;
+  // 11.4 D: the archive lives in spidey.records.v1; the old spidey.scores key is read-only and must stay byte-identical.
+  const old = getRecords().entries.length, oldLegacyRaw = mockStorage.getItem('spidey.scores');
   const bus = eventsForTask2;
   bus.addEventListener('newRecord', onRecord);
   try {
@@ -959,12 +959,13 @@ test('11.4/2: sealed result records once before legacy screen, keeps archive and
     for (let i = 0; i < 6; i++) {
       game.start(); game.state.score = 500000 + i; game.state.coins = 2; game.state.distance = 100 + i;
       game.sealDeathCause('train'); game.finalize();
-      const entries = JSON.parse(mockStorage.getItem('spidey.scores'));
+      const entries = getRecords().entries;
       assertEqual(entries.length, old + i + 1, 'one record at finalize, archive never cut to top5');
       assert(!game.state.lastPageReady, 'record saved before presentation');
       game.readyLastPage(); game.gameOver();
       emitEvent('gameover', { runId: game.state.runId, coins: 2 });
-      assertEqual(JSON.parse(mockStorage.getItem('spidey.scores')).length, entries.length, 'ready/duplicate gameover never records twice');
+      assertEqual(getRecords().entries.length, entries.length, 'ready/duplicate gameover never records twice');
+      assertEqual(mockStorage.getItem('spidey.scores'), oldLegacyRaw, 'old score key never written');
       assertEqual(getOrCreateElement('o-score').textContent, (500000 + i).toLocaleString('tr-TR'), 'old result screen still paints sealed score');
       assertEqual(getOrCreateElement('o-dist').textContent, String(100 + i), 'old result distance remains functional');
       assertEqual(getOrCreateElement('o-list').children.length, 5, 'only top5 displayed');
@@ -973,7 +974,7 @@ test('11.4/2: sealed result records once before legacy screen, keeps archive and
     assertEqual(shop.getPlayerData().totalCoins, before + 12, 'six unique wallet credits only');
     game.state.mode = 'menu'; game.start(); game.state.coins = 3;
     game.toMenu();
-    assertEqual(JSON.parse(mockStorage.getItem('spidey.scores')).length, old + 6, 'menu abandonment creates zero finished records');
+    assertEqual(getRecords().entries.length, old + 6, 'menu abandonment creates zero finished records');
     assertEqual(shop.getPlayerData().totalCoins, before + 15, 'menu abandonment still banks coins');
   } finally {
     bus.removeEventListener('newRecord', onRecord);
@@ -1026,6 +1027,168 @@ test('11.4/5: real archive UI retains old bytes, records zero finishes, shows pe
     eventsForTask2.removeEventListener('newRecord',onRecord);eventsForTask2.removeEventListener('newDistanceRecord',onDistance);
     Object.assign(game,previous);Object.assign(game.state,state);
   }
+});
+
+
+const { genitive, coverProgressText } = await import('../src/ui.js');
+const { DEATH_CAUSES } = await import('../src/game.js');
+const { coverArt, HEROES, COMPOSITION } = await import('../src/cover-art.js');
+const album114 = await import('../src/album.js');
+const { CONFIG: CONFIG114 } = await import('../src/config.js');
+const html114 = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+
+test('11.4/9: last page paints cause copy, R6 GEĞİRK!, peak label, badges, cover fallback and target; layout CSS is exact', () => {
+  const previous = { ...game }, state = { ...game.state };
+  try {
+    for (const [n, g] of [['Aslan', "ASLAN'IN"], ['Ayşe', "AYŞE'NİN"], ['Umut', "UMUT'UN"], ['Gül', "GÜL'ÜN"], ['Elif', "ELİF'İN"], ['Can', "CAN'IN"], ['Ali', "ALİ'NİN"], ['Oğuz', "OĞUZ'UN"]])
+      assertEqual(genitive(n), g, 'masthead genitive ' + n);
+    game.systems=[];game.world={reset(){},update(){}};game.player={reset(){},update(){}};game.intro=null;game.cameraRig=null;
+    for (const [cause, runs] of [['venom', 0], ['venomEvent', 4], ['train', 5], ['bomb', 2]]) {
+      game.state.mode='menu';game.album={peak:7,runs,commit(){},covers:()=>[]};
+      game.start();game.state.score=1234;game.state.distance=321;game.state.coins=12;game.gameOver(cause);
+      game.readyLastPage();emitEvent('gameover',{coins:12});
+      assertEqual(game.result.runsBefore, runs, 'finalize carries finishedRunsBefore');
+      assertEqual(getOrCreateElement('lp-cause').textContent, DEATH_CAUSES[cause].copy[runs % 3], 'cause copy variant runsBefore%3 ' + cause);
+      assertEqual(getOrCreateElement('lp-word').textContent, DEATH_CAUSES[cause].word, 'cause word ' + cause);
+      assertEqual(getOrCreateElement('lp-burp').hidden, !(cause === 'venom' || cause === 'venomEvent'), 'R6 GEĞİRK! only for Venom causes: ' + cause);
+      assertEqual(getOrCreateElement('lp-score-label').textContent, 'SKOR · TEPE ×7', 'peak multiplier label');
+      assertEqual(getOrCreateElement('lp-target').textContent, game.result.target.text, 'sealed target text');
+      assertEqual(getOrCreateElement('lp-target-land').textContent, game.result.target.text, 'landscape footer target');
+      assert(getOrCreateElement('lp-badge-row').children.length <= 3, 'at most three badges');
+      assertEqual(getOrCreateElement('lp-cover-title').textContent, 'BU SAYI DA ALBÜME GİRDİ.', 'no-cover fallback copy');
+      assert(/^ALBÜM: \d+ \/ 20 KAPAK$/.test(getOrCreateElement('lp-cover-reward').textContent), 'album progress line');
+      assert(html114.includes('type="button">BİR DAHA!</button>'), 'CTA copy BİR DAHA!');
+      assert(getOrCreateElement('lp-status').textContent.startsWith('1.234 puan, 321 metre, 12 koşu altını.'), 'polite one-line summary');
+      game.restart(); game.toMenu();
+    }
+    // Priority 2 is wired: a locked cover at >= .75 from the album bridge becomes the sealed target.
+    game.state.mode='menu';game.album={peak:1,runs:0,commit(){},covers:()=>[{issue:3,title:'BEŞ KİLOMETRE',goal:5000,progress:4000,unlocked:false,unit:'m'}]};
+    game.start();game.state.score=1;game.state.distance=1;game.gameOver('train');game.readyLastPage();emitEvent('gameover',{coins:0});
+    assertEqual(game.result.target.kind,'cover','album covers reach chooseTarget');assertEqual(getOrCreateElement('lp-target').textContent,'SIRADAKİ: BEŞ KİLOMETRE · 1.000 m KALDI.','cover target copy');
+    assertEqual(game.result.covers,undefined,'the cover list is never stored in the result');game.restart();game.toMenu();
+    const css=readFileSync(new URL('../ui.css',import.meta.url),'utf8'), html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+    assert(/\.lp-body \{[^}]*grid-template-rows: 206px 80px 88px 124px 56px/.test(css),'390x844 body rows 206/80/88/124/56');
+    assert(/\.lp-body \{ grid-template-rows: 174px 76px 80px 90px 56px/.test(css),'360x740 body rows 174/76/80/90/56');
+    assert(/\.lp-actions \{ grid-template-columns: minmax\(0, 1fr\) 220px 112px 112px; grid-template-rows: 72px/.test(css),'844x390 footer 352/220/112/112 (352 = 820-220-224-24)');
+    assert(/\.last-page \.lp-again \{[^}]*height: 80px; min-height: 72px/.test(css),'BİR DAHA! 80px (>=72)');
+    assert(/\.last-page \.btn \{ min-height: 56px/.test(css),'every last-page button >= 56px, overriding the short-landscape 46px rule');
+    assert(/\.lp-burp \{[^}]*left: 253px; top: 64px; width: 92px; height: 32px;[^}]*background: #ffd23a; border: 3px solid var\(--ink\); font: 20px\/1 var\(--font-h\)[^}]*rotate\(7deg\)[^}]*lp-burp 120ms cubic-bezier\(\.2,1\.2,\.4,1\) 420ms/.test(css),'R6 390x844 sticker (268,143) 92x32 +7deg yellow ink3 Bangers20, 1.3->1 in 120 ms at 420');
+    assert(/@keyframes lp-burp \{ from \{ transform: rotate\(7deg\) scale\(1\.3\)/.test(css),'R6 scale 1.3 -> 1');
+    assert(css.includes('#ui .lp-burp { left: 223px; top: 62px; }')&&css.includes('#ui .lp-burp { left: 213px; top: 64px; }'),'R6 360x740 (238,141) and 844x390 (228,143)');
+    assert(/#ui \.lp-burp \{ animation: lp-fade 1ms linear 100ms both; \}/.test(css),'R6 reduced: at 100 ms without the scale');
+    for (const id of ['lp-owner','b-over-album','lp-frame','lp-label','lp-word','lp-burp','lp-cause','lp-stats','lp-badges','lp-cover','lp-mini','lp-seal','lp-target','b-again','b-over-menu','b-share','lp-status','o-score','o-dist','o-coins','o-list','b-over-market'])
+      assertEqual((html.match(new RegExp(`id="${id}"`,'g'))||[]).length,1,'unique last-page id '+id);
+    const LP=CONFIG114.results.lastPage;
+    assertEqual(JSON.stringify(LP),JSON.stringify({counters:[[220,540],[340,660],[460,780]],badgeDelays:[780,920,1060],burpAt:420,coverAt:1120,coverMs:240,reducedAt:100,extraStamps:3}),'last page clock');
+  } finally { Object.assign(game,previous);Object.assign(game.state,state); }
+});
+
+test('11.4/10: album paints 20 R7/R8 covers once, exact progress copy, hero memory, escaped names and fixed R1 rows', () => {
+  const previous = { ...game }, state = { ...game.state };
+  try {
+    const st = album114.validateAlbum({ v: 1, counters: { bestDistanceM: 3200, bestCleanStartM: 1400, maxSeenLap: 2 }, specials: ['hulk','cap','miles','kitty','batman'] });
+    const text = issue => coverProgressText(st, album114.COVERS[issue - 1]);
+    assertEqual(text(3),'3,2 / 5 km','km one decimal');assertEqual(text(4),'3,2 / 10 km','10 km');assertEqual(text(2),'1.000 / 1.000 m','1 km in metres');
+    assertEqual(text(7),'0 / 6','districts');assertEqual(text(15),'5 / 8','heroes');assertEqual(text(11),'1,4 / 2 km','clean start');assertEqual(text(6),'2 / 3 tur','snow laps');
+    assertEqual(album114.validateAlbum({v:1,counters:{bestDistanceM:5000}}).counters.bestDistanceM,5000,'fixture');
+    assertEqual(coverProgressText(album114.validateAlbum({v:1,counters:{bestDistanceM:5000}}),album114.COVERS[2]),'5 / 5 km','.0 hidden');
+    // R7 hero memory: whitelist, default spider, old saves keep every unlock.
+    const v = album114.validateAlbum({ v: 1, unlocked: [1, 2, 5], heroes: { 1: 'hulk', 2: 'evil', 5: 'kitty', 99: 'cap', __proto__: { 3: 'cap' } } });
+    assertEqual(JSON.stringify(v.heroes), JSON.stringify({ 1: 'hulk', 5: 'kitty' }), 'heroes whitelisted');
+    assertEqual(album114.coverHero(v, 2), 'spider', 'invalid hero -> spider'); assertEqual(album114.coverHero(album114.validateAlbum({ v: 1, unlocked: [4] }), 4), 'spider', 'old save without heroes -> spider');
+    assertEqual(JSON.stringify(album114.validateAlbum({ v: 1, unlocked: [4, 7] }).unlocked), '[4,7]', 'old unlocks intact');
+    assertEqual(JSON.stringify(album114.mergeAlbum({ v: 1, heroes: { 1: 'hulk' } }, { v: 1, heroes: { 1: 'cap', 2: 'gwen' } }).heroes), JSON.stringify({ 1: 'hulk', 2: 'gwen' }), 'first recorded hero stays');
+    mockStorage.setItem('spidey.skin', 'panther'); game.skin = 'panther'; // in the game the selected token is game.skin
+    const before = album114.getAlbum().unlocked.length;
+    album114.updateAlbum({ v: 1, counters: { cleanGoblin: 1 } });
+    const after = album114.getAlbum();
+    assert(after.unlocked.length > before, 'cover #10 newly unlocked at menu time'); assertEqual(after.heroes[10], 'panther', 'menu-time unlock remembers the selected hero');
+    // R8 compositions + R7 hero drawing + escaping.
+    const R8 = { A: [1,5,9,16], B: [2,3,4,6,17,18], C: [8,12,13,20], D: [7,10,11,14,15,19] };
+    for (const [k, list] of Object.entries(R8)) for (const n of list) assertEqual(COMPOSITION[n], k, 'R8 composition ' + n);
+    assertEqual(Object.keys(HEROES).length, 11, 'eleven heroes');
+    for (let n = 1; n <= 20; n++) {
+      const open = coverArt(n, { skin: 'batman', name: '</text><script>alert(1)</script>' }), locked = coverArt(n, { locked: true });
+      assert(open.includes(`data-issue="${n}"`) && open.includes('data-hero="batman"') && !/<script/i.test(open), 'cover ' + n + ' hero + escaped name');
+      assert(locked.includes('HENÜZ BASILMADI') && locked.includes('data-hero="generic"'), 'locked cover ' + n + ' generic silhouette');
+    }
+    assert(coverArt(1, { skin: 'nobody' }).includes('data-hero="spider"'), 'unknown skin draws spider');
+    // Album UI: twenty cards built once; detail shows KAHRAMAN.
+    game.state.mode = 'menu';
+    for (let i = 0; i < 20; i++) { getOrCreateElement('b-album').dispatch('click'); getOrCreateElement('b-album-back').dispatch('click'); }
+    assertEqual(getOrCreateElement('al-grid').children.length, 20, 'twenty cards, stable after 20 open/close');
+    getOrCreateElement('b-album').dispatch('click');
+    getOrCreateElement('al-grid').children[0].dispatch('click');
+    assert(/^KAHRAMAN: /.test(getOrCreateElement('cd-hero').textContent), 'detail line KAHRAMAN: {AD}');
+    assertEqual(getOrCreateElement('cd-title').textContent, '#1 · İLK KOŞU', 'detail title');
+    getOrCreateElement('cd-close').dispatch('click');
+    getOrCreateElement('b-album-back').dispatch('click');
+    const css = readFileSync(new URL('../ui.css', import.meta.url), 'utf8');
+    assert(/\.al-grid \{[^}]*grid-auto-rows: 305px/.test(css) && /\.al-card \{[^}]*height: 305px/.test(css) && /\.al-art \{[^}]*height: 236px/.test(css), 'R1 390: fixed 305 rows, 236 art');
+    assert(css.includes('#ui .al-grid { grid-auto-rows: 285px; }') && css.includes('#ui .al-art { height: 216px; }'), 'R1 360: 285 rows, 216 art');
+    assert(css.includes('grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 213px;') && css.includes('#ui .al-art { width: 90px; height: 120px; }'), 'R1 844x390: 4 columns, 213 rows, 90x120 art');
+    assert(css.includes('width: min(350px, calc(100vw - 40px))')&&css.includes('#ui .cd-art { width: 306px; max-width: 100%; height: 408px;')&&css.includes('#ui .cover-dialog { width: min(320px, calc(100vw - 40px)); }')&&css.includes('#ui .cd-art { width: 276px; height: 368px; }')&&css.includes('width: min(676px, calc(100vw - 168px)); display: grid; grid-template-columns: 210px minmax(0, 1fr)')&&css.includes('#ui .cd-art { width: 210px; height: 280px; }'),'detail 350/306x408, 320/276x368, landscape 676/210x280');
+    assert(/\.al-info \{[^}]*font: 12px\/16px/.test(css) && /\.album-page \.btn, #ui \.cover-dialog \.btn \{ min-height: 56px/.test(css), 'text >= 12px, buttons >= 56px');
+  } finally { mockStorage.removeItem?.('spidey.skin'); Object.assign(game, previous); Object.assign(game.state, state); }
+});
+
+
+// 11.4/11: share needs awaiting, so the flows run here and the sync test below asserts their record.
+const { bugleHeadline, writtenDay, dailyShareText } = await import('../src/ui.js');
+const share11 = {};
+{
+  const previous = { ...game }, state = { ...game.state }, nav = globalThis.navigator;
+  const setNav = v => Object.defineProperty(globalThis, 'navigator', { value: v, configurable: true, writable: true });
+  try {
+    game.systems=[];game.world={reset(){},update(){}};game.player={reset(){},update(){}};game.intro=null;game.cameraRig=null;
+    game.state.mode='menu';game.album={peak:10,runs:0,commit(){},covers:()=>[]};
+    const starts=[];const realStart=game.start.bind(game);game.start=o=>{starts.push(o?.course?.kind||'normal');return realStart(o);};
+    getOrCreateElement('m-name').value='Aslan';
+    getOrCreateElement('b-daily-run').dispatch('click');
+    share11.dailyStart=starts.at(-1);share11.course=game.state.course.kind;
+    game.state.score=12840;game.state.distance=3720;game.gameOver('train');game.readyLastPage();emitEvent('gameover',{coins:0});
+    share11.text=dailyShareText(game.result,'Aslan');share11.heading=getOrCreateElement('lp-heading').textContent;share11.owner=getOrCreateElement('lp-owner').textContent;
+    const calls={share:0,clip:0};
+    const run=async(shareImpl,clipImpl)=>{calls.share=calls.clip=0;getOrCreateElement('share-fallback').hidden=true;
+      setNav({share:shareImpl&&(async d=>{calls.share++;share11.payload=d;return shareImpl(d);}),clipboard:clipImpl&&{writeText:async t=>{calls.clip++;share11.clipText=t;return clipImpl(t);}}});
+      await getOrCreateElement('b-share').dispatch('click');await new Promise(r=>setImmediate(r));
+      return {...calls,fallback:!getOrCreateElement('share-fallback').hidden,selected:!!getOrCreateElement('share-text').selected,status:getOrCreateElement('lp-status').textContent};};
+    share11.ok=await run(()=>undefined,()=>undefined);
+    share11.abort=await run(()=>{const e=new Error('x');e.name='AbortError';throw e;},()=>undefined);
+    share11.reject=await run(()=>{throw new Error('denied');},()=>undefined);
+    share11.noShare=await run(null,()=>undefined);
+    getOrCreateElement('share-text').selected=false;
+    share11.clipFail=await run(null,()=>{throw new Error('insecure');});
+    share11.fallbackValue=getOrCreateElement('share-text').value;
+    // Midnight: a result sealed on an earlier day shows the new-day line in the target box.
+    game.result=Object.freeze({...game.result,course:Object.freeze({...game.result.course,day:'2000-01-01'})});emitEvent('gameover',{coins:0});share11.newDay=getOrCreateElement('lp-target').textContent;
+    game.state.mode='over';const runIds=new Set();for(let i=0;i<5;i++){getOrCreateElement('b-again').dispatch('click');runIds.add(game.state.runId);}share11.rapidRuns=runIds.size;share11.again=game.state.course.kind;
+    game.toMenu();getOrCreateElement('b-play').dispatch('click');share11.play=game.state.course.kind;
+    game.start=realStart;
+  } finally { setNav(nav); Object.assign(game,previous);Object.assign(game.state,state); }
+}
+test('11.4/11: R9 Bugle panel copy, daily start/again/normal play, exact 5-line share and native->clipboard->select chain', () => {
+  assertEqual(bugleHeadline('2026-11-15','Aslan'),'ÖRÜMCEK: TEHDİT Mİ, TEHLİKE Mİ?','R9 sub-headline = HEADLINES.generic[day % 10] (20772 -> 2)');
+  assertEqual(bugleHeadline('2026-11-16','Aslan'),'RAYLARDA KOŞAN ADAM KİM?','next day next headline');
+  assertEqual(bugleHeadline('2026-11-13','Aslan'),'ASLAN YİNE KAÇTI!','{N} filled with the player name');
+  assertEqual(writtenDay('2026-11-16'),'16 KASIM 2026','date written out');assertEqual(writtenDay('2028-02-29'),'29 ŞUBAT 2028','leap day');
+  assertEqual(share11.dailyStart,'daily','BUGÜNÜ KOŞ! starts a daily course');assertEqual(share11.course,'daily','sealed course daily');
+  assertEqual(share11.heading,'GÜNÜN PARKURU!','daily last page title');assert(/^ASLAN'IN SAYISI · \d\d\.\d\d\.\d{4} · PARKUR v1$/.test(share11.owner),'daily day + Parkur v1 on the last page: '+share11.owner);
+  assert(/^ÖRÜMCEK KOŞUSU · GÜNÜN PARKURU\n\d\d\.\d\d\.\d{4} · Parkur v1\nAslan: 12\.840 puan · 3\.720 m · tepe ×10\nAynı yolu koş, sayını yaz!\nÇarpan ve güçler kişisel; mesafeyi de karşılaştır\.$/.test(share11.text),'exact five lines');
+  assertEqual(dailyShareText({course:{v:1,day:'2026-11-15'},score:12840,distance:3720,multiplierPeak:10},'As\nlan\u0007'),'ÖRÜMCEK KOŞUSU · GÜNÜN PARKURU\n15.11.2026 · Parkur v1\nAs lan: 12.840 puan · 3.720 m · tepe ×10\nAynı yolu koş, sayını yaz!\nÇarpan ve güçler kişisel; mesafeyi de karşılaştır.','fixture text, control characters removed');
+  assertEqual(share11.payload.title,'Örümcek Koşusu · Günün Parkuru','native share title');
+  assertEqual(share11.ok.share+'/'+share11.ok.clip,'1/0','native success: no clipboard');
+  assertEqual(share11.abort.clip+'/'+share11.abort.fallback,'0/false','AbortError silent');
+  assertEqual(share11.reject.clip,1,'other native failure -> clipboard');assertEqual(share11.reject.status,'METİN KOPYALANDI!','copied message');
+  assertEqual(share11.noShare.clip,1,'no native share -> clipboard');
+  assert(share11.clipFail.fallback&&share11.clipFail.selected,'clipboard failure -> visible selected readonly text');
+  assertEqual(share11.clipFail.status,'PAYLAŞIM AÇILMADI. METNİ KOPYALAYABİLİRSİN.','fallback message');assertEqual(share11.fallbackValue,share11.text,'same text in the fallback');
+  assertEqual(share11.again,'daily','BİR DAHA! after a daily run stays daily');assertEqual(share11.rapidRuns,1,'five fast BİR DAHA! taps start exactly one run');
+  assert(/^YENİ GÜN, YENİ PARKUR · \d\d\.\d\d\.\d{4}$/.test(share11.newDay),'midnight line «YENİ GÜN, YENİ PARKUR · dd.mm.yyyy»: '+share11.newDay);assertEqual(share11.play,'normal','menu OYNA stays normal');
+  const css=readFileSync(new URL('../ui.css',import.meta.url),'utf8');
+  assert(/\.daily-page \.daily-run \{ height: 80px; min-height: 72px/.test(css)&&/\.daily-page \.btn \{ min-height: 56px/.test(css),'BUGÜNÜ KOŞ! 80 (>=72), others >= 56');
+  assert(/\.bugle-mast \{[^}]*border-bottom: 6px double/.test(css)&&html114.includes('<p class="bugle-mast">DAILY BUGLE</p>')&&html114.includes('>GÜNÜN PARKURU</h2>'),'R9 masthead + headline');
+  assert(/\.tile\.daily-tile \{[^}]*min-height: 56px; transform: rotate\(-3deg\)/.test(css),'daily sticker tile -3deg, >= 56');
 });
 
 while (uiToastTimers.length) uiToastTimers.shift()();

@@ -14,7 +14,7 @@
 // "Ana menü" from pause / game over calls game.toMenu() (mode 'menu', start layout) and
 // shows the menu overlay; OYNA then calls game.start().
 
-import { game } from './game.js';
+import { game, DEATH_CAUSES } from './game.js';
 import { events, emit } from './events.js';
 import { missions, missionText } from './missions.js';
 import { isMusicOn, setMusicOn, isSfxOn, setSfxOn } from './audio.js';
@@ -28,6 +28,10 @@ import { GIFT_SKINS, readGifts, giftEligible, pillView, pillTap, createOnboardin
 import { timerFraction } from './hud-layout.js';
 import { CONFIG } from './config.js';
 import { getRecords, topRecords, multiplierLabel, recordsStatus } from './run-results.js';
+import { COVERS, getAlbum, albumStatus, coverHero, coverProgress } from './album.js';
+import { coverArt, HEROES } from './cover-art.js';
+import { HEADLINES } from './bugle-logic.js';
+import { localDay, getDaily, dailyStatus } from './daily-course.js';
 
 const KEY_NAME = 'spidey.name';
 const KEY_SKIN = 'spidey.skin';
@@ -64,7 +68,7 @@ const el = {
 if (!el.hud || !el.menu) {
   console.warn('[ui] #ui markup missing from index.html');
 }
-const screens = { intro: $('intro-hint'), hud: el.hud, menu: el.menu, market: el.market, skin: el.skin, help: el.help, pause: el.pauseScr, over: el.over };
+const screens = { intro: $('intro-hint'), hud: el.hud, menu: el.menu, market: el.market, skin: el.skin, help: el.help, pause: el.pauseScr, over: el.over, album: $('scr-album'), daily: $('scr-daily') };
 const musicButtons = Array.from(document.querySelectorAll('[data-music]'));
 const sfxButtons = Array.from(document.querySelectorAll('[data-sfx]'));
 const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
@@ -129,7 +133,7 @@ game.tapToStart = false;
 const fmt = (n) => Math.floor(n).toLocaleString('tr-TR');
 
 // ---------- name ----------
-function cleanName(s) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME); }
+function cleanName(s) { return String(s || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME); }
 function getName() { return cleanName(el.name && el.name.value); }
 if (el.name) {
   el.name.value = cleanName(lsGet(KEY_NAME));
@@ -155,6 +159,7 @@ function showScreen(name) {
   if (name === 'market') paintMarket();
   if (name === 'hud') resetHudCache();
   if (name === 'pause') paintPausePowers();
+  if (name === 'over') openLastPage();
   if (name === 'pause' || name === 'menu') paintSound();
   syncMenuView();
 }
@@ -362,6 +367,7 @@ function heartRain() {
 }
 
 function refreshMenu() {
+  paintDailyTile();
   scores = topRecords();
   const top = scores[0];
   el.best.textContent = top ? fmt(top.s) : '0';
@@ -537,11 +543,14 @@ events.addEventListener('flashBoost', (e) => hudFlash('FLAŞ · x' + e.detail.bo
 
 // ---------- actions ----------
 function startRun() {
+  if (game.state.mode === 'running') return; // a second fast tap on BİR DAHA! before the page hides must not start another run
   forced = null;
   overAt = Infinity;
   if (game.setMenuView) game.setMenuView(null);
   if ($('hero-preview')) $('hero-preview').hidden = true;
-  if (game.state.mode === 'menu') game.start(); else game.restart();
+  // BİR DAHA! after a daily run is a daily run again, dated at the click (a new day picks the new course).
+  const daily = game.state.mode !== 'menu' && game.result?.course?.kind === 'daily';
+  if (game.state.mode === 'menu') game.start(); else game.restart(daily ? { course: { kind: 'daily' } } : undefined);
 }
 function onPlay() {
   if (!getName()) {
@@ -656,7 +665,7 @@ onButton(el.restart, () => { forced = null; game.restart(); });
 onButton(el.pauseMenu, goMenu);
 onButton(el.again, startRun);
 onButton(el.overMenu, goMenu);
-onButton(el.share, () => shareScore());
+onButton(el.share, () => shareRun());
 for (const b of musicButtons) onButton(b, () => { setMusicOn(!isMusicOn()); paintSound(); });
 for (const b of sfxButtons) onButton(b, () => { setSfxOn(!isSfxOn()); paintSound(); });
 paintSound();
@@ -760,7 +769,8 @@ function paintOver() {
       $('record-archive-list').appendChild(p);
     }
   }
-  el.share.textContent = 'SKORU PAYLAŞ';
+  el.share.textContent = 'PAYLAŞ';
+  paintLastPage(r);
   el.oList.textContent = '';
   for (let i = 0; i < CONFIG.results.recordRows; i++) {
     const li = document.createElement('li');
@@ -781,6 +791,164 @@ function paintOver() {
     el.oList.appendChild(li);
   }
 }
+
+
+// ---------- 11.4 last page (tasarim/11-4-bir-kosu-daha.md B; R6 GEĞİRK!) ----------
+// Every button is live from S=0; the page clock only paints numbers and fires the sound hooks once per run.
+const LP = CONFIG.results.lastPage;
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const runCovers = [];
+events.addEventListener('coverUnlock', e => { if (e.detail.runId && e.detail.runId === game.state.runId) runCovers.push(e.detail.issue); });
+events.addEventListener('start', () => { runCovers.length = 0; });
+// Turkish genitive for the masthead: ASLAN'IN, AYŞE'NİN, UMUT'UN, GÜL'ÜN.
+export function genitive(name) {
+  const n = String(name || 'ADSIZ').toLocaleUpperCase('tr-TR'), vowels = n.match(/[AEIİOÖUÜ]/g);
+  const last = vowels ? vowels[vowels.length - 1] : 'I', suffix = { A: 'I', I: 'I', E: 'İ', İ: 'İ', O: 'U', U: 'U', Ö: 'Ü', Ü: 'Ü' }[last];
+  return `${n}'${/[AEIİOÖUÜ]$/.test(n) ? 'N' : ''}${suffix}N`;
+}
+let pageRun = null, pageStart = 0, pageFrame = 0, pageFired = 0;
+const counterNodes = () => [[el.oScore, 'score'], [el.oDist, 'distance'], [el.oCoins, 'coins']];
+function paintLastPage(r) {
+  const result = game.result && game.result.id === r.runId ? game.result : null;
+  const cause = result?.cause && DEATH_CAUSES[result.cause] ? result.cause : 'unknown';
+  const variant = (result?.runsBefore || 0) % 3, name = r.name || 'Adsız';
+  const daily = result?.course?.kind === 'daily' ? result.course : null; // the daily page names its frozen day
+  $('lp-owner').textContent = daily ? `${genitive(name)} SAYISI · ${dottedDay(daily.day)} · PARKUR v${daily.v}` : `${genitive(name)} YENİ SAYISI`;
+  $('lp-heading').textContent = daily ? 'GÜNÜN PARKURU!' : 'SON SAYFA!';
+  if ($('share-fallback')) $('share-fallback').hidden = true;
+  $('lp-word').textContent = DEATH_CAUSES[cause].word;
+  $('lp-cause').textContent = DEATH_CAUSES[cause].copy[variant];
+  $('lp-burp').hidden = !(cause === 'venom' || cause === 'venomEvent');
+  const closer = game.deathCloser, frame = $('lp-frame');
+  if (closer?.snapshot && closer.snapshot.parentNode !== frame && frame.insertBefore) frame.insertBefore(closer.snapshot, frame.firstChild);
+  $('lp-label').textContent = !closer?.snapshot || closer.snapshotFallback ? 'SON KARE ÇİZERDE KALDI.' : 'SON KARE';
+  $('lp-score-label').textContent = `SKOR · TEPE ×${Math.max(1, Math.floor(result?.multiplierPeak || 1))}`;
+  // Badges: start -> final fill, at most three, the rest behind «+N GÖREV».
+  const row = $('lp-badge-row'), visible = result?.visibleMissions || [], extra = result?.extraMissions || [];
+  row.textContent = '';
+  visible.forEach((m, i) => {
+    const chip = document.createElement('span'); chip.className = 'lp-chip';
+    chip.style.setProperty('--start', String(Math.min(1, m.start / m.goal))); chip.style.setProperty('--end', String(Math.min(1, m.end / m.goal)));
+    chip.style.setProperty('--delay', `${LP.badgeDelays[i]}ms`);
+    const fill = document.createElement('i'), text = document.createElement('span');
+    text.textContent = `${missionText(m.id, m.goal).toLocaleUpperCase('tr-TR')} · ${m.done || m.end >= m.goal ? 'TAMAM!' : `${fmt(m.end)} / ${fmt(m.goal)}`}`;
+    chip.append(fill, text); row.appendChild(chip);
+  });
+  $('lp-badges-title').textContent = visible.length ? 'BU SAYIDA İLERLEDİN!' : 'BU SAYI ISINMAYDI. GÖREVLER SENİ BEKLİYOR.';
+  $('lp-more').hidden = !extra.length; $('lp-more-title').textContent = `+${extra.length} GÖREV`;
+  $('lp-more-list').textContent = extra.map(m => `${missionText(m.id, m.goal)} · ${fmt(m.end)} / ${fmt(m.goal)}`).join('\n');
+  // Covers: the first new cover large (same R7 drawing as the album), the rest as 56px stamps.
+  const issues = [...new Set(runCovers)].sort((a, b) => a - b), album = getAlbum(), cover = $('lp-cover'), extraBox = $('lp-extra');
+  cover.classList.toggle('empty', !issues.length); $('lp-seal').hidden = !issues.length; extraBox.textContent = ''; extraBox.hidden = issues.length < 2;
+  if (issues.length) {
+    const first = COVERS[issues[0] - 1];
+    $('lp-mini').innerHTML = coverArt(first.issue, { skin: coverHero(album, first.issue), name });
+    $('lp-cover-title').textContent = first.title;
+    $('lp-cover-reward').textContent = `KAPAK +${fmt(first.reward)} ALTIN · ALBÜMDE · SAYI #${first.issue}`;
+    for (const issue of issues.slice(1, 1 + LP.extraStamps)) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn cream';
+      b.textContent = `#${issue} · ${COVERS[issue - 1].title} +${fmt(COVERS[issue - 1].reward)}`; onButton(b, () => openAlbum(issue)); extraBox.appendChild(b);
+    }
+    const more = document.createElement('button'); more.type = 'button'; more.className = 'btn yellow';
+    more.textContent = `+${issues.length - 1} KAPAK`; onButton(more, () => openAlbum(issues[1])); extraBox.appendChild(more);
+  } else {
+    $('lp-mini').textContent = '';
+    $('lp-cover-title').textContent = 'BU SAYI DA ALBÜME GİRDİ.';
+    $('lp-cover-reward').textContent = `ALBÜM: ${album.unlocked.length} / 20 KAPAK`;
+  }
+  // Midnight: the finished run keeps its day; BİR DAHA! starts the new day's course.
+  $('lp-target').textContent = $('lp-target-land').textContent = daily && localDay() !== daily.day
+    ? `YENİ GÜN, YENİ PARKUR · ${dottedDay(localDay())}` : result?.target?.text || '';
+  $('lp-status').textContent = `${fmt(r.score)} puan, ${fmt(r.distance)} metre, ${fmt(r.coins)} koşu altını. ${DEATH_CAUSES[cause].copy[variant]}`;
+  const albumMessage = albumStatus().message;
+  if (albumMessage && $('o-record-status')) $('o-record-status').textContent = [recordsStatus(), albumMessage].filter(Boolean).join(' · ');
+}
+// S=0 clock: numbers 220-540 / 340-660 / 460-780 ease-out, lastPagePanel at each end, burp 420, coverSlap 1120.
+function openLastPage() {
+  const r = lastResult; if (!r) return;
+  const page = $('last-page'), first = pageRun !== r.runId;
+  page.classList.toggle('lp-settled', !first);
+  if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pageFrame);
+  if (!first) { for (const [node, key] of counterNodes()) node.textContent = fmt(r[key]); return; }
+  pageRun = r.runId; pageStart = performance.now(); pageFired = 0;
+  const low = reducedMotion(), venom = !$('lp-burp').hidden, cover = runCovers.length > 0, detail = { runId: r.runId };
+  const tick = now => {
+    if (current !== 'over' || pageRun !== r.runId) return;
+    const t = now - pageStart;
+    counterNodes().forEach(([node, key], i) => {
+      const [a, b] = LP.counters[i], k = low ? 1 : Math.max(0, Math.min(1, (t - a) / (b - a)));
+      node.textContent = fmt(Math.round(r[key] * (1 - (1 - k) ** 3)));
+      if (k >= 1 && !(pageFired & (1 << i)) && (!low || i === 0)) { pageFired |= 1 << i; if (!low) emit('lastPagePanel', detail); }
+    });
+    if (venom && !(pageFired & 8) && t >= (low ? LP.reducedAt : LP.burpAt)) { pageFired |= 8; emit('burp', detail); }
+    if (cover && !(pageFired & 16) && t >= (low ? LP.reducedAt : LP.coverAt)) { pageFired |= 16; emit('coverSlap', detail); }
+    if (t < LP.coverAt + LP.coverMs || (low && t < LP.reducedAt)) pageFrame = requestAnimationFrame(tick);
+  };
+  tick(pageStart);
+}
+
+// ---------- 11.4 cover album (C; R1 fixed rows, R7 your hero, R8 compositions) ----------
+// Twenty cards are built on the first open and only repainted afterwards; nothing is drawn during a run.
+const albumCards = [];
+let albumReturn = 'menu', albumOpener = null;
+const kmText = m => (Math.floor(m / 100) / 10).toLocaleString('tr-TR');
+export function coverProgressText(state, cover) {
+  const p = coverProgress(state, cover.issue);
+  if (cover.field === 'bestDistanceM' || cover.field === 'bestCleanStartM')
+    return cover.goal < 2000 ? `${fmt(p)} / ${fmt(cover.goal)} m` : `${kmText(p)} / ${cover.goal / 1000} km`;
+  return `${fmt(p)} / ${fmt(cover.goal)}${cover.field === 'maxSeenLap' ? ' tur' : ''}`;
+}
+function coverLine(state, status, c) {
+  if (!state.unlocked.includes(c.issue)) return `${c.condition} · ${coverProgressText(state, c)} · +${fmt(c.reward)} ALTIN${c.id === 'snow' ? ' · Kar görünmeden tamamlanmaz.' : ''}`;
+  return status.pendingRewards.includes(c.issue) ? 'BASILDI · ÖDÜL KAYDI BEKLİYOR' : `BASILDI · +${fmt(c.reward)} ALTIN`;
+}
+function paintAlbum() {
+  const state = getAlbum(), status = albumStatus(), name = getName() || 'ADSIZ';
+  $('al-owner').textContent = `${name.toLocaleUpperCase('tr-TR')} SUNAR`;
+  $('al-count').textContent = `${state.unlocked.length} / 20`;
+  $('al-note').textContent = status.message || 'Her sayı senin hikâyen. Kapaklar altın verir; kahramanların hepsi zaten senin!';
+  if (!albumCards.length) for (const c of COVERS) {
+    const b = document.createElement('button'), art = document.createElement('span'), info = document.createElement('span');
+    b.type = 'button'; b.className = 'al-card'; art.className = 'al-art'; info.className = 'al-info';
+    b.append(art, info); onButton(b, () => openCover(c.issue, b)); $('al-grid').appendChild(b);
+    albumCards.push({ b, art, info });
+  }
+  COVERS.forEach((c, i) => {
+    const card = albumCards[i], locked = !state.unlocked.includes(c.issue), line = coverLine(state, status, c);
+    card.art.innerHTML = coverArt(c.issue, { locked, skin: coverHero(state, c.issue), name }); // every string escaped by cover-art.js
+    const title = document.createElement('b'); title.textContent = `#${c.issue} · ${c.title}`;
+    card.info.textContent = ''; card.info.append(title, document.createTextNode(line));
+    card.b.setAttribute('aria-label', `#${c.issue} ${c.title}. ${c.condition}. ${coverProgressText(state, c)}. Ödül ${c.reward} altın. ${locked ? 'Henüz basılmadı.' : 'Basıldı.'}`);
+  });
+}
+function openAlbum(issue = 0) {
+  if (forced !== 'album') albumReturn = forced || (game.state.mode === 'over' ? 'over' : 'menu');
+  forced = 'album';
+  paintAlbum();
+  albumCards[issue - 1]?.b.scrollIntoView?.({ block: 'center' });
+}
+function openCover(issue, opener) {
+  const c = COVERS[issue - 1], state = getAlbum(), dialog = $('cover-dialog'), locked = !state.unlocked.includes(issue);
+  albumOpener = opener;
+  $('cd-art').innerHTML = coverArt(issue, { locked, skin: coverHero(state, issue), name: getName() || 'ADSIZ' });
+  $('cd-title').textContent = `#${issue} · ${c.title}`;
+  $('cd-condition').textContent = `${c.condition} · ${coverProgressText(state, c)}`;
+  $('cd-hero').textContent = locked ? 'KAHRAMAN: HENÜZ BASILMADI' : `KAHRAMAN: ${HEROES[coverHero(state, issue)].name}`;
+  $('cd-reward').textContent = coverLine(state, albumStatus(), c);
+  if (dialog.showModal) { if (!dialog.open) dialog.showModal(); } else dialog.setAttribute('open', '');
+  $('cd-close').focus();
+}
+function closeCover() {
+  const dialog = $('cover-dialog');
+  if (dialog.close) { if (dialog.open) dialog.close(); } else dialog.removeAttribute('open');
+}
+onButton($('cd-close'), closeCover);
+$('cover-dialog')?.addEventListener('close', () => albumOpener?.focus?.());
+$('cover-dialog')?.addEventListener('click', e => { if (e.target === e.currentTarget) closeCover(); }); // backdrop
+onButton($('b-album-back'), () => { closeCover(); forced = albumReturn || 'menu'; });
+onButton($('b-album-market'), () => { closeCover(); openMarket(); });
+onButton($('b-album'), () => { if (game.state.mode === 'menu') openAlbum(); });
+onButton($('b-over-album'), () => openAlbum());
 
 const recordDay = day => day.split('-').reverse().join('.');
 function recordText(e) {
@@ -805,44 +973,75 @@ let shareTimer = 0;
 function flashShare(text) {
   el.share.textContent = text;
   clearTimeout(shareTimer);
-  shareTimer = setTimeout(() => { el.share.textContent = 'SKORU PAYLAŞ'; }, 2000);
+  shareTimer = setTimeout(() => { el.share.textContent = 'PAYLAŞ'; }, 2500);
 }
-async function copyText(text) {
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch (e) { /* fall through */ }
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
-    document.body.appendChild(ta);
-    ta.select();
-    ta.setSelectionRange(0, text.length);
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  } catch (e) { return false; }
+// ---------- 11.4 daily course: Daily Bugle panel (R9), start, 5-line share ----------
+const MONTHS = ['OCAK', 'ŞUBAT', 'MART', 'NİSAN', 'MAYIS', 'HAZİRAN', 'TEMMUZ', 'AĞUSTOS', 'EYLÜL', 'EKİM', 'KASIM', 'ARALIK'];
+const dayParts = day => day.split('-').map(Number);
+export const dottedDay = day => day.split('-').reverse().join('.');
+export const writtenDay = day => { const [y, m, d] = dayParts(day); return `${d} ${MONTHS[m - 1]} ${y}`; };
+// R9: the sub-headline is HEADLINES.generic[local day number % length], {N} = the player's name.
+export function bugleHeadline(day, name) {
+  const [y, m, d] = dayParts(day), list = HEADLINES.generic;
+  return list[(Date.UTC(y, m - 1, d) / 86400000) % list.length][1].replaceAll('{N}', String(name || 'ADSIZ').toLocaleUpperCase('tr-TR'));
 }
-async function shareScore() {
-  const r = lastResult;
+export function dailyShareText(result, name) {
+  return ['ÖRÜMCEK KOŞUSU · GÜNÜN PARKURU', `${dottedDay(result.course.day)} · Parkur v${result.course.v}`,
+    `${cleanName(name) || 'Adsız'}: ${fmt(result.score)} puan · ${fmt(result.distance)} m · tepe ×${Math.max(1, Math.floor(result.multiplierPeak || 1))}`,
+    'Aynı yolu koş, sayını yaz!', 'Çarpan ve güçler kişisel; mesafeyi de karşılaştır.'].join('\n');
+}
+let dailyReturn = 'menu';
+function paintDaily() {
+  const day = localDay(), today = getDaily().days[day], name = getName() || 'ADSIZ';
+  $('dl-date').textContent = `${writtenDay(day)} · PARKUR v1`;
+  $('dl-sub').textContent = bugleHeadline(day, name);
+  $('dl-score').textContent = today?.bestScore ? fmt(today.bestScore.s) : '—';
+  $('dl-peak').textContent = today?.bestScore ? `TEPE ×${today.bestScore.m}` : 'HENÜZ KOŞU YOK';
+  $('dl-distance').textContent = today?.bestDistance ? `${fmt(today.bestDistance.d)} m` : '—';
+  $('dl-status').textContent = dailyStatus() || 'Sınırsız deneme · ayrı günlük rekor.';
+}
+function openDaily() {
+  if (game.state.mode !== 'menu') return;
+  dailyReturn = forced || 'menu'; forced = 'daily'; paintDaily();
+  $('dl-head').focus?.();
+}
+function startDaily() {
+  if (game.state.mode === 'running') return;
+  if (!getName()) { forced = 'menu'; onPlay(); return; } // the existing name validation shows the shake
+  lsSet(KEY_NAME, getName());
+  forced = null; overAt = Infinity;
+  if (game.setMenuView) game.setMenuView(null);
+  if (game.state.mode === 'menu') game.start({ course: { kind: 'daily' } }); else game.restart({ course: { kind: 'daily' } });
+}
+function paintDailyTile() {
+  const tile = $('b-daily'); if (!tile) return;
+  const [, m, d] = dayParts(localDay());
+  tile.querySelector('small').textContent = `${d} ${MONTHS[m - 1]} · AYNI YOL!`;
+}
+onButton($('b-daily'), openDaily);
+onButton($('b-daily-run'), startDaily);
+onButton($('b-daily-back'), () => { forced = dailyReturn || 'menu'; });
+// Native share inside the click -> clipboard -> readonly text the player selects. The score is saved already.
+async function shareRun() {
+  const r = lastResult, result = game.result && game.result.id === r?.runId ? game.result : null;
   if (!r) return;
-  const url = location.origin + location.pathname;
-  const text = `Örümcek Koşusu'nda ${fmt(r.score)} puan yaptım! Beni geçebilir misin? — ${r.name}`;
+  const daily = result?.course?.kind === 'daily';
+  const text = daily ? dailyShareText(result, r.name) : `Örümcek Koşusu'nda ${fmt(r.score)} puan yaptım! Beni geçebilir misin? — ${r.name}`;
+  const say = msg => { $('lp-status').textContent = msg; flashShare(msg === 'METİN KOPYALANDI!' ? 'KOPYALANDI!' : 'PAYLAŞ'); };
   if (navigator.share) {
-    try {
-      await navigator.share({ title: 'Örümcek Koşusu', text, url });
-      return;
-    } catch (e) {
-      if (e && e.name === 'AbortError') return;
-    }
+    try { await navigator.share(daily ? { title: 'Örümcek Koşusu · Günün Parkuru', text } : { title: 'Örümcek Koşusu', text }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
   }
-  flashShare((await copyText(`${text} ${url}`)) ? 'KOPYALANDI!' : 'KOPYALANAMADI');
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+    await navigator.clipboard.writeText(text); say('METİN KOPYALANDI!');
+  } catch {
+    const box = $('share-fallback'), area = $('share-text');
+    box.hidden = false; area.value = text; area.focus?.(); area.select?.();
+    say('PAYLAŞIM AÇILMADI. METNİ KOPYALAYABİLİRSİN.');
+  }
 }
-
+onButton($('b-share-select'), () => { $('share-text').focus?.(); $('share-text').select?.(); });
 // ---------- pause when the page is hidden ----------
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && game.state.mode === 'running') game.pause();

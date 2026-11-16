@@ -77,3 +77,21 @@ body{padding:16px 0 24px;background:repeating-linear-gradient(102deg,#0000 0 17p
 #ui.four .last-page .extra-stamp .mini-cover{position:static;width:36px;height:48px;transform:rotate(-4deg)}#ui.four .extra-unlocks>.action{width:112px;flex:none}
 #ui.four .last-page .unlock>.extra-unlocks[hidden]{display:none}
 #ui.four .close-edges{position:absolute;inset:0;pointer-events:none;opacity:0;--edge:100%}#ui.four .close-edges i{position:absolute;background:#050509}#ui.four .edge-top{top:0;left:0;right:0;height:50%;transform:translateY(calc(-1 * var(--edge)))}#ui.four .edge-bottom{bottom:0;left:0;right:0;height:50%;transform:translateY(var(--edge))}#ui.four .edge-left{top:0;left:0;bottom:0;width:50%;transform:translateX(calc(-1 * var(--edge)))}#ui.four .edge-right{top:0;right:0;bottom:0;width:50%;transform:translateX(var(--edge))}
+/* R1: rows are fixed, never derived from the 3:4 art's percentage width (that collapsed cards to 177x56). */
+#ui.four .album-grid{grid-auto-rows:305px}#ui.four .cover-card{height:305px;min-height:305px}#ui.four .cover-art{height:236px;aspect-ratio:auto}#ui.four .cover-info{height:64px;min-height:64px;flex:none}
+@media(max-width:389px) and (orientation:portrait){#ui.four .album-grid{grid-auto-rows:285px}#ui.four .cover-card{height:285px;min-height:285px}#ui.four .cover-art{height:216px}}
+#ui.four.landscape .album-grid{grid-auto-rows:213px}#ui.four.landscape .cover-card{height:213px;min-height:213px}#ui.four.landscape .cover-art{width:90px;height:120px}#ui.four.landscape .cover-info{height:88px;min-height:88px}
+/* R2: cocoon cry bubble, pooled, positioned by script */
+#ui.four .close-bubble{position:absolute;left:0;top:0;width:104px;height:52px;opacity:0;pointer-events:none;transform-origin:0 100%;z-index:2}#ui.four .close-bubble svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}#ui.four .close-bubble b{position:absolute;inset:0;display:grid;place-items:center;font:24px/1 var(--font-h);color:#0d0d14;white-space:nowrap}
+@media(max-width:389px) and (orientation:portrait){#ui.four .close-bubble{width:96px;height:48px}}
+/* R5: per-glyph pop */
+#ui.four .close-punch strong span{display:inline-block;transform-origin:50% 60%}
+/* R6: punchline sticker; frame-relative = page box minus frame origin 12,76 minus the 3px frame border */
+#ui.four .freeze .burp{position:absolute;left:253px;top:64px;width:92px;height:32px;display:grid;place-items:center;background:#ffd23a;border:3px solid #0d0d14;font:20px/1 var(--font-h);color:#0d0d14;transform:rotate(7deg);z-index:3;animation:burp-slap 120ms cubic-bezier(.2,1.2,.4,1) 420ms both}
+@keyframes burp-slap{from{transform:rotate(7deg) scale(1.3);opacity:1}to{transform:rotate(7deg) scale(1);opacity:1}}
+@keyframes burp-show{from{opacity:0}to{opacity:1}}
+#ui.four.reduced .freeze .burp{animation:burp-show 1ms linear 100ms both}
+@media(max-width:389px) and (orientation:portrait){#ui.four .freeze .burp{left:223px;top:62px}}
+#ui.four.landscape .freeze .burp{left:213px;top:64px}
+/* R9: the daily panel is a Daily Bugle front page */
+#ui.four .daily-result.bugle{background:#fdf7e6;border:3px solid #0d0d14;box-shadow:4px 4px #0d0d14;transform:rotate(-.5deg)}#ui.four .bugle-mast{font:16px/20px var(--font-h);letter-spacing:4px;text-align:center;color:#0d0d14;border-bottom:6px double #0d0d14;padding-bottom:4px}#ui.four .bugle .bugle-head{font:40px/1 var(--font-h);text-align:center;color:#e0262c;text-shadow:2px 2px #0d0d14;transform:rotate(-1deg)}#ui.four .bugle-sub{font:18px/22px var(--font-h);text-align:center;border-top:3px solid #0d0d14;border-bottom:3px solid #0d0d14;padding:4px 0}#ui.four .bugle .daily-day{text-align:center}

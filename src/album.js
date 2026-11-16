@@ -25,6 +25,10 @@ export function validateAlbum(raw) {
   for (const key of COUNTERS) counters[key] = runNumber(own(own(s, 'counters'), key));
   const out = { v: 1, counters, runSeq: runNumber(own(s, 'runSeq')), pendingRun: null };
   for (const key of Object.keys(SETS)) out[key] = SETS[key].filter(id => Array.isArray(own(s, key)) && s[key].includes(id));
+  // R7: issue -> hero worn when the cover was earned; whitelisted keys and ids only.
+  out.heroes = {};
+  const heroes = own(s, 'heroes');
+  for (const id of SETS.unlocked) { const h = own(heroes, String(id)); if (CONFIG.album.heroes.includes(h)) out.heroes[id] = h; }
   const p = own(s, 'pendingRun');
   if (object(p) && validRunId(p.id) && ['finished', 'abandoned'].includes(p.status)) out.pendingRun = p;
   return out;
@@ -35,6 +39,7 @@ export function mergeAlbum(a, b) {
   for (const key of COUNTERS) a.counters[key] = Math.max(a.counters[key], b.counters[key]);
   for (const key of Object.keys(SETS)) a[key] = SETS[key].filter(id => a[key].includes(id) || b[key].includes(id));
   a.runSeq = Math.max(a.runSeq, b.runSeq);
+  a.heroes = { ...b.heroes, ...a.heroes }; // the first recorded hero of a cover stays
   if (b.pendingRun) {
     const old = a.pendingRun;
     if (!old || old.id === b.pendingRun.id || !old.id.startsWith('v1:') || !b.pendingRun.id.startsWith('v1:')
@@ -58,6 +63,16 @@ export function coverEligible(state, issue) {
   const c = Number.isInteger(issue) ? COVERS[issue - 1] : null;
   return !!c && c.issue === issue && coverProgress(state, issue) >= c.goal && (c.id !== 'snow' || state.sights.includes('snow'));
 }
+
+const TARGET_UNITS = { bestDistanceM: 'm', bestCleanStartM: 'm', bestRunCoins: 'ALTIN', earnedCoins: 'ALTIN', maxSeenLap: 'TUR' };
+// R7: during a run the worn hero, at menu time or migration the selected one.
+let heroOf = null;
+function currentHero() {
+  let skin = heroOf?.();
+  if (!CONFIG.album.heroes.includes(skin)) try { skin = localStorage.getItem('spidey.skin'); } catch { skin = null; }
+  return CONFIG.album.heroes.includes(skin) ? skin : 'spider';
+}
+export const coverHero = (state, issue) => state.heroes?.[issue] || 'spider';
 
 let memory = validateAlbum(null), loaded = false, future = false, failed = false, migrated = false, readable = true;
 function read(key) {
@@ -106,6 +121,7 @@ export function updateAlbum(facts = {}, runId = null) {
   const added = [];
   for (const c of COVERS) if (!memory.unlocked.includes(c.issue) && coverEligible(memory, c.issue)) {
     memory.unlocked.push(c.issue); added.push(c.issue);
+    memory.heroes[c.issue] ||= currentHero();
   }
   persist(); // durable intent precedes credit; the wallet ledger recovers a failed album write
   const ledger = getCoverLedger();
@@ -155,6 +171,7 @@ export function initAlbum(level = 0, base = 1, game) {
 }
 
 function bindRun(game) {
+  heroOf = () => game.skin;
   let clean = true, peak = 0, armourActive = false;
   const playing = () => game.state.mode === 'running' && !game.state.intro && !game.halted && !game.state.runClosing;
   const measure = () => {
@@ -200,6 +217,10 @@ function bindRun(game) {
     commit: commitAlbum, measure,
     begin() { clean = true; peak = runNumber(game.state.multiplier); armourActive = false; },
     get peak() { return peak; },
+    get runs() { return memory.counters.runs; },
+    // Measurable covers for the last page's target (priority 2: locked cover >= .75).
+    covers: () => COVERS.map(c => ({ issue: c.issue, title: c.title, goal: c.goal, progress: coverProgress(memory, c.issue),
+      unlocked: memory.unlocked.includes(c.issue), unit: TARGET_UNITS[c.field] || '' })), // finished runs before this run's commit (R2 cry, copy variant)
     visit(id, lap) {
       if (!playing() || !SETS.districts.includes(id)) return;
       if (!memory.districts.includes(id) || lap > memory.counters.maxSeenLap)

@@ -147,3 +147,34 @@ Session `4fe2b80a6ea40532987b7263`. Verilen Python ile context lookup ve tasarı
 Bilgisayarda HTML dosyasını çift tıkla; build veya module server gerekmez. Telefonda mevcut izinli host üzerinden `tasarim/proto/11-4-yutma.html`, `11-4-son-sayfa.html`, `11-4-album.html`, `11-4-gunluk.html` yollarını aç. Yeni sunucu/publish başlatılmadı. Aktarılırsa11-4 HTML/CSS/JS yanında mevcut11-2-proto.css/js ve../../ui.css aynı dizin yapısında bulunmalı. Font interneti yoksa fallback kullanılır. Yatay önizleme844px geniştir; dar telefonda yana kaydır veya telefonu çevir. Her sayfada hareket azaltma düğmesi vardır.
 
 Son kontrol eki:24dişin tamamı,portre84.4px/yatay39px tooth-height projeksiyonu,beş beat sınırı,reduced çene pozu sabitliği ve pagehide0RAF yeniden geçti;dört sayfanın statik/runtime kontrolü veJS syntax exit0. Bu ekten sonra prototip kodu değiştirilmedi. PowerShell `Get-Job` envanteri ScheduledJobs dizini için erişim reddi verdi;başka oturumların işleri hakkında sonuç çıkarılmadı. Bu oturum job/server/sekme yaratmadı;çalıştırdığı Node komutlarının hepsi sona erdi.
+
+## Yön revizyonu (R1–R10) — 16.11.2026, opus-11-4
+
+Kesin değerler ana belgenin sonundaki **R bölümü**ndedir (`11-4-bir-kosu-daha.md`), görev ve checklist satırları `11-4-gorevler.md`'de, kapak kompozisyon ataması `11-4-kapaklar.md` «R7/R8 revizyonu»nda. Prototip dosyaları: `proto/11-4-proto.js`, `11-4-proto.css`, dört HTML, checker `11-4-check.mjs`.
+
+### Ne değişti
+
+- **R1 (hata):** albüm kartları 390×844'te 177×56 ölçülüyordu. Sebep tarayıcıda ölçüldü: `<button>` flex kartın yüksekliği grid `auto` satırında, yüzdelik genişlikli 3:4 art'ın katkısı çözülemeden `min-height:56px`'e düşüyordu, art taşıp komşuya biniyordu. Düzeltme: satır yüksekliği sabit (305/285/213), art yüksekliği sabit (236/216/120). Tarayıcıda gerçek ölçüm (`stage114Fixture.measureAlbum()`, `offsetHeight`/`getBoundingClientRect`): 390×844 20/20 kart 305, art 177×236; 360×740 20/20 kart 285, art 162×216; 844×390 20/20 kart 213, art 90×120, satırlar üst üste binmiyor. Node mock'u layout ölçemez, fonksiyon orada açıkça atlanır.
+- **R2:** koza balonu prototipte (640–780, «İMDAT!/YİNE Mİ?!/HOP HOP!» Metin seçicisiyle = finishedRunsBefore%3), kuyruk kozaya, −4°, pop .6→1.08→1. Tarayıcıda 390×844 / 740 ms kutu (207,241,104,52), koza tepesinin sağ üstü.
+- **R3:** koza ve 6 dokunaç aynı transform ile nabız atar.
+- **R4:** dişler çarpan dizisiyle tırtıklı ve merkeze eğik; dil 840–1000 sol→sağ yalar, 1080'de çekilir; gözler 1000–1080 kısılır.
+- **R5:** GULP! harf harf 12 ms arayla pop; diğer sözcükler de (havuz 6 span).
+- **R6:** «GEĞİRK!» son karede yalnız iki Venom nedeninde, S=420ms. Prototipte konum çerçevenin 3px kenarı düşülerek verildi (kutu merkezleri tarayıcıda 1px içinde).
+- **R7/R8:** kapak maskotu kazanılan kahraman; 4 kompozisyon. Tarayıcıda 20 kapak × farklı kahramanlarla gözle kontrol edildi (#5 başlık artık bandın ortasında, #13 dev «10.000» + bakan Kitty, #15 çapraz bölünmüş + Batman, #18 ufuk + küçük Panther).
+- **R9:** günlük panel Daily Bugle sayfası: masthead, kırmızı GÜNÜN PARKURU, «15 KASIM 2026 · PARKUR v1», alt manşet (15.11 → gün 20772 → generic[2]). Gece yarısı düğmesi 16 KASIM / generic[3]'e geçer. BUGÜNÜ KOŞ! 72px üstü korunur.
+
+### Kendi kararlarım (neden)
+
+1. **R1 sabit satır** — yükseklik içerikten türetilince fontsuz/gecikmeli yüklemede yine çökebilir; sabit satır tasarımın zaten verdiği kart toplamıdır («kart yüksekliği üst sınırdır»).
+2. **R2 çapa = koza son tepesi (H+.30), büyüyen koza değil** — büyüyen kozaya bağlı balon göğüste kalıyor ve kahramanı örtüyordu (tarayıcıda görüldü).
+3. **R3 nabız dokunaçlara da** — ilk çırpınma (580–640) koza 620'de başladığı için yalnız koza nabzı ilk sarsılmada görünmezdi.
+4. **R5 kuralı bütün kapanış sözcüklerine** (R10) — tek seri hissi; havuz en uzun sözcük KORNA! için 6 span.
+5. **R7 krem «sticker» hale her kahramanda** — Miles/Batman/Panther koyu kapaklarda (#9, #20) kayboluyordu; hale ayırt edici şekil sayılmaz, kontur.
+6. **R7 aksesuar renkleri** token'da yok (Kitty fiyonku, Hulk şortu, Iron Man ışığı, Panther kolyesi); yeni palet icat etmemek için mevcut kapak/oyun paletinden alındı: #e0262c, #6846a4, #bde8ff, #c4d0ff.
+7. **R8 eskiden kahramansız motifler (13,15,17,18,20)** kompozisyon gereği kahraman alır; 20'de diş sırası üst kenara taşındı ki alttan bakan kahramanla çakışmasın; 12'de altınlar üst sıraya.
+8. **R8 B ufkunda zemin** vurgu rengi %35 — yeni renk değil, mevcut vurgunun tonu.
+9. **R9 gün numarası** `Date.UTC(y,m,d)/86400000` — saat dilimi/yaz saatinden bağımsız tam sayı; yerel tarih getter'larıyla kurulur.
+
+### Kontrol
+
+`node tasarim/proto/11-4-check.mjs` → «OK — 4 pages, 20 recipes, 53 interactions…»; checker'a R2 balon penceresi (639/640/700/779/780), R5 beş harf, R7 11 kahraman + kilitli jenerik, R8 20 kapak kompozisyon ataması eklendi. `node tasarim/proto/11-2-check.mjs` → «OK — 6 pages…». Tarayıcı (yerel önizleme, kendi sekmem): dört sayfa 390×844'te; albüm 360×740 ve 844×390'da ölçüldü. Gerçek telefon görülmedi.

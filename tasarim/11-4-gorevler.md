@@ -78,6 +78,8 @@ Dosyalar: yeni src/death-closer.js, src/main.js, src/game.js, src/chaser.js, src
 - [ ] Reduced0–100/100–220/220–380/380–560/560–800, yalnız opacity cross-fade;camera/root/arm/shake/wobble0;aynı skip/sonuç.
 - [ ] Her diğer10cause kendi D1–D5 1500ms beat/part/camera/sound/cost tablosu;reduced800 ve250/80ms skip/pause/background aynı. Yutma part acquire0.
 
+R-revizyonu: R2 balon (640/780, %3 metin, ekran içi 11×3), R3 koza nabzı, R5 harf stagger (12ms) ve R10 diğer kapanış DOM zenginleştirmesi bu göreve aittir.
+
 Asserts:1499ready0/1500ready1;reduced799no/800yes;tap0/249ignored,250/779/1080/1380ready1credit1;pause0/hidden120ready1;ikinci gameover0.12neden×3viewport×11rig project bbox;C0 başlangıç eşit. Her çıkışta pool47available/0active,visibleMesh0,pendingAudio0,closerRAF0,camera owner=run;position/quaternion/FOV/shot/dolly/raise/tilt/kick **yeni start/intro öncesi** restore.17resize canvas1,son skor sabit,eski Off/dolly callback etkisi0.Tek main loop.
 
 ## 8 · Yutma models / pool ve diğer closer art — visual-spec
@@ -90,6 +92,8 @@ Dosyalar: yeni src/death-art.js, src/death-closer.js, src/config.js, src/warmup.
 - [ ] MenuView.constructor src/camera.js:50–65 entry.box cache:11karakter ölçü tablosu, Hulk width1.3765/Kitty height1.7531, küçük-width spider1.1092. Kitty en küçük varsayma. T0scale/quaternion/armor kol union ve sweptarms;koza radius=max(W,D)/2+.18,H+.30.
 - [ ] Diğer10cause gag parça/hex/radiusları, her pool iade/root/omuz/camera restore. Paylaşılan materyal dispose edilmez.
 
+R-revizyonu: R3 koza/dokunaç ölçeği, R4 diş boy çarpanları+eğim, dil yalama 840–1000/geri1080, göz .12→.07 1000–1080; 47/2284 değişmez.
+
 Asserts:47part/2mesh/2284tri,allocate-after-load0;100replay count/bytes sabit;11model+armor koza içinde760ms,Hulk/Kitty gerçek ölçü oranında;root/rig restore. Worst148+2=150call/198036+2284=200320tri/45962574Btexture;ek<=12/15000/1MB.Diğer closer0/0/0ek.360/390/844/reduced800,kan/flash0.GPU ölçümü task12,hesap cihaz testi sayılmaz.
 
 ## 9 · Son sayfayı mevcut ekran yerine koy — visual-spec
@@ -97,6 +101,8 @@ Asserts:47part/2mesh/2284tri,allocate-after-load0;100replay count/bytes sabit;11
 Dosyalar: `index.html` scr-over içi, `ui.css`, `src/ui.js`, `src/run-results.js`, `src/album.js`, `tools/test-ui-hud-qa.mjs`, `tools/test-skills.mjs`.
 
 390×844 kesin y: header12/56,frame76/206,stats290/80,badges378/88,cover474/124,target606/56,CTA688/80,footer776/56.360×740:12/56,76/174,258/76,342/80,430/90,528/56,592/72,672/56.844×390: header12/56,body76/222,footer306/72; sol326,right482. Safe insets, gövde scroll; min font12, tüm secondary56. Exact cause metni3variants/runCount%3; ana son sayfa alt öğe koordinat tablosundaki her kutu/font/renk assert. Summary coin ve cover credit ayrı. S0 CTA aktif; counters220–780,rozet780/920/1060,big cover1120–1360; reduced100ms final. Hedef mission>=.80→cover>=.75→score→ilk1km. Menü/market/albüm geri dönüşü mühürlü sayfaya, tekrar ödeme0.
+
+R-revizyonu: R6 GEĞİRK! (S420, 92×32, +7°, üç viewport konumu, burp sesi, yalnız venom/venomEvent, reduced100) ve R7 mini kapak aynı kahraman çizimi.
 
 Asserts: tüm12 cause×3 copy36 boş değil; chooseTarget eşitlik set/id/issue stable, no eligible=>record, new record best+1; missionSet rollover old badges retained. Prototype coordinate arithmetic final CTA bottom832/728, layout landscape sum352+220+112+112+24=820; safe top47/bottom34'te CTA h>=72 and footer>=56 scroll. Rapid BİR DAHA×5 start1; old tapToStart false; share/album/result return no restart; Enter focused dialog no background start. UI node IDs unique, mocks updated. Checker: original HUD/caption classes unchanged, no gappy HUD band introduced.
 
@@ -106,6 +112,8 @@ Dosyalar: yeni `src/cover-art.js` (DOM SVG/canvas, no Three), `src/ui.js`, `inde
 
 Kapaklar belgesinin300×400 gerçek tarifini uygula,20 ayrı motif ve palet. Menü mevcut2kolon grid yeni177×56/162×56 tile; album177/162 genişlik2kolon, yatay4×196 ve90×120 art. Şart/progress12/16 visible; locked silhouette/grayscale; kart button en az56. Detay portre350/320 genişlik,306×408/276×368 art; yatay676w/210×280 art. Native dialog focus/esc/backdrop/return; markete56px. Oyuncu adını textContent/escaped SVG text ile max12; `<script>` metin, kod değildir.
 
+R-revizyonu: R1 sabit satır ölçüsü (305/285/213, art236/216/120) ve ölçümle kanıt; R7 heroes map (whitelist, spider default, menü/göç anı seçili kahraman), 11 kahraman çizimi ve «KAHRAMAN: {AD}»; R8 A/B/C/D atama ve başlık taşmaz.
+
 Asserts:20 issue ve20 title, every issue art motif exists, reward sum4300; locked progress3.2/5km=>«3,2 / 5 km»,0/6,5/8; condition text lockedken kaybolmaz; evilname `</text><script>` SVG node yaratmaz. Name change unlocked count aynı; dialog focus trap/Escape returns opener; portrait/landscape dimensions min targets;20 open-close listeners1,canvas/card count stable21; album entry ücretsiz. Checker: Prototip art ile20 kapak görsel karşılaştırma; no `<img>`/remote image/library, fonts existing allowed, fonts offline fallback okunur.
 
 ## 11 · Günlük sticker, sonuç ve paylaşım — routine + visual-spec
@@ -114,6 +122,8 @@ Dosyalar: `src/ui.js`, `src/daily-course.js`, `index.html`, `ui.css`, `tools/tes
 
 Menü yeni satırda album ve daily56px, mevcut tile görünümü; daily ön panel başlık, günün score/distance,72px BUGÜNÜ KOŞ!; owner adı aynı validation. Last page daily day/year + Parkurv1, normal/ günlük modu belirgin. Share tam beş satır ana belge metni,12.840/3.720m/tepe×10. Native share→clipboard→readonly select; AbortError sessiz. Gece değişimi «YENİ GÜN, YENİ PARKUR · {dd.mm.yyyy}». Eski güne resume aynıcontext, tekrar click güncelcontext. Normal OYNA normal.
 
+R-revizyonu: R9 Daily Bugle paneli (masthead, GÜNÜN PARKURU, tarih yazıyla, HEADLINES.generic[gün%10]).
+
 Asserts: navigator.share success1clip0,abort0clip,otherreject1clip; share absentclip1,cliprejecttextarea visible/select; promise reject handled no unhandledrejection; not secure clipboard absent samefallback; multiline Turkish copy exact; native user click dışında share0. Date23:59run→00:01death previousday record/share; next daily start newday; normal starter stale dailyfixedSeed kullanmaz. Shared line personal powers explanatory; günlük bestScore ve bestDistance different runId labels correct; #19 first death unlock, menu abandon0. Checker: popup/copy platform hata sonuç kaydını bozamaz, phone tek başparmak CTA/secondary height.
 
 ## 12 · Ses, bütçe ve son telefon kapısı — hard acceptance
@@ -121,6 +131,8 @@ Asserts: navigator.share success1clip0,abort0clip,otherreject1clip; share absent
 Dosyalar: `src/audio.js`, `src/audio-logic.js` gerekirse, `src/music.js` yalnız double-fanfare guard gerekiyorsa, `tools/test-audio.mjs`, `tools/test-skills.mjs`, `tools/test-ui-hud-qa.mjs`, `tasarim/HARITA.md`, uygulama ilerleme dosyası.
 
 SOUNDS venomLunge0/venomGoo180/venomWrap400/jawSnap1080/gulp1200ms bir (reduced0/100/220/500/560); gulpClose alias çift emit0, lastPagePanel540/660/780ms minGap100, coverSlap1120ms gain.10 C5/E5/G5×80ms; existing gameover/newRecord stinger çakışınca record kazanır, cover fanfar240ms sonra sessiz alanına kayar (sticker görseli beklemez), panel ticks duck .5. FX voice cap mevcut; music/sfx ayrı toggle. Bound150calls200320tri45962574 WebGLtexture; UI/compositor dahil tahsis üst sınır51116782B, geometri ek300000B. Snapshot8ms eşik/fallback512×288. Prewarm2mesh/47part;20dakika ısı/bellek/10restart, all11heroes,360×740/390×844/844×390. Gerçek phone unavailable ise rapor «SAHİP CİHAZ KONTROLÜ BEKLİYOR», geçti deme.
+
+R-revizyonu: R6 burp sesi SOUNDS tarifinde (sine95→60Hz,140ms,gain.10).
 
 Asserts: WebAudio fake gesture/mute/hidden cases; gulp skipbefore1200=>gulp sound0,after=>1; cover+newRecord overlapping no voice leak/double stinger; music on/off scorefanfare1;200closure/replay no texture/material/canvas growth; all seven check gate pass; album/daily storage malformed fixture old saved levels/stock remain byte/value equivalent. Checker: no server/11.6/no extra HUD/no forbidden facade dots, pool bound count printed per element; fake bounds gerçek GPU ölçümü diye yazılmaz. Harita yalnız gerçek uygulanmış son sözleşmeleri yansıtır; tamamlanmamış görev yoksa sonraki sahip onayına hazırlanır.
 
@@ -232,5 +244,15 @@ Her satır bağlayıcı task item/assert'tir. Tam sözleşme ana tasarım A/B/D 
 | Yutma proto5beat gerçek saat/tap skip/Hulk-Kitty/landscape/reduced | 7,8,12 |
 | Diğer protolar tüm görünür cause36copy/target/sticker/20cover/fairrecord/daily/midnight | 9,10,11,12 |
 | Son rapor missing→added/finalgulpbeat/cost/unsettled | 12 |
+| R1 albüm kartı sabit satır, ölçümle kanıt (prototip+oyun) | 10 |
+| R2 koza balonu 640/780, %3 metin, ölçü/renk/kuyruk/−4°, ekran içi 11×3, reduced still | 7 |
+| R3 koza+dokunaç nabzı 1+.08k / 1−.04k üç çırpınma | 7,8 |
+| R4 diş boy çarpanları, uç eğimi, dil yalama .30→.70W, göz kısılma .12→.07 | 8 |
+| R5 sözcük harf harf 12ms stagger, reduced yok | 7 |
+| R6 GEĞİRK! etiketi S420, üç konum, burp sesi, yalnız Venom | 9,12 |
+| R7 heroes map, 11 kahraman maskotu, KAHRAMAN satırı, mini kapak | 3,10 |
+| R8 dört kompozisyon A/B/C/D ataması, başlık bandı taşmaz | 10 |
+| R9 Daily Bugle günlük panel | 11 |
+| R10 diğer kapanış zenginleştirmesi yalnız DOM | 7 |
 
 Task10 ek assert:20cover hook+progress template endeksi20/20; reward/palette/art her issue'da; migration/error/pending reward görünür. Task11 ek assert:records eski×1 açıklaması,global score/distance ayrı,değişmez eski archive;geceyarısı demo aktifshare15/nextstart16. Task9 ek assert:empty/multi/fallback/error/migrated ve hedef4dal prototype seçimi;panel/badge başlangıç-progress sıfırdan değil start→final. Task12 son koşul:bu tasarım turunda yalnız11-4md/html/sharedjs/css ve ilerleme düzenlenir;game/git state değişmez;report anında agent/server/background job0.

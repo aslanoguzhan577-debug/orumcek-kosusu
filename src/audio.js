@@ -148,6 +148,19 @@ function addFilter(src, nodes, t, dur, o) {
   return f;
 }
 
+// 11.4: closer voices are tracked so skip/pause/hidden can stop them mid-air; ding/jawSnap reuse recipes at a lower gain.
+let tracked = null, volScale = 1;
+const closerNodes = new Set();
+function closerSound(fn, scale = 1) {
+  tracked = closerNodes; volScale = scale;
+  try { fn(); } finally { tracked = null; volScale = 1; }
+}
+function stopCloser() {
+  for (const n of closerNodes) { try { n.stop(); } catch (e) { /* already ended */ } }
+  closerNodes.clear();
+}
+export const closerVoices = () => closerNodes.size;
+
 // o: {type,f,to,at,dur,vol,attack,low, filter,f1,f2,q, trem,depth}
 // trem = tremolo rate in Hz (fast amplitude wobble, depth 0..0.5): the "tingle" / electric hum
 function tone(o) {
@@ -178,11 +191,12 @@ function tone(o) {
     lfo.stop(t + dur + 0.03);
   }
   const g = ctx.createGain();
-  envelope(g, t, dur, o.vol, o.attack);
+  envelope(g, t, dur, o.vol * volScale, o.attack);
   tail.connect(g);
   g.connect(master);
   nodes.push(g);
-  osc.onended = () => release(nodes, cost);
+  if (tracked) tracked.add(osc);
+  osc.onended = () => { closerNodes.delete(osc); release(nodes, cost); };
   osc.start(t);
   osc.stop(t + dur + 0.03);
 }
@@ -198,11 +212,12 @@ function noise(o) {
   const nodes = [src];
   const tail = addFilter(src, nodes, t, dur, o);
   const g = ctx.createGain();
-  envelope(g, t, dur, o.vol, o.attack);
+  envelope(g, t, dur, o.vol * volScale, o.attack);
   tail.connect(g);
   g.connect(master);
   nodes.push(g);
-  src.onended = () => release(nodes);
+  if (tracked) tracked.add(src);
+  src.onended = () => { closerNodes.delete(src); release(nodes); };
   src.start(t, Math.random() * (NOISE_SECONDS - 1));
   src.stop(t + dur + 0.03);
 }
@@ -497,6 +512,29 @@ const SOUNDS = {
     growl({ f: 78, to: 52, dur: 0.9, vol: 0.45, lp: 320, rate: 24 });
     noise({ dur: 0.8, vol: 0.12, attack: 0.15, filter: 'lowpass', f1: 450, f2: 200 });
   },
+  // ---- 11.4 closing hooks (tasarim/11-4-bir-kosu-daha.md A «Ses» + D table; one emit per beat per runId) ----
+  venomLunge() { // reuses venomNear, never twice within its 1.5 s gap
+    if (ctx.currentTime - (lastPlay.venomNear ?? -10) < MIN_GAP.venomNear) return;
+    lastPlay.venomNear = ctx.currentTime; closerSound(() => SOUNDS.venomNear());
+  },
+  venomGoo() { closerSound(() => noise({ dur: 0.14, vol: 0.10, filter: 'lowpass', f1: 450, f2: 150 })); },
+  venomWrap() { closerSound(() => noise({ dur: 0.22, vol: 0.08, filter: 'bandpass', f1: 600, f2: 220 })); },
+  jawSnap() { // the crash recipe at x.30 with a 60 ms snap envelope (the collision crash is not replayed)
+    closerSound(() => { noise({ dur: 0.06, vol: 0.5, attack: 0.002, filter: 'lowpass', f1: 3500, f2: 150 }); tone({ type: 'sine', f: 100, to: 28, dur: 0.06, vol: 0.55, attack: 0.002 }); }, 0.30);
+  },
+  gulp() { closerSound(() => { tone({ type: 'sine', f: 120, to: 48, dur: 0.16, vol: 0.18 }); noise({ dur: 0.08, vol: 0.04, filter: 'lowpass', f1: 600, f2: 200 }); }); },
+  horn() { closerSound(() => tone({ type: 'square', f: 440, to: 330, dur: 0.12, vol: 0.08 })); },
+  tap() { closerSound(() => tone({ type: 'sine', f: 300, to: 160, dur: 0.08, vol: 0.08 })); },
+  fall() { closerSound(() => tone({ type: 'sine', f: 400, to: 100, dur: 0.24, vol: 0.08 })); },
+  ding() { closerSound(() => SOUNDS.land(), 0.5); }, // the bombLand/land recipe at half gain
+  // ---- 11.4 last page ----
+  lastPagePanel() { tone({ type: 'triangle', f: 660, to: 520, dur: 0.05, vol: 0.06 }); },
+  burp() { tone({ type: 'sine', f: 95, to: 60, dur: 0.14, vol: 0.10 }); }, // R6
+  coverSlap() { // paper slap + C5 E5 G5 x 80 ms (max .10); a fresh record stinger keeps the floor, the fanfare moves 240 ms
+    noise({ dur: 0.05, vol: 0.10, attack: 0.001, filter: 'highpass', f1: 1800, f2: 900 });
+    const at = ctx.currentTime - recordAt < 1 ? 0.24 : 0;
+    [523.25, 659.25, 783.99].forEach((f, i) => tone({ type: 'triangle', f, dur: 0.08, vol: 0.10, at: at + i * 0.08 }));
+  },
   caught() {
     growl({ f: 90, to: 45, dur: 1.1, vol: 0.5, lp: 380, rate: 30 });
     SOUNDS.crash();
@@ -594,6 +632,10 @@ const SOUNDS = {
 // ayni sesin cok sik tekrarini engelle (saniye)
 const MIN_GAP = { senseDodge: 0.08, i_swing: 0.25, lane: 0.06, land: 0.08, slide: 0.15, stumble: 0.15, venomNear: 1.5, crash: 0.1, web: 0.1, hulkSmash: 0.12, hulkRoar: 1.0, capShieldSurf: 0.5, capShieldGong: 0.5, milesVenomBlast: 0.5, venomBlastNova: 0.5 };
 MIN_GAP.bombBlast = 0.12;
+MIN_GAP.lastPagePanel = 0.1;
+let recordAt = -10;
+events.addEventListener('newRecord', () => { if (ctx) recordAt = ctx.currentTime; });
+events.addEventListener('deathCloseCancel', stopCloser);
 MIN_GAP.eventDodge = 0.08;
 
 function play(name, detail) {

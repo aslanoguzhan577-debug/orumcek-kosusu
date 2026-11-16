@@ -54,10 +54,22 @@ export const CONFIG = {
     },
     hornRadii: [12, 20, 28], headStarRadius: 10, headStarSpacing: 24, bubbleWidth: 96, bubbleHeight: 56,
     smokeStart: 16, smokeEnd: 36, smokeColors: ['#fdf7e6', '#aeb3bf', '#6a7180'], gapScale: .55,
+    // R2 cocoon cry bubble (finishedRunsBefore % 3), R3 cocoon pulse, R5 per-glyph pop
+    cries: ['İMDAT!', 'YİNE Mİ?!', 'HOP HOP!'], cryStart: 640, cryEnd: 780, cryWidth: 104, cryHeight: 52, smallCryWidth: 96, smallCryHeight: 48,
+    cryTilt: -4, cryFont: 24, cryPopStart: .6, cryPopPeak: 1.08, cryOffsetX: 12, cryOffsetY: 6, cryMargin: 12,
+    pulseXZ: .08, pulseY: .04, glyphStaggerMs: 12, glyphs: 6,
+    cocoonSink: .05, cocoonPower: 8, // sink: the barrel starts under the road so soles never poke out; superellipse profile |r/R|^n + |y/h|^n = 1: barrel, so posed box corners and flailing arms stay inside
+    // R4 jagged grin: tooth height multipliers (upper as written, lower reversed), tip lean, lick and squint
+    toothPattern: [1, .62, .86, .5, .92, .7, 1, .58, .88, .66, .95, .54], toothLean: .30,
+    tongueOutMs: 840, lickEndMs: 1000, lickFrom: .30, lickTo: .70, lickRise: .04, tongueCurl: 35, squintEnd: .07,
   },
-  results: { visibleMissions: 3, missionTargetFraction: 0.80, coverTargetFraction: 0.75, firstDistance: 1000, legacyOverDelayMs: 750, recordRows: 5 },
+  results: { visibleMissions: 3, missionTargetFraction: 0.80, coverTargetFraction: 0.75, firstDistance: 1000, legacyOverDelayMs: 750, recordRows: 5,
+    // last page clock from S=0 (B «Dolum ve kapak anı», R6): counters, badge fills, GEĞİRK!, cover slap, reduced final
+    lastPage: { counters: [[220, 540], [340, 660], [460, 780]], badgeDelays: [780, 920, 1060], burpAt: 420, coverAt: 1120, coverMs: 240, reducedAt: 100, extraStamps: 3 } },
   album: {
     nightMetre: 3700, snowLap: 3,
+    // R7: the eleven hero ids a cover may remember (album save `heroes`), default spider
+    heroes: ['spider', 'kitty', 'gwen', 'miles', 'raimi', 'mcu', 'ironman', 'panther', 'batman', 'cap', 'hulk'],
     // issue, achievement ID, title, reward, goal, measured field, condition
     covers: [
       [1, 'firstRun', 'İLK KOŞU', 100, 1, 'runs', 'Bir koşuyu bitir'],

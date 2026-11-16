@@ -214,6 +214,7 @@ export const game = {
     state.runFinalized = true;
     this.result = finalizeRun({ id: state.runId, status, cause: state.deathCause,
       score: state.score, coins: state.coins, distance: state.distance, multiplierPeak: this.album?.peak || state.multiplier, missions, bestScore, course: state.course,
+      runsBefore: this.album?.runs || 0, skin: this.skin, covers: this.album?.covers?.() || [],
       missionState: this.runMissions?.state(), missionText: this.runMissions?.text });
     this.album?.commit(this.result);
     if (status === 'finished' && this.result.distance > bestDistanceM) emit('newDistanceRecord', { distance: this.result.distance });

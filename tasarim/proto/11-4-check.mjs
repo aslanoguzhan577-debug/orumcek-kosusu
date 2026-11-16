@@ -88,6 +88,10 @@ for(const name of names){
   if(name==='yutma'){
     for(now=0;now<=1500;now+=20){step();assert.equal(api.closing,now<1500,'Full closing ends at 1500 ms');assert.equal(document.querySelector('.closing-stage').dataset.beat,'B'+Math.min(5,api.beats.filter(t=>t<=now).length));}
     assert.equal(api.closeFrame,0,'Full closing leaves no frame');
+    // R2 bubble window and R5 glyph spans (mock: style/text only, no layout).
+    const bubble=document.querySelector('.close-bubble');
+    for(const [t,on] of [[639,'0'],[640,'1'],[700,'1'],[779,'1'],[780,'0']]){api.closeAt(t,false);assert.equal(bubble.style.opacity,on,'R2 bubble at '+t);}
+    api.closeAt(1230,false);assert.equal(document.querySelectorAll('.close-punch strong span').map(n=>n.textContent).join(''),'GULP!','R5 five glyphs');
   }
   const numberStart=now;
   for(;now<numberStart+1200&&frames.size;now+=100)step();
@@ -95,6 +99,9 @@ for(const name of names){
   assert.equal(api.covers.length,20);assert.equal(api.covers.reduce((s,c)=>s+c[1],0),4300);
   for(let n=1;n<=20;n++){const unlocked=api.coverArt(n),locked=api.coverArt(n,true);markupCheck(unlocked,'art '+n);markupCheck(locked,'locked '+n);assert.match(unlocked,new RegExp('data-issue="'+n+'"'));assert.match(locked,/HENÜZ BASILMADI/);assert.doesNotMatch(unlocked,/NaN|undefined|<img/);}
   assert(api.coverArt(1)!==api.coverArt(1),'Clip identifiers unique across duplicate views');
+  const R8={A:[1,5,9,16],B:[2,3,4,6,17,18],C:[8,12,13,20],D:[7,10,11,14,15,19]};
+  for(const [k,list] of Object.entries(R8))for(const n of list){assert.match(api.coverArt(n),new RegExp('data-composition="'+k+'"'),'R8 '+n);assert.match(api.coverArt(n,false,'hulk'),/data-hero="hulk"/,'R7 hero on cover '+n);assert.match(api.coverArt(n,true),/data-hero="generic"/,'R7 locked generic '+n);}
+  assert.equal(Object.keys(api.HEROES).length,11,'R7 eleven heroes');
   await document.querySelector('[data-landscape]').fire('click');assert(document.querySelector('#ui').classList.contains('landscape'));handlerChecks++;
   await document.querySelector('[data-motion]').fire('click');assert(document.querySelector('#ui').classList.contains('reduced'));handlerChecks++;
   if(name==='yutma'){
@@ -116,6 +123,14 @@ assert.equal(148+2,150);assert.equal(198036+1344,199380);
 assert.equal(768*432*4*2,2654208);assert(45962574+5154208<60000000);
 assert.equal(688+80+8+56+12,844);assert.equal(592+72+8+56+12,740);
 assert.equal(352+220+112+112+3*8,820);
+{ // D8: production src/cover-art.js draws exactly the prototype covers (clip ids, masthead name line and aria label normalised)
+  const game=await import(new URL('../../src/cover-art.js',base));const document=parse(await readFile(new URL('11-4-album.html',base),'utf8')),window={matchMedia:()=>({matches:false,addEventListener(){}}),addEventListener(){}};
+  const ctx=createContext({document,window,navigator:{},console:{assert:(x,m)=>assert(x,m),log(){},warn(){},error(){}},requestAnimationFrame:()=>0,cancelAnimationFrame(){},performance:{now:()=>0},setTimeout(){},clearTimeout(){}});
+  new Script(js).runInContext(ctx);const proto=ctx.window.stage114Fixture||window.stage114Fixture;
+  const norm=s=>s.replace(/cover-clip-\d+-\d+/g,'C').replace(/aria-label="[^"]*"/,'').replace(/<text x="18" y="51"[^>]*>[^<]*<\/text>/,'');
+  for(let n=1;n<=20;n++)for(const skin of ['spider','kitty','hulk','batman'])assert.equal(norm(game.coverArt(n,{skin,name:'Aslan'})),norm(proto.coverArt(n,false,skin)),'game cover = prototype cover #'+n+' '+skin);
+  for(let n=1;n<=20;n++)assert.equal(norm(game.coverArt(n,{locked:true})),norm(proto.coverArt(n,true)),'locked cover #'+n);
+}
 const tasks=await readFile(new URL('../11-4-gorevler.md',base),'utf8');
 assert.equal([...tasks.matchAll(/^## \d+ ·/gm)].length,12);
 const catalogue=await readFile(new URL('../11-4-kapaklar.md',base),'utf8');

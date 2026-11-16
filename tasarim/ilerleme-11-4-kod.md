@@ -1,5 +1,14 @@
 # 11.4 · Kod ilerlemesi
 
+<!-- KALAN -->
+**Kalan (opus-11-4, 16.11.2026):** 11.4 kod + öz denetim bitti, kapı yeşil. Açık: eksik-avi.md içindeki 8 NO ASSERT (tarayıcı/telefon ölçümü), sahip cihaz kontrolü, commit sahibin kararı.
+<!-- /KALAN -->
+
+## Kapı onarımı (opus-11-4, başlangıç)
+
+- Başlangıç kapısı kırmızıydı: test-ui-hud-qa 21/20/1. `11.4/2` testi eski `spidey.scores` anahtarının her bitişte büyümesini bekliyordu; Görev5 tasarım satırı «Eski key'e artık yazma/silme» ile çelişiyordu. `tools/test-ui-hud-qa.mjs` 11.4/2 testi artık aynı sayıları yeni arşivden (`getRecords().entries`, derin kopya) okur ve her bitişte eski anahtarın **bayt bayt değişmediğini** ayrıca assert eder (`old score key never written`). Sayılar (bir kayıt/bitiş, tekrar0, terk0) aynı, bir assert eklendi; gevşetme yok. Sonuç 21/21. **Sahip bakmalı:** 11.4 Görev2 assert'inin beklenen anahtarı Görev5 tasarım satırına göre değişti.
+- Eski iş artıkları `.task7-*.log` (8 dosya) ve `tools/.task7-debug.mjs` silindi.
+
 ## Görev 1
 
 Durum: Görev 1 tamamlandı; yedi kontrol ve değişen altı JS dosyasının sözdizimi kontrolü geçti. Önceki yarım çalışmanın altı dosyadaki değişiklikleri korunup tamamlandı; başka 11.4 görevine ait uygulama bulunmadı. Başlangıçta bu ilerleme dosyası yoktu. Git durumunu değiştiren komut kullanılmadı.
@@ -496,3 +505,132 @@ Yedi komut çalıştırıldı; son kaynak değişikliğinden sonra etkilenmiş t
 | git diff --check | SON_TASK7_DIFF |
 
 Mevcut test-skills MaxListenersExceededWarning (gameover) gizlenmedi/limit yükseltilmedi. Geçici task7 debug/log dosyaları sonuçlar buraya alındıktan sonra kaldırılır; rapor anında bu çalışmanın hiçbir test/server/background süreci açık bırakılmaz.
+## Görev 7 — tamamlama (opus-11-4, R2/R3/R5/R10)
+
+Durum: **tamam, kapı yeşil.** Önceki işçinin sequence/kamera/skip/snapshot kodu korundu; R-revizyonu eklendi ve iki görsel kusur düzeltildi.
+
+| Madde | Kod | Kanıt (assert) |
+|---|---|---|
+| R2 koza balonu 640–780, `finishedRunsBefore % 3`, 104×52 / 96×48, krem/ink4/−4°/Bangers24, pop .6→1.08→1, koza son tepesinin projeksiyonuna çapa, ekran içine kenetli, reduced 220–380 sabit | `src/death-closer.js:68` örnekleyici, `:125` havuz DOM (1 div + 1 svg + 1 b, yüklemede), `:223` metin, `:382` yerleşim; `src/album.js:203` `runs` köprüsü; `src/config.js:58` | `tools/test-skills.mjs` «11.4/R2 cry window …», «pop .6/1.08/1», «reduced still window», «never for other causes», `:5330` 12 neden × 3 viewport × 11 gerçek rig «cry inside screen» + ölçü + 780'de gizli, `:5335` 0/4/5 koşu → İMDAT!/YİNE Mİ?!/HOP HOP! |
+| R3 koza nabzı (580/640/700 + 30 ms'de xz 1.08, y .96) | `src/death-closer.js:65` (`pulseXZ/pulseY`), sanatta `src/death-art.js` dokunaç ve koza | «11.4/R3 xz1.08», «y.96», «reduced none» |
+| R5 harf harf pop (12 ms), havuz 6 span, reduced stagger yok | `src/death-closer.js:78`, `popAt` (`:30`), yerleşim `:378` civarı | «11.4/R5 glyph1 starts1212/peak/settles», «glyph4 peak 1248+40», «reduced no stagger», «six pooled glyphs», sözcük span'lardan «GULP!» |
+| R10 diğer 10 kapanış | Harf harf pop bütün D5 sözcüklerine (TAK!, KORNA!, …) uygulanır; yeni 3D parça 0 | aynı R5 assert'leri + mevcut «every D …» assert'leri |
+| Görsel düzeltme 1 (tarayıcıda görüldü) | Kapanış, kahraman ve Venom materyallerinde `depthTest=false` yapıyordu; ters kabuk outline mesh'leri kostümün üstüne çizilip kahramanı **simsiyah** gösteriyordu. Override kaldırıldı (`src/death-closer.js` constructor/afterRender/finish). Kamera C1 kahramanın arkasında, engeller kahramanın ötesinde kalır. | `:5438` «hero materials keep depth testing» (11 rig × 3 viewport) |
+| Görsel düzeltme 2 | Havada ölümde L ve koza yerde kalıyordu (kahraman 1,4 m yukarıda). `this.floor = this.box.min.y` (pozlanmış kahramanın tabanı), `src/death-closer.js:217`. | koza içerme assert'i gerçek pozla (`:5437`) |
+| Değişen 11.4 assert'i (R4) | Eski «tongue .22 at1079» → R4: 840'ta .22, 1000'de .22, 1040'ta .11, 1080'de 0 | `:5250` |
+
+Kararlar: balon çapası koza **son** tepesi (H+.30) — büyüyen kozaya bağlanınca göğüste kalıyordu. Nabız dokunaçlara da uygulanır (ilk çırpınma 580'de, koza 620'de başlar).
+
+## Görev 8 — yutma modelleri / havuz (opus-11-4)
+
+Durum: **tamam, kapı yeşil.** Yeni `src/death-art.js`, `src/main.js:225` yüklemede ve warmup'tan önce kurulur (`warmUp` sahnedeki gizli nesneleri de derler).
+
+- Parçalar `src/death-art.js:14` tablosu: goo 1, dokunaç 6, koza 1, çene 2 / diş 24, diş eti 2, gloss 4, göz 2, dil 1, salya 4 = **47**. Siyah birleşik mesh 168+6×248+352+24 = **2032**, renkli birleşik mesh 192+24+8+8+12+8 = **252**, toplam **2284**, 2 draw call, doku 0. Geometri tamponları 62 KB civarı (≤ .300 MB assert'li).
+- Yeniden kullanım: `TubeShape(16,8)` (`src/models/toon.js:477`) altı örnek; dokunaç toon reçetesi (`src/event-art.js:77`–`:81`, gloss #ffffff / sheen / rim #c4d0ff) aynı değerlerle tek materyal. Event'in 4 tüpü çalınmadı, outline mesh yok.
+- Spiral `src/death-art.js` update: θ=iπ/3+3πq, r=(.55−.10q)W, y=floor+.02H+.70Hq, tüp .10W→.035W; R3 nabzı hero ekseninde.
+- Koza: **sahip bakmalı** — elipsoit (küre) gerçek kahraman köşelerini içine alamıyordu (ölçüldü: 1.03–1.04). Koza süper-elips profili n=8 (`config cocoonPower`) ve tabanı yolun .05 m altında (`cocoonSink`); yarıçap/yükseklik tasarım formülü aynı (max(W,D)/2+.18, H+.30). Gerçek 11 rig + Iron Spider zırh modeli, 3 viewport, 759 ms pozunda **her vertex** koza içinde (`tools/test-skills.mjs:5437`).
+- Çeneler/dişler/diş eti/göz/dil kamera düzleminde (near+.15, frustum ×1.10), dünya koordinatına kamera matrisiyle yazılır. R4: diş boyları desenle, uç merkeze .30 taban eğik; dil 840–1000 .30W→.70W yalar, son iki segment 35°'ye kadar kıvrılır, **açıklığın %85'ini aşmaz** (aşınca üst çenenin üstüne boyanıyordu, tarayıcıda görüldü); göz .12→.07.
+- Ağız içi (#5c0a16→#1d0207, z=−.60) 47 parçalık listede ayrı parça değildi; **karar:** gloss quad 0/1 ağız içi arka planı olur (çeneyle merkezden büyür), 2/3 goo ve koza parlaması. Parça/üçgen sayısı değişmez.
+- Salya: tasarıma uygun DOM (alpha .65) — `src/death-closer.js:398` dört havuzlu path; mesh'teki 4 salya quad'ı bütçeye dahil, hep çökük.
+- Reduced: opak 3D parçalar cross-fade'in ortasında (%50) kesilerek görünür/gizlenir; DOM katmanları yumuşak solar. **Sahip bakmalı:** gerçek opaklık geçişi şeffaf materyal ister (sıralama riski), seçilmedi.
+- Gece hareketi yok: update içinde `new`/`clone`/dizi/nesne literal yok (kaynak assert'i); 100 tekrar aynı tamponları kullanır.
+
+| Görev 8 kabul | Kanıt |
+|---|---|
+| 47/2/2284, doku0, ≤.300MB | `tools/test-skills.mjs:5415`– «47 parts», «two merged meshes», «black2032», «colour252», «total2284», «geometry reserve» |
+| En kötü 148+2=150 / 198036+2284=200320 / 45962574 B | «worst 150 calls / 200320 tris», «worst triangles» (hesap; cihaz ölçümü değil) |
+| 11 rig + zırh koza içinde 760; Hulk 1.3765 en geniş, Kitty 1.7531 en yüksek (en küçük değil), spider 1.1092 | `:5437`, «Hulk width», «Kitty height», «spider small width» |
+| R4 dişler (üst/alt ters), uç eğimi, dil, salya DOM | «upper tooth height», «lower tooth reversed», «tip leans», «tongue tip still on the left half», «four DOM saliva ribbons», «saliva fades1120» |
+| Diğer nedenler acquire0 / draw0; 100 tekrar; reduced | «other causes acquire0/draw0», «100 replays reuse the same buffers», «pool intact», «reduced still shows» |
+| Yükleme/warmup sırası, ışık/doku/rAF yok | `tools/check-quality.mjs` son iki assert |
+
+Tarayıcı (yerel önizleme, kendi sekmem, localStorage yazımları sekmede yakalanıp kalıcı yazılmadı): 390×844'te 500 ms (sarılma) ve 730/950 ms görüldü; outline ve dil kusurları bu sırada bulunup düzeltildi. Önizleme paneli gizlenince sekme arka plana düştü ve kapanış (tasarım gereği) son sayfaya geçti; düzeltme sonrası 730/950 kareleri yeniden görülemedi. Gerçek telefon/GPU ölçümü yok.
+
+## Görev 9 — son sayfa (opus-11-4, R6)
+
+Durum: **tamam, kapı yeşil** (cihazda görülmedi).
+
+- Markup `index.html:247` `#scr-over` artık son sayfadır: başlık (`lp-owner` «{AD}'IN YENİ SAYISI», SON SAYFA!, KAPAK ALBÜMÜ 112/104×56), son kare (`lp-frame`: closer'ın 768×432 canvas'ı içine taşınır, `object-fit:cover` 50%/45%; hata/fallback etiketi «SON KARE ÇİZERDE KALDI.»), sebep sözcüğü, **R6 «GEĞİRK!»**, sebep anlatısı, 3 özet hücresi, rozetler, kapak bölmesi, hedef, BİR DAHA!/MENÜ/PAYLAŞ. Eski ID'ler (o-score, o-dist, o-coins, o-best, o-list, o-record, rekor arşivi, b-over-market «MARKETE GİT») gövdenin kaydırılan altında korunur.
+- CSS `ui.css:1179` (son sayfa bloğu): 390×844 satırları 206/80/88/124/56, 360×740 174/76/80/90/56, yatay 326 sol kare + sağ kaydırma 76/64/90, alt bar `minmax(0,1fr) 220 112 112`. Tarayıcıda ölçüldü (kendi sekmem, `getBoundingClientRect`): 390×844 başlık 12, kare 76/206, özet 290/80, rozet 378, kapak 474/124, hedef 606/56, CTA 688/80, alt 776/56; 360×740 tablo ile bire bir (76/174, 258/76, 342/80, 430/90, 528/56, 592/72, 672/56); 844×390 kare 12,76,326,222, hedef 12,314,352,56, CTA 372,306,220,72, menü 600, paylaş 720. GEĞİRK! merkezleri tasarım kutusunun merkezine 1 px içinde (üç viewport). Masaüstü emülasyonunda dikey kaydırma çubuğu sağ kolonu 15 px daraltır; telefonda kaplama çubuk.
+- JS `src/ui.js:798` `genitive` (ASLAN'IN/AYŞE'NİN/UMUT'UN/GÜL'ÜN), `:805` `paintLastPage` (varyant `result.runsBefore % 3`, kelime/kopya `DEATH_CAUSES`, GEĞİRK! yalnız venom/venomEvent, «SKOR · TEPE ×N», rozet başlangıç→son dolgusu 780/920/1060, «+N GÖREV», kapaklar: ilki büyük R7 çizimiyle, kalanlar 56 px pul + «+N KAPAK» → albüm), `:856` `openLastPage` (S=0 saati: sayaçlar 220–540/340–660/460–780 ease-out, `lastPagePanel` her hücre sonunda, `burp` 420, `coverSlap` 1120; reduced: sayılar anında, burp/coverSlap 100; aynı koşuya geri dönüşte `lp-settled`, animasyon/ses tekrar etmez). BİR DAHA! ilk kareden etkin.
+- Hedef önceliğine kapak dalı bağlandı: `src/album.js:222` `covers()` köprüsü + `src/game.js:217` → `chooseTarget` (önceki kodda kapak listesi hiç verilmiyordu, dal ölüydü). Liste kayda yazılmaz (`src/run-results.js:88`).
+- Ayar `src/config.js` `results.lastPage`.
+
+| Kabul | Assert |
+|---|---|
+| 12 neden kopya varyantı, sözcük, R6 yalnız Venom, tepe etiketi, hedef (iki yer), ≤3 rozet, kapaksız metin, özet satırı | `tools/test-ui-hud-qa.mjs:1040` (venom/venomEvent/train/bomb × runsBefore 0/4/5/2) |
+| Yerleşim satırları, CTA 80/72, bütün düğmeler ≥56 (kısa yatay 46 px kuralını ezer), R6 üç konum/renk/ölçü/zaman/reduced, benzersiz ID'ler, saat tablosu | aynı testin CSS/HTML assert'leri |
+| Masthead iyelik eki | aynı test, 8 isim |
+
+Kararlar: kapak pulu en çok 3; «+N KAPAK» albüme ilk ek kapağa kaydırarak gider. Reduced modda panel tıkırtısı çalınmaz (sayılar zaten anında). Son sayfa satırları sabit; kısa ekranda gövde kayar, CTA küçülmez.
+
+## Görev 10 — kapaklar ve mobil albüm (opus-11-4, R1/R7/R8)
+
+Durum: **tamam, kapı yeşil.**
+
+- `src/cover-art.js`: onaylı prototip reçetesinden (aynı koordinat ve kod) modül; R7 11 kahraman (token renkleri + ≤3 path ayırt edici şekil, krem hale), R8 A/B/C/D, başlık bandı taşmaz (#5). Her metin escape edilir; ad masthead'de «{AD} SUNAR». Prototipteki ad yerine parametre.
+- Albüm `index.html:302` `#scr-album` + native `<dialog id="cover-dialog">`; menüde yeni KAPAK ALBÜMÜ tile'ı (`index.html:186`), son sayfa başlığında düğme. JS `src/ui.js:884` `coverProgressText` (km tek ondalık, .0 gizli, «1.000 / 1.000 m», «2 / 3 tur»), `:894` `paintAlbum` (20 kart ilk açılışta bir kez, sonra yalnız boyanır), `:913` `openAlbum` (dönüş yeri menü/son sayfa; market albüme döner), `:919` `openCover` (KAHRAMAN: {AD}, Escape/backdrop/KAPAT, odak açana döner).
+- **R1 gerçek albümde:** `ui.css:1290` sabit satır 305/285/213, art 236/216/120. Tarayıcıda ölçüldü: 390×844 20/20 kart 305, art 236; 360×740 285/216; 844×390 4 kolon, 213/120 (90×120), satırlar binmiyor, dialog x84 w676.
+- **R7 kayıt:** `src/album.js:29` `heroes` whitelist (issue 1..20 → 11 id), `:75` `coverHero` (eksik/bozuk → spider), merge'de ilk kaydedilen kahraman kalır, yeni açılan kapak o anki `game.skin` (koşuda giyilen, menüde seçili); eski kayıt bütün açık kapaklarıyla yüklenir.
+
+| Kabul | Assert |
+|---|---|
+| İlerleme metinleri, R7 whitelist/default/merge/menü anı kahramanı, eski kayıt | `tools/test-ui-hud-qa.mjs:1081` |
+| 20 kapak × kahraman/kilitli jenerik, R8 atama, `</text><script>` adı düğüm üretmez, bilinmeyen kahraman → spider | aynı test |
+| 20 aç/kapa sonrası 20 kart, detay KAHRAMAN satırı ve başlık | aynı test |
+| R1 sabit satır CSS'i üç viewport, metin ≥12, düğme ≥56 | aynı test (+ tarayıcı ölçümü yukarıda) |
+| Prototip: R8 atama, R7 11 kahraman, kilitli jenerik | `tasarim/proto/11-4-check.mjs` |
+
+## Görev 11 — günlük panel, sonuç ve paylaşım (opus-11-4, R9)
+
+Durum: **tamam, kapı yeşil.**
+
+- Menüde yeni satır: KAPAK ALBÜMÜ + sarı GÜNÜN PARKURU sticker'ı (−3°, ≥56 px, «{gün} {AY} · AYNI YOL!»), `index.html` menu-tiles.
+- `#scr-daily` = **R9 Daily Bugle ön sayfası**: masthead «DAILY BUGLE» (çift çizgi), kırmızı manşet GÜNÜN PARKURU, «16 KASIM 2026 · PARKUR v1», alt manşet `HEADLINES.generic[gün % 10]` ({N} oyuncu adı), BUGÜNÜN SKORU (TEPE ×N) / BUGÜNÜN MESAFESİ, kişisel güç açıklaması, BUGÜNÜ KOŞ! 80 px (yatay 72), GERİ 56 px. CSS `ui.css` sonu «günlük panel» bloğu.
+- `src/ui.js`: `bugleHeadline`, `writtenDay`, `dottedDay`, `dailyShareText`, `openDaily`, `startDaily` (mevcut ad doğrulaması), `startRun` günlük koşudan sonra BİR DAHA!'yı günlük tutar (tarih tıklama anında; gece yarısından sonra yeni gün), menü OYNA normal. Son sayfa günlük koşuda «GÜNÜN PARKURU!» + «{AD}'IN SAYISI · 15.11.2026 · PARKUR v1»; gün değiştiyse hedef kutusunda «YENİ GÜN, YENİ PARKUR · 16.11.2026».
+- Paylaş `shareRun`: günlükte tam 5 satır (ad 12 karakter, kontrol karakteri yok), native share → clipboard → görünür salt okunur metin + METNİ SEÇ 56 px + «KOPYALAMAK İÇİN BASILI TUT»; AbortError sessiz; mesajlar «METİN KOPYALANDI!» / «PAYLAŞIM AÇILMADI. METNİ KOPYALAYABİLİRSİN.» polite, 2500 ms. Normal koşu eski tek satır metni aynı zincirle paylaşır. Kullanılmayan `copyText`/`shareScore` silindi; `cleanName` artık kontrol karakterlerini de temizler.
+
+| Kabul | Assert |
+|---|---|
+| R9 alt manşet gün%10, {N}, tarih yazıyla (artık gün dahil) | `tools/test-ui-hud-qa.mjs` «11.4/11» |
+| BUGÜNÜ KOŞ! günlük, BİR DAHA! günlük kalır, menü OYNA normal; son sayfa günlük başlığı | aynı |
+| Tam 5 satır, ad temizliği, native başarı clip0, Abort sessiz, red→clipboard, yok→clipboard, clipboard red→görünür seçili metin | aynı |
+| 80/72 ve 56 px, masthead/sticker CSS | aynı |
+| #19 ilk günlük ölümde, menü terki 0 | önceki `test-skills` görev3/5 assert'leri |
+
+## Görev 12 — ses, bütçe, harita (opus-11-4)
+
+Durum: **kod ve hesap tamam; telefon kapısı SAHİP CİHAZ KONTROLÜ BEKLİYOR.**
+
+- `src/audio.js:154` `closerSound` (izlenen sesler, düşük kazançlı tekrar kullanım), `:516`– tarifler: venomLunge (venomNear, 1,5 s içinde ikinci kez yok), venomGoo noise lowpass 450→150 140 ms .10, venomWrap noise bandpass 600→220 220 ms .08, jawSnap crash tarifi ×.30 ve 60 ms zarf, gulp sine 120→48 160 ms .18 + noise 80 ms .04, horn square 440→330 120 ms .08, tap sine 300→160 80 ms .08, fall sine 400→100 240 ms .08, ding = land ×.5; son sayfa: lastPagePanel tık (min aralık 100 ms), **burp sine 95→60 140 ms .10 (R6)**, coverSlap kâğıt tokadı + C5/E5/G5 80 ms .10, taze newRecord varken fanfar 240 ms kayar. `deathCloseCancel` havadaki kapanış seslerini durdurur. Mute/pause/gizli mevcut `play` kapısından geçer.
+- Bütçe (hesap): 148+2=150 çağrı, 198036+2284=200320 üçgen, 45962574 B doku (ek 0) — `tools/test-skills.mjs` görev8 assert'leri; geometri tamponu ≤.300 MB.
+- `tasarim/HARITA.md`: closer satırı ve iki ses satırı güncellendi, «18 11.4 addendum» eklendi.
+
+| Kabul | Assert |
+|---|---|
+| Her yeni ses tarifi (ramp hedefi + kaynak sayıları), tek ses/beat, mute 12 kanca, iptal 0 ses, coverSlap notaları ve record sonrası 240 ms, panel aralığı | `tools/test-audio.mjs` 11.4 bloğu |
+| Atlama 1200 öncesi gulp0 | `tools/test-skills.mjs` «cancelled remaining audio hooks» |
+| 100 tekrar tampon/mesh büyümesi 0 | görev8 assert'leri |
+
+Açık: gerçek iPhone'da 20 dakika ısı/bellek, GPU snapshot süresi, 11 kahraman × 3 ekranın görsel onayı yapılmadı (önizleme paneli gizli olduğundan oyun içi kapanış kareleri düzeltmeden sonra yeniden görülemedi; yerleşimler ölçüldü).
+
+## Eksik avı (opus-11-4)
+
+Tablo: `tasarim/11-4-eksik-avi.md` (A1–E8 + R1–R10, 69 madde). Önce OK 56 / WRONG 1 / MISSING 0 / NO ASSERT 12; sonra OK 61 / NO ASSERT 8 (C4, C6, C10, C11 kısmı, C12, D2, D7, E8 — hepsi tarayıcı/telefon ölçümü veya ekran akışı ister; önizleme sunucusu denetim sırasında kapandı).
+Bu turda düzeltilen: kapak hedef dalı (C9, ölüydü), BİR DAHA! hızlı çift dokunuşla ikinci koşu (`src/ui.js` startRun/startDaily), oyun kapakları = prototip kapakları eşlik kontrolü (`tasarim/proto/11-4-check.mjs`), detay dialog ölçü, gece yarısı satırı, ek bütçe assert'leri.
+
+### Son kapı (opus-11-4)
+
+| Kontrol | Son satır |
+|---|---|
+| test-skills | OK 3041587 checks |
+| test-ui-hud-qa | Total: 24 \| Passed: 24 \| Failed: 0 |
+| test-hero-specials-qa | Success Rate: 100.0% |
+| test-qa-deep-audit | >>> ALL 4 CRITICAL QA DOMAINS PASSED WITH 100% SUCCESS <<< |
+| check-quality | OK: death close single-pass snapshot / single clock / preallocated canvas / 47-part 2-mesh gulp pool prewarmed |
+| check-patterns | OK: every seed has a passable route; reaction margin >= 0.4 s everywhere. |
+| test-audio | OK: audio lifecycle, stingers and simulated 20-minute soak (8 cores, peak music 38) |
+| node --check | src/*.js, tools/*.mjs, tasarim/proto/*.mjs temiz |
+| proto 11-4 / 11-2 | OK — 4 pages … / OK — 6 pages … |
+
+Git durumu değiştirilmedi (commit/push yok). Gerçek telefon/GPU: SAHİP CİHAZ KONTROLÜ BEKLİYOR.

@@ -16,6 +16,7 @@ globalThis.document = { createElement: () => deathImportCanvas() };
 const deathModelModules = await Promise.all(['spiderman', 'hellokitty', 'gwen', 'miles', 'raimi', 'mcu', 'ironman', 'panther', 'batman', 'cap', 'hulk', 'ironspider']
   .map(name => import(`../src/models/${name}.js`)));
 const { rigOf: deathRigOf } = await import('../src/vfxCore.js');
+const { DeathArt: RealDeathArt, DEATH_ART_PARTS } = await import('../src/death-art.js');
 globalThis.document = deathImportDocument;
 import { SLOT, buildSlots, bugleDeck, heroSlot, recordPassed } from '../src/bugle-logic.js';
 
@@ -5245,7 +5246,26 @@ await import('./test-audio.mjs');
   for (const start of [580,640,700]) { ok(Math.abs(at(start).shake)<1e-12,'11.4/7 shake phase starts0'); ok(Math.abs(at(start+60).shake)<1e-12,'11.4/7 shake phase ends0'); ok(Math.abs(at(start+15).arm-25*Math.PI/180)<1e-12,'11.4/7 shoulder25 degrees'); }
   eq(at(780).jawGap,.65,'11.4/7 jaw open'); eq(at(1080).jawGap,.10,'11.4/7 jaw .10 at1080'); eq(at(1200).jawGap,0,'11.4/7 jaw sealed1200');
   eq(at(1080).iris,.75,'11.4/7 iris diagonal .75'); eq(at(1200).black,1,'11.4/7 full black1200'); eq(at(1120).salivaOpacity,0,'11.4/7 saliva fade1120');
-  eq(at(1079).tongue,.22,'11.4/7 tongue.22H'); eq(at(1080).tongue,0,'11.4/7 retract1080');
+  // R4 (design R section) replaces the old "out until 1080" tongue: out by 840, licks, back by 1080.
+  eq(at(780).tongue,0,'11.4/R4 tongue starts in the jaw'); eq(at(840).tongue,.22,'11.4/R4 tongue.22H by840'); eq(at(1000).tongue,.22,'11.4/R4 tongue out while licking');
+  ok(Math.abs(at(1040).tongue-.11)<1e-12,'11.4/R4 tongue half back at1040'); eq(at(1080).tongue,0,'11.4/R4 retract1080');
+  eq(at(840).tongueX,.30,'11.4/R4 lick from .30W'); ok(Math.abs(at(920).tongueX-.5)<1e-12,'11.4/R4 lick mid'); eq(at(1000).tongueX,.70,'11.4/R4 lick to .70W');
+  ok(Math.abs(at(920).tongueRise-.04)<1e-12,'11.4/R4 lick rise .04H'); ok(Math.abs(at(920).tongueCurl-35*Math.PI/180)<1e-12,'11.4/R4 curl35');
+  eq(at(1000).eyeHeight,.12,'11.4/R4 eyes open1000'); eq(at(1080).eyeHeight,.07,'11.4/R4 squint .07 at1080'); eq(at(1080,true).eyeHeight,.12,'11.4/R4 reduced no squint');
+  assert.deepEqual(C.toothPattern,[1,.62,.86,.5,.92,.7,1,.58,.88,.66,.95,.54],'11.4/R4 tooth pattern');checks++;eq(C.toothLean,.30,'11.4/R4 tip lean');
+  // R3 living cocoon
+  for(const s of [580,640,700]){eq(at(s).pulseXZ,1,'11.4/R3 pulse starts1');ok(Math.abs(at(s+30).pulseXZ-1.08)<1e-12,'11.4/R3 xz1.08');ok(Math.abs(at(s+30).pulseY-.96)<1e-12,'11.4/R3 y.96');}
+  eq(at(579).pulseXZ,1,'11.4/R3 before struggle');eq(at(760).pulseXZ,1,'11.4/R3 after struggle');eq(at(610,true).pulseXZ,1,'11.4/R3 reduced none');
+  // R2 cry bubble window and pop
+  for(const [t,v] of [[639,0],[640,1],[779,1],[780,0]])eq(at(t).cry,v,'11.4/R2 cry window '+t);
+  eq(at(640).cryScale,.6,'11.4/R2 pop .6');eq(at(680).cryScale,1.08,'11.4/R2 pop1.08');eq(at(700).cryScale,1,'11.4/R2 pop1');
+  for(const [t,v] of [[219,0],[220,1],[379,1],[380,0]])eq(at(t,true).cry,v,'11.4/R2 reduced still window '+t);eq(at(300,true).cryScale,1,'11.4/R2 reduced no pop');
+  eq(sampleDeathClose({},700,false,false,1,1).cry,0,'11.4/R2 never for other causes');
+  assert.deepEqual(C.cries,['İMDAT!','YİNE Mİ?!','HOP HOP!'],'11.4/R2 cries');checks++;
+  // R5 per-glyph stagger
+  eq(at(1212).glyphScales[1],.78,'11.4/R5 glyph1 starts1212');eq(at(1252).glyphScales[1],1.04,'11.4/R5 glyph1 peak');eq(at(1272).glyphScales[1],1,'11.4/R5 glyph1 settles');
+  eq(at(1288).glyphScales[4],1.04,'11.4/R5 glyph4 peak 1248+40');eq(at(1308).glyphScales[4],1,'11.4/R5 glyph4 settles');
+  ok(at(1220,true).glyphScales.every(v=>v===1),'11.4/R5 reduced no stagger');
   eq(at(1200).wordScale,.78,'11.4/7 pop .78'); eq(at(1240).wordScale,1.04,'11.4/7 pop1.04'); eq(at(1260).wordScale,1,'11.4/7 pop ends60');
   eq(at(1380).wordOpacity,1,'11.4/7 hold120'); eq(at(1440).wordOpacity,.5,'11.4/7 fade120linear');
   eq(at(1290).wordShake,0,'11.4/7 word shake ends90'); eq(at(620,true).wordOpacity,1,'11.4/7 reduced fade60'); eq(at(700,true).wordOpacity,1,'11.4/7 reduced hold80'); eq(at(750,true).wordOpacity,.5,'11.4/7 reduced fade100');
@@ -5307,9 +5327,12 @@ await import('./test-audio.mjs');
       camera.updateMatrixWorld(true);const bounds=closer.box;
       for(let i=0;i<8;i++){const corner=new REAL_THREE.Vector3(i&1?bounds.max.x:bounds.min.x,i&2?bounds.max.y:bounds.min.y,i&4?bounds.max.z:bounds.min.z).project(camera);ok(Math.abs(corner.x)<=.84&&Math.abs(corner.y)<=.84,`11.4/7 projected bounds ${cause}/${index}/${w} ${corner.x},${corner.y}`);}
       const center=closer.L.clone().project(camera);ok(Math.abs(center.x)<1e-12&&Math.abs(center.y)<1e-12,'11.4/7 L centered');
+      tick(700);eq(closer.overlay.cry.style.opacity,'1','11.4/R2 cry visible700');ok(closer.cryLeft>=12&&closer.cryTop>=12&&closer.cryLeft+closer.cryW<=w-12&&closer.cryTop+closer.cryH<=h-12,`11.4/R2 cry inside screen ${index}/${w}x${h}`);
+      eq(closer.cryW,w<=360?96:104,'11.4/R2 cry width');eq(closer.cryH,w<=360?48:52,'11.4/R2 cry height');tick(780);eq(closer.overlay.cry.style.opacity,'0','11.4/R2 hidden at jaws780');
     }else{eq(camera.fov,savedPose.fov,'11.4/7 D camera F0');eq(closer.overlay.gag.filter(n=>Number(n.attrs.opacity)>0).length,C.gags[cause][8],'11.4/7 each D gag part count');}
     tick(1500);restored();
   }
+  for(const [runs,cry] of [[0,'İMDAT!'],[4,'YİNE Mİ?!'],[5,'HOP HOP!']]){g.album={runs,peak:0,commit(){}};begin();eq(closer.overlay.cryText.textContent,cry,'11.4/R2 cry = finishedRunsBefore%3');capture();tick(1500);restored();}g.album=null;
   begin();capture();const canvasCount=canvases;for(let i=0;i<17;i++)closer.resize(i%2?844:360,i%2?390:740);eq(canvases,canvasCount,'11.4/7 17resize canvas1');eq(copies,beforeCopies+1,'11.4/7 resize never recaptures');tick(1500);restored();
   slow=true;begin();capture();ok(closer.slowCopy,'11.4/7 >8ms selects512 next capture');tick(1500);slow=false;
   begin();capture();eq(closer.snapshot.width,512,'11.4/7 slow fallback512');eq(closer.snapshot.height,288,'11.4/7 slow fallback288');tick(1500);
@@ -5359,7 +5382,7 @@ await import('./test-audio.mjs');
     begin('venom',false,0,w,h);capture();tick(1200);
     eq(closer.overlay.word.style.fontSize,`${font}px`,'11.4/7 viewport font');eq(closer.overlay.word.style.width,`${ww}px`,'11.4/7 viewport word width');eq(closer.overlay.word.style.height,`${wh}px`,'11.4/7 viewport word height');
     eq(closer.overlay.punch.style.width,`${sw}px`,'11.4/7 viewport star width');eq(closer.overlay.punch.style.height,`${sh}px`,'11.4/7 viewport star height');
-    const points=closer.overlay.punch.children[0].attrs.points.trim().split(' ');eq(points.length,40,'11.4/7 twenty outer star tips');eq(closer.overlay.word.textContent,'GULP!','11.4/7 Venom word');tick(1500);restored();
+    const points=closer.overlay.punch.children[0].attrs.points.trim().split(' ');eq(points.length,40,'11.4/7 twenty outer star tips');eq(closer.overlay.glyphs.map(n=>n.textContent).join(''),'GULP!','11.4/7 Venom word, R5 one glyph per span');eq(closer.overlay.glyphs.length,6,'11.4/R5 six pooled glyphs');tick(1500);restored();
   }
   chaser.mode='away';
   begin('train',false,0,390,844,()=>RealChaser.prototype.catchPlayer.call(chaser,'train'));capture();eq(chaser.mode,'away','11.4/7 installed closer bypasses legacy catch/lunge/caught');tick(1500);restored();
@@ -5387,7 +5410,49 @@ await import('./test-audio.mjs');
   const specials=source('powerups/hero-specials');ok(/update\(dt\) \{\s*if \(game.state.runClosing\) return;\s*updateVfx/.test(specials),'11.4/7 guard BEFORE scale/FOV');
   const main=source('main');eq((main.match(/setAnimationLoop\(/g)||[]).length,1,'11.4/7 single main loop');ok(!source('death-closer').includes('requestAnimationFrame('),'11.4/7 no closer rAF');
   ok(source('ui').includes('(game.deathCloser ? 0 : OVER_DELAY_MS)'),'11.4/7 legacy750 delay0 in production');
-  console.log('11.4 task7: 12 causes x 3 viewports x 11 REAL rigs; exact clock/skip/normal-copy/restore/100 replay passed (art pool is an adapter double; task8 pending)');
+  console.log('11.4 task7: 12 causes x 3 viewports x 11 REAL rigs; exact clock/skip/normal-copy/restore/100 replay passed');
+
+  // ---------- 11.4 task 8: the REAL 47-part pool replaces the adapter double ----------
+  const DeathArt = RealDeathArt;
+  const scene8 = new REAL_THREE.Scene(), realArt = g.deathArt = new DeathArt(scene8);
+  assert.deepEqual(DEATH_ART_PARTS,{goo:1,tendrils:6,cocoon:1,jaws:2,teeth:24,gums:2,gloss:4,eyes:2,tongue:1,saliva:4},'11.4/8 part table');checks++;
+  eq(realArt.parts,47,'11.4/8 47 parts');eq(scene8.children.length,2,'11.4/8 two merged meshes');eq(realArt.black.triangles,2032,'11.4/8 black2032');eq(realArt.colour.triangles,252,'11.4/8 colour252');eq(realArt.triangles,2284,'11.4/8 total2284');
+  ok(realArt.bytes<=300000,'11.4/8 geometry reserve <= .300 MB: '+realArt.bytes);eq(realArt.colourMaterial.map,null,'11.4/8 texture0');
+  ok(realArt.blackMaterial.isMaterual!==undefined||realArt.blackMaterial.isMaterial,'11.4/8 toon material');eq(realArt.colourMaterial.vertexColors,true,'11.4/8 one vertex-colour material');
+  // Worst point: today's bound + 2 calls / 2284 triangles / 0 texture bytes.
+  ok(148+scene8.children.length<=150&&198036+realArt.triangles<=250000&&45962574+0<=60000000,'11.4/8 worst 150 calls / 200320 tris / 45962574 B');eq(198036+realArt.triangles,200320,'11.4/8 worst triangles');ok(scene8.children.length<=12&&realArt.triangles<=15000&&realArt.colourMaterial.map===null,'11.4/8 added <= 12 calls / 15000 triangles / 0 of 1 MB texture');
+  const updateSource=readFileSync(new URL('../src/death-art.js',import.meta.url),'utf8');const upd=updateSource.slice(updateSource.indexOf('  update(p, camera) {'));
+  ok(!/\bnew\b|\.clone\(|\[\]|\{\s*\}/.test(upd.replace(/\/\/.*$/gm,'')),'11.4/8 update allocates nothing (no new/clone/array/object literals)');
+  const arrays=[realArt.black.geometry.attributes.position.array,realArt.colour.geometry.attributes.position.array,realArt.black.geometry.index.array];
+  const hulk=10,kitty=1,boxes=[];
+  // 11 rigs x 3 viewports: cocoon at 759 ms contains every real vertex (swept arms, root yaw/x) of the posed model.
+  const tmp=new REAL_THREE.Vector3(),depth0=new Map();
+  for(const m of models)m.root.traverse(n=>{if(n.isMesh)for(const mat of [].concat(n.material))depth0.set(mat,mat.depthTest);});
+  for(const [w,h] of [[390,844],[360,740],[844,390]])for(let index=0;index<(w===390?12:11);index++){ // 12 = Iron Spider armour model
+    begin('venom',false,index,w,h);capture();eq(realArt.active,47,'11.4/8 acquire all47');eq(realArt.visibleMeshes,2,'11.4/8 two meshes visible');
+    tick(759);const p8=closer.pose,rr=p8.cocoonRadius*p8.pulseXZ,half=(p8.cocoonHeight+C.cocoonSink)/2*p8.pulseY,base8=p8.floor-C.cocoonSink;
+    player.model.root.updateMatrixWorld(true);let worst=0,dbgR=0,dbgY=0;
+    player.model.root.traverse(n=>{if(!n.isMesh||!n.visible||!n.geometry.attributes.position)return;const a=n.geometry.attributes.position;for(let i=0;i<a.count;i++){tmp.fromBufferAttribute(a,i).applyMatrix4(n.matrixWorld);
+      const r=Math.hypot(tmp.x-p8.heroX,tmp.z-p8.heroZ)/rr,y=(tmp.y-base8-half)/half;worst=Math.max(worst,r**C.cocoonPower+y**C.cocoonPower);dbgR=Math.max(dbgR,r);dbgY=Math.max(dbgY,Math.abs(y));}});
+    ok(worst<=1,`11.4/8 every vertex of rig ${index} inside the cocoon at759 (${worst.toFixed(3)} r${dbgR.toFixed(3)} y${dbgY.toFixed(3)} rr${rr.toFixed(3)} half${half.toFixed(3)})`);if(w===390)boxes[index]=[closer.W,closer.H];
+    ok([...depth0].every(([mat,v])=>mat.depthTest===v),'11.4/8 hero materials keep depth testing (outline hulls never cover the suit)');
+    tick(900);camera.updateMatrixWorld(true);
+    // R4: projected tooth tips follow the pattern and lean to the centre.
+    const pos=realArt.colour.geometry.attributes.position,tip=k=>tmp.fromBufferAttribute(pos,realArt.colour.ranges[k].start+2).project(camera),base=k=>tmp.fromBufferAttribute(pos,realArt.colour.ranges[k].start).project(camera);
+    const edgeY=base(0).y;for(let j=0;j<12;j++){const t=tip(j);ok(Math.abs((edgeY-t.y)/2-.10*C.toothPattern[j])<1e-6,'11.4/R4 upper tooth height '+j);const cx=(j+.5)/12*2-1;ok(Math.sign(t.x-cx)===Math.sign(-cx)||Math.abs(cx)<1e-9,'11.4/R4 tip leans to centre '+j);}
+    const lowEdge=base(12).y;for(let j=0;j<12;j++)ok(Math.abs((tip(12+j).y-lowEdge)/2-.10*C.toothPattern[11-j])<1e-6,'11.4/R4 lower tooth reversed '+j);
+    ok(closer.overlay.saliva.every((n,i)=>n.attrs.opacity==='0.65'&&n.attrs.stroke==='#c4d0ff'&&n.attrs.d.startsWith('M'+C.salivaX[i]*w+' ')),'11.4/8 four DOM saliva ribbons .65 at .2/.4/.6/.8');
+    const tongueTip=tmp.fromBufferAttribute(pos,realArt.colour.ranges[32].start+12).project(camera);ok(tongueTip.x<0,'11.4/R4 tongue tip still on the left half at900 (sweeps .30->.70)');
+    tick(1120);ok(closer.overlay.saliva.every(n=>n.attrs.opacity==='0'),'11.4/8 saliva fades1120');
+    tick(1500);restored();eq(realArt.available,47,'11.4/8 all47 returned');eq(realArt.visibleMeshes,0,'11.4/8 visibleMeshes0');ok(scene8.children.every(m=>!m.visible),'11.4/8 meshes hidden after close');
+  }
+  ok(Math.abs(boxes[hulk][0]-1.3765)<1e-3,'11.4/8 Hulk width1.3765 (widest) '+boxes[hulk][0]);ok(Math.abs(boxes[kitty][1]-1.7531)<1e-3,'11.4/8 Kitty height1.7531 (tallest, NOT smallest) '+boxes[kitty][1]);ok(Math.abs(boxes[0][0]-1.1092)<1e-3,'11.4/8 spider small width1.1092');
+  for(const cause of ['train','bomb','gap']){begin(cause);capture();tick(700);eq(realArt.active,0,'11.4/8 other causes acquire0');eq(realArt.visibleMeshes,0,'11.4/8 other causes draw0');tick(1500);restored();}
+  for(let i=0;i<100;i++){begin(i%2?'venomEvent':'venom',i%3===0);capture();tick(i%5===0?300:1500);if(closer.active)closer.finish();restored();}
+  ok(arrays[0]===realArt.black.geometry.attributes.position.array&&arrays[1]===realArt.colour.geometry.attributes.position.array&&arrays[2]===realArt.black.geometry.index.array,'11.4/8 100 replays reuse the same buffers');
+  eq(scene8.children.length,2,'11.4/8 100 replays add no mesh');eq(realArt.available,47,'11.4/8 pool intact after 100');
+  begin('venom',true);capture();tick(300);ok(realArt.black.geometry.attributes.position.array.some(v=>v!==0),'11.4/8 reduced still shows wrap/goo');tick(800);restored();
+  console.log('11.4 task8: real 47-part / 2-mesh / 2284-triangle pool, 11 rigs x 3 viewports cocoon containment, R4 grin, 100 replays passed');
 }
 
 console.log(`OK ${checks} checks`);

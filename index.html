@@ -183,6 +183,8 @@
           <div class="menu-tiles">
             <button id="b-skin" class="btn tile blue" type="button"><svg class="svg-ico" aria-hidden="true"><use href="#i-spider"/></svg>KARAKTER</button>
             <button id="b-market" class="btn tile ghost" type="button"><i class="coin-ico" aria-hidden="true"></i>MARKET</button>
+            <button id="b-album" class="btn tile album-tile" type="button"><svg class="svg-ico" aria-hidden="true"><use href="#i-spider"/></svg>KAPAK ALBÜMÜ</button>
+            <button id="b-daily" class="btn tile daily-tile" type="button">GÜNÜN PARKURU<small>1 OCAK · AYNI YOL!</small></button>
             <button id="b-help" class="btn tile blue wide" type="button"><svg class="svg-ico" aria-hidden="true"><use href="#i-arrow"/></svg>NASIL OYNANIR?</button>
           </div>
         </div>
@@ -242,25 +244,45 @@
       </div>
     </section>
 
-    <!-- Oyun sonu -->
-    <section id="scr-over" class="screen dim" hidden>
-      <div class="stack over">
-        <h2 class="title burst">OYUN BİTTİ!</h2>
-        <div class="card over-card">
-          <div class="o-main">
-            <div class="o-score">
-              <span class="lbl">SKOR</span>
-              <b id="o-score">0</b>
-              <span class="badge" id="o-record" hidden>YENİ REKOR!</span>
-            </div>
-            <div class="o-stats">
-              <div><i class="coin-ico"></i><b id="o-coins">0</b><span>altın</span></div>
-              <div><b id="o-dist">0</b><span>metre</span></div>
-              <div><b id="o-best">0</b><span>en iyi</span></div>
-            </div>
-          </div>
-          <div class="o-board">
-            <h3>EN İYİ 5</h3>
+    <!-- Oyun sonu: 11.4 son sayfa (BİR DAHA! ilk kareden etkin; animasyonlar hiçbir düğmeyi beklemez) -->
+    <section id="scr-over" class="screen last-page-screen" hidden>
+      <div class="last-page" id="last-page" aria-labelledby="lp-heading">
+        <header class="lp-head">
+          <div class="lp-titles"><p class="lp-eyebrow" id="lp-owner">OYUNCUNUN YENİ SAYISI</p><h2 class="lp-title" id="lp-heading">SON SAYFA!</h2></div>
+          <button id="b-over-album" class="btn yellow lp-album" type="button">KAPAK ALBÜMÜ</button>
+        </header>
+        <div class="lp-body" id="lp-body">
+          <section class="lp-frame" id="lp-frame" aria-label="Son kare">
+            <span class="lp-label" id="lp-label">SON KARE</span>
+            <b class="lp-word" id="lp-word" aria-hidden="true">PAT!</b>
+            <b class="lp-burp" id="lp-burp" aria-hidden="true" hidden>GEĞİRK!</b>
+            <p class="lp-cause" id="lp-cause"></p>
+          </section>
+          <section class="lp-stats" id="lp-stats">
+            <div class="lp-stat"><span class="lbl" id="lp-score-label">SKOR</span><b id="o-score">0</b><span class="badge" id="o-record" hidden>YENİ REKOR!</span></div>
+            <div class="lp-stat"><span class="lbl">MESAFE · m</span><b id="o-dist">0</b></div>
+            <div class="lp-stat"><span class="lbl">KOŞU ALTINI</span><b id="o-coins">0</b></div>
+          </section>
+          <section class="lp-badges" id="lp-badges">
+            <p class="lp-eyebrow" id="lp-badges-title">BU SAYIDA İLERLEDİN!</p>
+            <div class="lp-badge-row" id="lp-badge-row"></div>
+            <details class="lp-more" id="lp-more" hidden><summary id="lp-more-title">+0 GÖREV</summary><div id="lp-more-list"></div></details>
+          </section>
+          <section class="lp-cover" id="lp-cover">
+            <div class="lp-mini" id="lp-mini" aria-hidden="true"></div>
+            <div class="lp-cover-text"><h3 id="lp-cover-title">BU SAYI DA ALBÜME GİRDİ.</h3><p id="lp-cover-reward">ALBÜM: 0 / 20 KAPAK</p></div>
+            <span class="lp-seal" id="lp-seal" hidden>YENİ SAYI!</span>
+            <div class="lp-extra" id="lp-extra" hidden></div>
+          </section>
+          <p class="lp-target" id="lp-target"></p>
+          <section class="share-fallback" id="share-fallback" hidden>
+            <label for="share-text" class="lp-eyebrow">PAYLAŞIM METNİ</label>
+            <textarea id="share-text" readonly rows="6" aria-label="Paylaşılacak koşu metni"></textarea>
+            <button id="b-share-select" class="btn blue" type="button">METNİ SEÇ</button>
+            <p>KOPYALAMAK İÇİN BASILI TUT</p>
+          </section>
+          <section class="lp-records">
+            <div class="lp-best">EN İYİ <b id="o-best">0</b></div>
             <ol class="top5" id="o-list"></ol>
             <p id="o-distance-best" class="record-status"></p>
             <p id="o-record-status" class="record-status" role="status"></p>
@@ -270,17 +292,63 @@
               <textarea id="record-export" readonly aria-label="Bütün rekor arşivi"></textarea>
               <button id="b-record-select" class="btn blue" type="button">METNİ SEÇ</button>
             </details>
-          </div>
+            <button id="b-over-market" class="btn blue" type="button">MARKETE GİT</button>
+          </section>
         </div>
-        <div class="btns">
-          <button id="b-again" class="btn big" type="button">TEKRAR OYNA</button>
-          <div class="row">
-            <button id="b-over-market" class="btn small blue" type="button">MARKET</button>
-            <button id="b-share" class="btn small yellow" type="button">SKORU PAYLAŞ</button>
-            <button id="b-over-menu" class="btn small ghost" type="button">ANA MENÜ</button>
-          </div>
-        </div>
+        <footer class="lp-actions">
+          <p class="lp-target lp-target-land" id="lp-target-land" aria-hidden="true"></p>
+          <button id="b-again" class="btn big lp-again" type="button">BİR DAHA!</button>
+          <button id="b-over-menu" class="btn cream lp-menu" type="button">MENÜ</button>
+          <button id="b-share" class="btn yellow lp-share" type="button">PAYLAŞ</button>
+        </footer>
+        <p id="lp-status" class="sr-only" role="status" aria-live="polite"></p>
       </div>
+    </section>
+
+<!-- 11.4 günlük parkur ön paneli (R9: Daily Bugle ön sayfası) -->
+    <section id="scr-daily" class="screen daily-screen" hidden>
+      <div class="daily-page">
+        <article class="bugle-page" aria-labelledby="dl-head">
+          <p class="bugle-mast">DAILY BUGLE</p>
+          <h2 class="bugle-head" id="dl-head" tabindex="-1">GÜNÜN PARKURU</h2>
+          <p class="bugle-date" id="dl-date">1 OCAK 2026 · PARKUR v1</p>
+          <p class="bugle-sub" id="dl-sub"></p>
+          <div class="bugle-stats">
+            <div><span>BUGÜNÜN SKORU</span><b id="dl-score">—</b><small id="dl-peak"></small></div>
+            <div><span>BUGÜNÜN MESAFESİ</span><b id="dl-distance">—</b><small>ÇARPANDAN BAĞIMSIZ</small></div>
+          </div>
+          <p class="bugle-note">Aynı tarih, aynı ham yol ve engeller. Çarpan ve güçler kişisel; mesafeyi de karşılaştır. Gece yarısı koşun başladığın güne yazılır.</p>
+          <p class="bugle-note" id="dl-status" role="status"></p>
+        </article>
+        <button id="b-daily-run" class="btn big daily-run" type="button">BUGÜNÜ KOŞ!</button>
+        <button id="b-daily-back" class="btn cream" type="button">GERİ</button>
+      </div>
+    </section>
+
+    <!-- 11.4 kapak albümü: 20 kart (önceden kurulur), bir native detay dialog'u -->
+    <section id="scr-album" class="screen album-screen" hidden>
+      <div class="album-page">
+        <header class="al-head">
+          <div><p class="lp-eyebrow" id="al-owner">ADSIZ SUNAR</p><h2 class="al-title">KAPAK ALBÜMÜ</h2></div>
+          <span class="al-count" id="al-count">0 / 20</span>
+        </header>
+        <p class="al-note" id="al-note">Her sayı senin hikâyen. Kapaklar altın verir; kahramanların hepsi zaten senin!</p>
+        <div class="al-grid" id="al-grid" aria-label="Yirmi kapak"></div>
+        <footer class="al-foot">
+          <button id="b-album-market" class="btn yellow" type="button">MARKETE GİT</button>
+          <button id="b-album-back" class="btn cream" type="button">GERİ</button>
+        </footer>
+      </div>
+      <dialog id="cover-dialog" class="cover-dialog" aria-labelledby="cd-title">
+        <div id="cd-art" class="cd-art"></div>
+        <div class="cd-copy">
+          <h2 id="cd-title">#1</h2>
+          <p id="cd-condition"></p>
+          <p id="cd-hero"></p>
+          <p id="cd-reward" class="cd-reward"></p>
+          <button id="cd-close" class="btn cream" type="button">KAPAT</button>
+        </div>
+      </dialog>
     </section>
   </div>
 

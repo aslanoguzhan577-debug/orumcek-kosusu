@@ -14,6 +14,10 @@ H ortak kahraman silüeti: ink ellipse(150,172,rx34,ry35), path gövde `M127 204
 
 Ortak sahne öğeleri: ay circle(210,137,r35) üçüncü renk; 5 bina x=25+51i, taban320, w35, yükseklik=50+((i*29)%83), vurgu fill/ink3; her binada2 dik pencere6×10 cream, nokta yok. Yol polygon `135,225 165,225 270,330 30,330`, ink fill, cream çizgiler `150,244→150,319` stroke4 dash12 10. Coin circle r22 vurgu fill ink4, içr14 cream stroke2, ortada Bangers24 «₺» yerine **A** (oyun altını, gerçek para değil). Star10 uçlu, merkez(cx,cy), r28/r13 sırayla, fill vurgu ink3. Art motifleri clipPath iç panelde kırpılır. Prototipte her issue'ya özgü SVG path'leri `11-4-proto.js` içinde aynı tarifle çizilir.
 
+## R7/R8 revizyonu (16.11.2026)
+
+Ana belge R bölümü bağlayıcıdır. Maskot H artık kapağı kazandığın kahramandır (token rengi + tek ayırt edici şekil); kilitli kapak gri jenerik H. İç panel kompozisyonu: **A** 1,5,9,16 · **B** 2,3,4,6,17,18 · **C** 8,12,13,20 · **D** 7,10,11,14,15,19. Hero içermeyen eski motifler (13,15,17,18,20) kompozisyon gereği kahramanı alır: 13 C dev «10.000» + küçük kumbara; 15 D sekiz maske sağ üstte; 17 B vapur sahnesinin önünde kahraman; 18 B ejder ufukta; 20 C dev «GULP!» + üst/alt diş sırası. Başlık bandı tek satır baseline92/font24, iki satır font20 baseline81/101, satır textLength≤260.
+
 ## Kapak tablosu
 
 | # / kimlik / başlık | Gerçek hook → kesin şart / ilerleme | Ödül | Palet | Ortak tarif üzerine figür/sahne ve alt slogan |

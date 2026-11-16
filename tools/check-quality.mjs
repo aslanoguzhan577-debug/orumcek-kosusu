@@ -35,4 +35,7 @@ assert(!/requestAnimationFrame\(|setTimeout\(|setInterval\(|WebGLRenderTarget|re
 assert(closer.includes('this.pendingSnapshot = false;') && closer.includes('this.slowCopy ? C.slowWidth'), 'one copy, >8ms next-copy fallback');
 assert(main.indexOf('new DeathCloser(') < main.indexOf('warmUp(game,'), 'snapshot/DOM buffers allocated before warmup');
 assert(warmup.includes('renderer.compileAsync') && !closer.includes('new THREE.Mesh'), 'existing shader prewarm; task7 adds no mesh/material/texture');
-console.log('OK: death close single-pass snapshot / single clock / preallocated canvas (task8 GPU art pending)');
+const art = source('death-art');
+assert(main.indexOf('new DeathArt(scene)') > 0 && main.indexOf('new DeathArt(scene)') < main.indexOf('warmUp(game,'), 'gulp pool built at load, before the shader/buffer prewarm');
+assert(!/requestAnimationFrame\(|setTimeout\(|WebGLRenderTarget|PointLight|SpotLight|DirectionalLight|CanvasTexture|new THREE.Texture/.test(art), 'gulp art: no clock, render target, light or texture');
+console.log('OK: death close single-pass snapshot / single clock / preallocated canvas / 47-part 2-mesh gulp pool prewarmed');

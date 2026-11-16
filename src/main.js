@@ -29,6 +29,7 @@ import { Intro } from './intro.js';
 import { createInput } from './input.js';
 import { CameraRig, MenuView } from './camera.js';
 import { DeathCloser } from './death-closer.js';
+import { DeathArt } from './death-art.js';
 import { addLights } from './lights.js';
 import { createSpiderman } from './models/spiderman.js';
 import { createIronSpider } from './models/ironspider.js';
@@ -221,6 +222,7 @@ resize();
 cameraRig.snap(player);
 menuView = new MenuView(camera, player, { ...skins, armor: iron.ironModel });
 game.deathCloser = new DeathCloser(game, menuView);
+game.deathArt = new DeathArt(scene); // task 8: 47 pooled parts, 2 meshes, built before warmup
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 game.setMenuView = (mode, rect) => {
   if (game.state.mode !== 'menu') mode = null;

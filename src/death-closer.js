@@ -26,6 +26,9 @@ export function closeBezier(t, x1, y1, x2, y2) {
   return 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u;
 }
 
+const popAt = dt => dt < C.popTurnMs ? mix(C.popStart, C.popPeak, closeBezier(progress(dt, 0, C.popTurnMs), .2, 1.2, .4, 1))
+  : mix(C.popPeak, 1, closeBezier(progress(dt, C.popTurnMs, C.popMs), .2, 1.2, .4, 1));
+
 export function sampleDeathClose(p, t, reduced, venom, W, H, D = W) {
   const b = reduced ? C.reducedBeats : C.beats;
   p.ms = t; p.reduced = reduced; p.venom = venom; p.W = W; p.H = H;
@@ -51,15 +54,31 @@ export function sampleDeathClose(p, t, reduced, venom, W, H, D = W) {
   const seal = reduced ? progress(t, C.reducedJawSnapMs, b[4]) : progress(t, C.jawSnapMs, b[4]);
   p.jawGap = mix(C.jawOpen, C.jawClosed, p.jaw) * (1 - seal);
   p.iris = C.irisRadius * (1 - seal); p.black = seal;
-  p.tongue = t >= (reduced ? C.reducedJawSnapMs : C.jawSnapMs) ? 0 : C.tongueHeight;
+  // R4: out 780-840, lick .30W->.70W 840-1000 with a curl, back by 1080; eyes squint 1000-1080.
+  p.tongueOut = reduced ? (t >= C.reducedJawSnapMs ? 0 : 1)
+    : smooth(progress(t, b[3], C.tongueOutMs)) * (1 - smooth(progress(t, C.lickEndMs, C.jawSnapMs)));
+  p.tongue = C.tongueHeight * p.tongueOut;
+  p.lick = reduced ? 0 : smooth(progress(t, C.tongueOutMs, C.lickEndMs));
+  p.tongueX = mix(C.lickFrom, C.lickTo, p.lick); p.tongueRise = Math.sin(Math.PI * p.lick) * C.lickRise;
+  p.tongueCurl = Math.sin(Math.PI * p.lick) * C.tongueCurl * rad;
+  p.eyeHeight = reduced ? C.eyeHeight : mix(C.eyeHeight, C.squintEnd, smooth(progress(t, C.lickEndMs, C.jawSnapMs)));
+  // R3: the cocoon (and its tendrils) bulge in each 60 ms struggle.
+  const struggle = reduced || t < C.shakeStart || t >= C.shakeEnd ? 0 : Math.sin(Math.PI * ((t - C.shakeStart) % C.shakePeriod) / C.shakePeriod);
+  p.pulseXZ = 1 + C.pulseXZ * struggle; p.pulseY = 1 - C.pulseY * struggle;
+  // R2: the cry bubble lives 640-780 (reduced: the static wrap still 220-380).
+  p.cry = venom && t >= (reduced ? b[2] : C.cryStart) && t < (reduced ? b[3] : C.cryEnd) ? 1 : 0;
+  const cu = t - C.cryStart;
+  p.cryScale = reduced ? 1 : cu < C.popTurnMs ? mix(C.cryPopStart, C.cryPopPeak, closeBezier(progress(cu, 0, C.popTurnMs), .2, 1.2, .4, 1))
+    : mix(C.cryPopPeak, 1, closeBezier(progress(cu, C.popTurnMs, C.popMs), .2, 1.2, .4, 1));
   p.salivaLength = mix(C.salivaStart, C.salivaEnd, p.jaw);
   p.salivaWidth = mix(C.salivaWidthStart, C.salivaWidthEnd, p.jaw);
   p.salivaOpacity = reduced ? C.salivaAlpha * p.jawOpacity * (1 - seal) : t < C.salivaFadeMs ? C.salivaAlpha * p.jawOpacity : 0;
   const wordFade = b[5] - (reduced ? C.reducedWordFadeOutMs : C.fadeMs);
   p.wordOpacity = t < b[4] ? 0 : t >= wordFade ? 1 - progress(t, wordFade, b[5]) : reduced ? progress(t, b[4], b[4] + C.reducedWordFadeInMs) : 1;
-  const pop = closeBezier(progress(t, b[4], b[4] + C.popTurnMs), .2, 1.2, .4, 1);
-  p.wordScale = reduced ? 1 : t < b[4] + C.popTurnMs ? mix(C.popStart, C.popPeak, pop)
-    : mix(C.popPeak, 1, closeBezier(progress(t, b[4] + C.popTurnMs, b[4] + C.popMs), .2, 1.2, .4, 1));
+  // R5: glyph i pops 12 ms after glyph i-1; wordScale is glyph 0.
+  p.glyphScales ||= new Array(C.glyphs).fill(1);
+  for (let i = 0; i < C.glyphs; i++) p.glyphScales[i] = reduced ? 1 : popAt(t - b[4] - i * C.glyphStaggerMs);
+  p.wordScale = p.glyphScales[0];
   p.wordShake = reduced || t < b[4] || t >= b[4] + C.wordShakeMs ? 0 : Math.sin((t - b[4]) / C.wordPeriod * 2 * Math.PI);
   p.rise = reduced ? 1 : smooth(progress(t, b[1], C.gagPeakMs));
   p.settle = reduced ? 1 : smooth(progress(t, C.gagPeakMs, C.inkStartMs));
@@ -83,7 +102,7 @@ function makeOverlay(doc) {
   svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
   layer.appendChild(svg);
   const path = () => { const n = doc.createElementNS(svg.namespaceURI, 'path'); svg.appendChild(n); return n; };
-  const gag = Array.from({ length: 4 }, path), edges = Array.from({ length: 4 }, path);
+  const gag = Array.from({ length: 4 }, path), edges = Array.from({ length: 4 }, path), saliva = Array.from({ length: 4 }, path);
   const black = doc.createElement('div'); black.style.cssText = `position:absolute;inset:0;background:${C.black};pointer-events:none`;
   layer.appendChild(black);
   const punch = doc.createElementNS(svg.namespaceURI, 'svg');
@@ -99,8 +118,25 @@ function makeOverlay(doc) {
   punch.appendChild(star); layer.appendChild(punch);
   const word = doc.createElement('strong');
   word.style.cssText = `position:absolute;left:50%;top:50%;display:grid;place-items:center;font-family:Bangers,Impact,cursive;color:${C.cream};-webkit-text-stroke:${C.outline}px ${C.ink};paint-order:stroke fill;pointer-events:none;white-space:nowrap;line-height:1;`;
-  layer.appendChild(word); doc.body.appendChild(layer);
-  return { layer, svg, gag, edges, black, punch, word };
+  const glyphs = Array.from({ length: C.glyphs }, () => {
+    const g = doc.createElement('span'); g.style.cssText = 'display:inline-block;transform-origin:50% 60%'; word.appendChild(g); return g;
+  });
+  layer.appendChild(word);
+  // R2 cry bubble: one pooled div, tail drawn in its own small svg.
+  const cry = doc.createElement('div');
+  cry.style.cssText = 'position:absolute;left:0;top:0;opacity:0;pointer-events:none;transform-origin:0 100%;';
+  const tail = doc.createElementNS(svg.namespaceURI, 'svg');
+  tail.setAttribute('viewBox', `0 0 ${C.cryWidth} ${C.cryHeight}`); tail.setAttribute('preserveAspectRatio', 'none');
+  tail.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;overflow:visible';
+  const balloon = doc.createElementNS(svg.namespaceURI, 'path');
+  balloon.setAttribute('d', 'M6 4H100V40H30L8 56L16 40H6Z'); balloon.setAttribute('fill', C.cream);
+  balloon.setAttribute('stroke', C.ink); balloon.setAttribute('stroke-width', C.outline); balloon.setAttribute('stroke-linejoin', 'round');
+  tail.appendChild(balloon); cry.appendChild(tail);
+  const cryText = doc.createElement('b');
+  cryText.style.cssText = `position:absolute;inset:0;display:grid;place-items:center;font:${C.cryFont}px/1 Bangers,Impact,cursive;color:${C.ink};white-space:nowrap;`;
+  cry.appendChild(cryText); layer.appendChild(cry);
+  doc.body.appendChild(layer);
+  return { layer, svg, gag, edges, saliva, black, punch, word, glyphs, cry, balloon, cryText };
 }
 
 export class DeathCloser {
@@ -121,11 +157,6 @@ export class DeathCloser {
     });
     this.heroSaved = this.nodes[0];
     this.venomSaved = this.nodes.find(e => e.node === game.chaser.root);
-    const materials = new Set();
-    for (const root of [game.player.root, game.chaser.root]) root.traverse(n => {
-      if (n.isMesh) for (const m of Array.isArray(n.material) ? n.material : [n.material]) materials.add(m);
-    });
-    this.materials = Array.from(materials, material => ({ material, depthTest: material.depthTest }));
     this.rigs = view.skins.map(e => ({ model: e.model, rig: rigOf(e.model) }));
     this.armL = new THREE.Quaternion(); this.armR = new THREE.Quaternion();
     const rig = game.cameraRig;
@@ -168,7 +199,6 @@ export class DeathCloser {
     this.active = this.pendingSnapshot = true; this.startAt = performance.now(); this.skipAt = this.pointer = null;
     this.soundIndex = 0; this.soundDetail = { runId: this.runId, closer: true };
     this.xrayEnabled = g.xray?.enabled;
-    for (const e of this.materials) e.depthTest = e.material.depthTest;
     this.C0.copy(camera.position); this.q0.copy(camera.quaternion); this.fov0 = camera.fov; this.aspect0 = camera.aspect;
     camera.getWorldDirection(this.look0).multiplyScalar(this.C0.distanceTo(rig._look)).add(this.C0);
     this.lookMatrix.lookAt(this.C0, this.look0, camera.up);
@@ -184,10 +214,14 @@ export class DeathCloser {
     g.player.root.updateMatrixWorld(true);
     this.box.copy(entry.box).applyMatrix4(g.player.root.matrixWorld); this.box.getSize(this.size);
     this.W = this.size.x; this.H = this.size.y; this.D = this.size.z;
-    this.floor = g.player.floorY;
+    this.floor = this.box.min.y; // the posed hero's soles: a mid-air death is wrapped where it happened
     this.L.set(g.player.root.position.x, this.floor + .5 * this.H, g.player.root.position.z);
     g.player.controlsLocked = true; rig.owner = 'close';
-    this.overlay.word.textContent = this.venom ? 'GULP!' : DEATH_CAUSES[this.cause].word;
+    const word = Array.from(this.venom ? 'GULP!' : DEATH_CAUSES[this.cause].word);
+    this.overlay.glyphs.forEach((n, i) => { n.textContent = word[i] || ''; });
+    this.overlay.word.setAttribute('aria-label', word.join(''));
+    this.overlay.cryText.textContent = C.cries[(g.album?.runs || 0) % C.cries.length];
+    this.overlay.cry.style.opacity = '0';
     this.overlay.layer.hidden = false; this.overlay.layer.style.opacity = '1';
     this.overlay.black.style.opacity = this.overlay.punch.style.opacity = this.overlay.word.style.opacity = '0';
     this.resize(this.win.innerWidth, this.win.innerHeight);
@@ -211,7 +245,6 @@ export class DeathCloser {
     if (this.copyMs > C.copyBudgetMs) this.slowCopy = true; // The next copy shrinks; never make a second T0 copy.
     // Stop gameplay powers once, after the photograph; keep the captured visual rig until cleanup.
     gSilentCleanup(this.game, this.model, this.nodes);
-    for (const e of this.materials) e.material.depthTest = false;
     if (this.game.xray) this.game.xray.enabled = false;
     this.game.camera.position.copy(this.C0); this.game.camera.quaternion.copy(this.q0); this.game.camera.fov = this.fov0; this.game.camera.updateProjectionMatrix();
     if (this.venom) this.game.deathArt?.acquire(this.runId, this.W, this.H, this.D);
@@ -240,6 +273,8 @@ export class DeathCloser {
     o.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     o.word.style.fontSize = `${small ? C.smallFont : C.font}px`;
     o.word.style.width = `${small ? C.smallWordWidth : C.wordWidth}px`; o.word.style.height = `${small ? C.smallWordHeight : C.wordHeight}px`;
+    this.cryW = small ? C.smallCryWidth : C.cryWidth; this.cryH = small ? C.smallCryHeight : C.cryHeight;
+    o.cry.style.width = `${this.cryW}px`; o.cry.style.height = `${this.cryH}px`;
     o.punch.style.width = `${small ? C.smallStarWidth : C.starWidth}px`; o.punch.style.height = `${small ? C.smallStarHeight : C.starHeight}px`;
     if (!this.pendingSnapshot) this.paint(performance.now());
   }
@@ -258,6 +293,7 @@ export class DeathCloser {
       this.overlay.black.style.background = C.black;
       this.overlay.black.style.opacity = String(mix(this.skipBlack, 1, k));
       this.overlay.punch.style.opacity = this.overlay.word.style.opacity = String(this.pose.wordOpacity * (1 - k));
+      this.overlay.cry.style.opacity = String(this.pose.cry * (1 - k));
       if (k === 1) this.finish();
       return;
     }
@@ -340,14 +376,32 @@ export class DeathCloser {
     o.black.style.background = this.venom && !this.reduced && p.beat === 4
       ? `radial-gradient(circle at center,transparent ${p.iris * Math.hypot(w, h)}px,${C.black} ${p.iris * Math.hypot(w, h)}px)` : C.black;
     o.word.style.opacity = o.punch.style.opacity = String(p.wordOpacity);
-    const transform = `translate(calc(-50% + ${p.wordShake * C.wordShakeX}px),calc(-50% + ${p.wordShake * C.wordShakeY}px)) scale(${p.wordScale})`;
-    o.word.style.transform = o.punch.style.transform = transform;
+    const shake = `translate(calc(-50% + ${p.wordShake * C.wordShakeX}px),calc(-50% + ${p.wordShake * C.wordShakeY}px))`;
+    o.word.style.transform = shake; o.punch.style.transform = `${shake} scale(${p.wordScale})`;
+    for (let i = 0; i < C.glyphs; i++) o.glyphs[i].style.transform = `scale(${p.glyphScales[i]})`;
+    o.cry.style.opacity = String(p.cry);
+    if (p.cry) {
+      const camera = this.game.camera; camera.updateMatrixWorld();
+      this.point.set(this.L.x, this.floor + this.H + C.cocoonExtra, this.L.z).project(camera);
+      const x = (this.point.x + 1) / 2 * w, y = (1 - this.point.y) / 2 * h, m = C.cryMargin;
+      this.cryLeft = Math.max(m, Math.min(w - m - this.cryW, x + C.cryOffsetX));
+      this.cryTop = Math.max(m, Math.min(h - m - this.cryH, y - C.cryOffsetY - this.cryH));
+      o.cry.style.transform = `translate(${this.cryLeft}px,${this.cryTop}px) rotate(${C.cryTilt}deg) scale(${p.cryScale})`;
+    }
     for (let i = 0; i < 4; i++) {
       const n = o.edges[i]; n.setAttribute('fill', C.black); n.setAttribute('opacity', String(p.edges > 0 ? 1 : 0));
       n.setAttribute('d', i === 0 ? `M0 0H${w}V${h * p.edges / 2}L0 ${h * p.edges * .4}Z`
         : i === 1 ? `M0 ${h}H${w}V${h * (1 - p.edges / 2)}L0 ${h * (1 - p.edges * .4)}Z`
         : i === 2 ? `M0 0V${h}L${w * p.edges / 2} ${h}L${w * p.edges * .4} 0Z`
         : `M${w} 0V${h}L${w * (1 - p.edges / 2)} ${h}L${w * (1 - p.edges * .4)} 0Z`);
+    }
+    // B4 saliva: four DOM ribbons (alpha .65) at x=.20/.40/.60/.80, length .08->.55 of the height, 3->1 px.
+    for (let i = 0; i < 4; i++) {
+      const n = o.saliva[i], x = C.salivaX[i] * w, len = p.salivaLength * h;
+      n.setAttribute('opacity', String(this.venom ? p.salivaOpacity : 0));
+      if (!this.venom) continue;
+      n.setAttribute('fill', 'none'); n.setAttribute('stroke', C.rim); n.setAttribute('stroke-width', p.salivaWidth);
+      n.setAttribute('d', `M${x} ${h / 2 - len / 2}Q${x + 10} ${h / 2} ${x} ${h / 2 + len / 2}`);
     }
     const a = C.gags[this.cause], cx = w / 2, cy = h / 2;
     for (let i = 0; i < 4; i++) {
@@ -385,7 +439,6 @@ export class DeathCloser {
     finally {
       this.active = this.pendingSnapshot = false; this.pointer = this.skipAt = null;
       for (const e of this.nodes) { const n = e.node; n.position.copy(e.position); n.quaternion.copy(e.quaternion); n.scale.copy(e.scale); n.visible = e.visible; }
-      for (const e of this.materials) e.material.depthTest = e.depthTest;
       if (g.xray) g.xray.enabled = this.xrayEnabled;
       const rig = g.cameraRig;
       for (let i = 0; i < this.rigKeys.length; i++) rig[this.rigKeys[i]] = this.rigValues[i];
@@ -393,7 +446,7 @@ export class DeathCloser {
       g.camera.position.copy(this.C0); g.camera.quaternion.copy(this.q0); g.camera.fov = this.fov0; g.camera.aspect = this.aspect0; g.camera.updateProjectionMatrix();
       rig.owner = 'run'; g.player.override = null; g.player.overrideTimer = 0; g.player.controlsLocked = false;
       this.overlay.layer.hidden = true;
-      this.overlay.word.style.opacity = this.overlay.punch.style.opacity = this.overlay.black.style.opacity = '0';
+      this.overlay.word.style.opacity = this.overlay.punch.style.opacity = this.overlay.black.style.opacity = this.overlay.cry.style.opacity = '0';
       emit('deathCloseCancel', this.soundDetail);
       if (show) g.readyLastPage();
     }
