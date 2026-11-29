@@ -5439,6 +5439,9 @@ await import('./test-audio.mjs');
   ok(realArt.blackMaterial.isMaterual!==undefined||realArt.blackMaterial.isMaterial,'11.4/8 toon material');eq(realArt.colourMaterial.vertexColors,true,'11.4/8 one vertex-colour material');
   // Worst point: today's bound + 2 calls / 2284 triangles / 0 texture bytes.
   ok(148+scene8.children.length<=150&&198036+realArt.triangles<=250000&&45962574+0<=60000000,'11.4/8 worst 150 calls / 200320 tris / 45962574 B');eq(198036+realArt.triangles,200320,'11.4/8 worst triangles');ok(scene8.children.length<=12&&realArt.triangles<=15000&&realArt.colourMaterial.map===null,'11.4/8 added <= 12 calls / 15000 triangles / 0 of 1 MB texture');
+  const grinSource=readFileSync(new URL('../src/death-closer.js',import.meta.url),'utf8');
+  ok(/display:flex;align-items:center;justify-content:center;font-family/.test(grinSource)&&!/display:grid;place-items:center;font-family/.test(grinSource),'11.4 close word glyphs sit in one row (as grid items they stacked one letter per line)');
+  ok(grinSource.includes("classList?.add('death-closing')")&&grinSource.includes("classList?.remove('death-closing')")&&readFileSync(new URL('../ui.css',import.meta.url),'utf8').includes('.death-closing #hud { visibility: hidden; }'),'11.4 run HUD hidden under the close');
   const updateSource=readFileSync(new URL('../src/death-art.js',import.meta.url),'utf8');const upd=updateSource.slice(updateSource.indexOf('  update(p, camera) {'));
   ok(!/\bnew\b|\.clone\(|\[\]|\{\s*\}/.test(upd.replace(/\/\/.*$/gm,'')),'11.4/8 update allocates nothing (no new/clone/array/object literals)');
   const arrays=[realArt.black.geometry.attributes.position.array,realArt.colour.geometry.attributes.position.array,realArt.black.geometry.index.array];
@@ -5457,8 +5460,9 @@ await import('./test-audio.mjs');
     tick(900);camera.updateMatrixWorld(true);
     // R4: projected tooth tips follow the pattern and lean to the centre.
     const pos=realArt.colour.geometry.attributes.position,tip=k=>tmp.fromBufferAttribute(pos,realArt.colour.ranges[k].start+2).project(camera),base=k=>tmp.fromBufferAttribute(pos,realArt.colour.ranges[k].start).project(camera);
-    const edgeY=base(0).y;for(let j=0;j<12;j++){const t=tip(j);ok(Math.abs((edgeY-t.y)/2-.10*C.toothPattern[j])<1e-6,'11.4/R4 upper tooth height '+j);const cx=(j+.5)/12*2-1;ok(Math.sign(t.x-cx)===Math.sign(-cx)||Math.abs(cx)<1e-9,'11.4/R4 tip leans to centre '+j);}
-    const lowEdge=base(12).y;for(let j=0;j<12;j++)ok(Math.abs((tip(12+j).y-lowEdge)/2-.10*C.toothPattern[11-j])<1e-6,'11.4/R4 lower tooth reversed '+j);
+    for(let j=0;j<12;j++){const edgeY=base(j).y,t=tip(j);ok(Math.abs((edgeY-t.y)/2-.10*C.toothPattern[j])<1e-6,'11.4/R4 upper tooth height '+j);const cx=(j+.5)/12*2-1;ok(Math.sign(t.x-cx)===Math.sign(-cx)||Math.abs(cx)<1e-9,'11.4/R4 tip leans to centre '+j);}
+    for(let j=0;j<12;j++){const lowEdge=base(12+j).y;ok(Math.abs((tip(12+j).y-lowEdge)/2-.10*C.toothPattern[11-j])<1e-6,'11.4/R4 lower tooth reversed '+j);}
+    ok(base(5).y<base(0).y-1e-4&&base(17).y<base(12).y-1e-4,'11.4/grin both tooth rows sag in the middle');ok(closer.overlay.lips.length===4&&closer.overlay.lips.every(n=>n.attrs.opacity==='1'&&n.attrs.d.includes('Q')),'11.4/grin four curved DOM lip paths on with the jaws');eq(closer.pose.gapNow,closer.pose.jawGap,'11.4/grin jaws fully slid in by900');
     ok(closer.overlay.saliva.every((n,i)=>n.attrs.opacity==='0.65'&&n.attrs.stroke==='#c4d0ff'&&n.attrs.d.startsWith('M'+C.salivaX[i]*w+' ')),'11.4/8 four DOM saliva ribbons .65 at .2/.4/.6/.8');
     const tongueTip=tmp.fromBufferAttribute(pos,realArt.colour.ranges[32].start+12).project(camera);ok(tongueTip.x<0,'11.4/R4 tongue tip still on the left half at900 (sweeps .30->.70)');
     tick(1120);ok(closer.overlay.saliva.every(n=>n.attrs.opacity==='0'),'11.4/8 saliva fades1120');

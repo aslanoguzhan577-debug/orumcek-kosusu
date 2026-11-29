@@ -1375,3 +1375,6 @@
 #ui .share-fallback { display: grid; gap: 8px; }
 #ui .share-fallback textarea { width: 100%; min-height: 128px; resize: none; border: 2px solid var(--ink); background: #fffaf0; font: 14px/20px var(--font-b); padding: 8px; }
 #ui .share-fallback p { margin: 0; font: 12px/16px var(--font-b); font-weight: 800; }
+
+/* 11.4: the run HUD hides under the death close (it sat on top of the jaws) */
+.death-closing #hud { visibility: hidden; }

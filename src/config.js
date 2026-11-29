@@ -63,6 +63,8 @@ export const CONFIG = {
     cocoonSink: .05, cocoonPower: 8, // sink: the barrel starts under the road so soles never poke out; superellipse profile |r/R|^n + |y/h|^n = 1: barrel, so posed box corners and flailing arms stay inside
     // R4 jagged grin: tooth height multipliers (upper as written, lower reversed), tip lean, lick and squint
     toothPattern: [1, .62, .86, .5, .92, .7, 1, .58, .88, .66, .95, .54], toothLean: .30,
+    lipUpper: .035, lipLower: .06, lipPad: .05, lipGum: 8, // the grin: lip sag as fractions of the screen height, gum line px
+    jawEntry: 1.9, jawEntryMs: 110, salivaTip: .8, salivaBend: 10, // jaws slide in from off screen; saliva hangs tooth tip to tooth tip
     tongueOutMs: 840, lickEndMs: 1000, lickFrom: .30, lickTo: .70, lickRise: .04, tongueCurl: 35, squintEnd: .07,
   },
   results: { visibleMissions: 3, missionTargetFraction: 0.80, coverTargetFraction: 0.75, firstDistance: 1000, legacyOverDelayMs: 750, recordRows: 5,

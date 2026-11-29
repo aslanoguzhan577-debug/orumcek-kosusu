@@ -168,11 +168,12 @@ export class DeathArt {
     // Jaws and everything on them live on the camera's near plane (near + .15), sized 1.10x the frustum.
     const jawsOn = on(p.jawOpacity) && p.black < 1;
     const d = this.d0 = p.jawDistance, fh = p.jawHeight / C.jawFrustum, fw = p.jawWidth / C.jawFrustum;
-    const vUp = .5 - p.jawGap / 4, vLow = .5 + p.jawGap / 4, lift = vUp - (.5 - C.jawOpen / 4);
+    const gap = p.gapNow ?? p.jawGap; // gapNow adds the slide-in from beyond the screen edges (death-closer.js paint)
+    const vUp = .5 - gap / 4, vLow = .5 + gap / 4, lift = vUp - (.5 - C.jawOpen / 4);
     for (let s = 0; s < 2; s++) {
       const range = Q[37 + s]; // flat ink jaws live in the unlit mesh: a lit box near the lens showed a grey specular band
       if (!jawsOn) { this.collapse(K, range); continue; }
-      const top = s ? vLow : -.1, bottom = s ? 1.1 : vUp;
+      const top = s ? vLow + C.lipLower : -.1, bottom = s ? 1.1 : vUp; // the lower box starts at the sag's lowest point; the DOM lip fills up to the curve
       for (let k = 0; k < range.count; k++) {
         const rx = range.rest[k * 3], ry = range.rest[k * 3 + 1], rz = range.rest[k * 3 + 2];
         this.screen(K, range.start + k, .5 + rx * 1.2, ry > 0 ? top : bottom, d + .03 + rz * .06, camera, fw, fh);
@@ -184,7 +185,8 @@ export class DeathArt {
       const range = Q[t], j = t % 12, lower = t >= 12;
       if (!jawsOn) { this.collapse(K, range); continue; }
       const u = (j + .5) / 12, bw = C.toothWidth, h = C.toothHeight * C.toothPattern[lower ? 11 - j : j];
-      const edge = lower ? vLow : vUp, tipV = lower ? edge - h : edge + h, lean = Math.sign(.5 - u) * C.toothLean * bw;
+      const sag = 4 * u * (1 - u); // the grin: both rows follow the DOM lips' curve (death-closer.js paintOverlay)
+      const edge = lower ? vLow + C.lipLower * sag : vUp + C.lipUpper * sag, tipV = lower ? edge - h : edge + h, lean = Math.sign(.5 - u) * C.toothLean * bw;
       for (let back = 0; back < 2; back++) {
         const dz = d + back * .01, k = range.start + back * 3;
         this.screen(K, k, u - bw / 2, edge, dz, camera, fw, fh); this.screen(K, k + 1, u + bw / 2, edge, dz, camera, fw, fh);
@@ -194,7 +196,7 @@ export class DeathArt {
     for (let s = 0; s < 2; s++) { // gums along each jaw edge
       const range = Q[24 + s];
       if (!jawsOn) { this.collapse(K, range); continue; }
-      const edge = s ? vLow : vUp;
+      const edge = s ? vLow + C.lipLower + .03 : vUp - .03; // straight gum boxes sit under the DOM lips, whose curved gum lines show instead
       for (let k = 0; k < range.count; k++) {
         const rx = range.rest[k * 3], ry = range.rest[k * 3 + 1], rz = range.rest[k * 3 + 2];
         this.screen(K, range.start + k, .5 + rx * 1.2, edge + ry * .03, d + .005 + rz * .01, camera, fw, fh);
@@ -223,15 +225,16 @@ export class DeathArt {
     else this.collapse(K, Q[28]);
     if (wrapOn && (low || p.ms >= C.wrapEnd)) {
       const t = this.toward, rr = p.cocoonRadius * p.pulseXZ * 1.02;
-      billboard(Q[29], x0 + t.x * rr - this.right.x * .4 * rr, floor + p.cocoonHeight * .62, z0 + t.z * rr - this.right.z * .4 * rr, .06, .30 * p.cocoonHeight);
+      billboard(Q[29], x0 + t.x * rr - this.right.x * .4 * rr, floor + p.cocoonHeight * .62, z0 + t.z * rr - this.right.z * .4 * rr, .035, .035); // a small glint: the long bar read as a white stick
     } else this.collapse(K, Q[29]);
     // Eyes ride the upper jaw; R4 squint .12 -> .07 about the eye box centre.
     for (let e = 0; e < 2; e++) {
       const range = Q[30 + e];
       if (!jawsOn) { this.collapse(K, range); continue; }
       const x = C.eyeX[e], y = C.eyeY + lift, cy = y + C.eyeHeight / 2;
+      const tall = Math.min(1, camera.aspect * 1.1); // portrait: .12 of the height made the eyes taller than wide (blobs)
       for (let k = 0; k < 6; k++) {
-        const [ex, ey] = EYE[k], u = x + (e ? 1 - ex : ex) * C.eyeWidth, v = cy + (ey - .5) * p.eyeHeight;
+        const [ex, ey] = EYE[k], u = x + (e ? 1 - ex : ex) * C.eyeWidth, v = cy + (ey - .5) * p.eyeHeight * tall;
         this.screen(K, range.start + k, u, v, d - .002, camera, fw, fh);
       }
     }
@@ -239,7 +242,7 @@ export class DeathArt {
     const tongue = Q[32];
     if (jawsOn && p.tongueOut > 0) {
       // The lick stays inside the current opening, so the tongue never paints over the upper jaw.
-      const baseV = vLow, tipU = low ? .5 : p.tongueX, tipV = vLow - Math.min(p.tongue + p.tongueRise, (vLow - vUp) * .85);
+      const baseV = vLow + C.lipLower, tipU = low ? .5 : p.tongueX, tipV = baseV - Math.min(p.tongue + p.tongueRise, (baseV - vUp - C.lipUpper) * .85);
       for (let s = 0; s <= 6; s++) {
         const q = s / 6, curl = s >= 5 ? p.tongueCurl * (s - 4) / 2 : 0;
         const u = .5 + (tipU - .5) * q * q, v = baseV + (tipV - baseV) * q - Math.sin(curl) * .02, half = (.04 - .03 * q) * (1 + .2 * Math.cos(curl));

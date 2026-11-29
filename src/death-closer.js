@@ -102,7 +102,14 @@ function makeOverlay(doc) {
   svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
   layer.appendChild(svg);
   const path = () => { const n = doc.createElementNS(svg.namespaceURI, 'path'); svg.appendChild(n); return n; };
-  const gag = Array.from({ length: 4 }, path), edges = Array.from({ length: 4 }, path), saliva = Array.from({ length: 4 }, path);
+  const gag = Array.from({ length: 4 }, path), edges = Array.from({ length: 4 }, path);
+  // The grin: two curved ink lips and their two gum lines hide the straight 3D jaw edges; drawn under the saliva.
+  const lips = Array.from({ length: 4 }, (_, i) => {
+    const n = path();
+    n.setAttribute('fill', i < 2 ? C.body : 'none'); n.setAttribute('stroke', i < 2 ? 'none' : C.gum); n.setAttribute('stroke-width', C.lipGum); n.setAttribute('opacity', '0');
+    return n;
+  });
+  const saliva = Array.from({ length: 4 }, path);
   const black = doc.createElement('div'); black.style.cssText = `position:absolute;inset:0;background:${C.black};pointer-events:none`;
   layer.appendChild(black);
   const punch = doc.createElementNS(svg.namespaceURI, 'svg');
@@ -117,7 +124,8 @@ function makeOverlay(doc) {
   star.setAttribute('points', points); star.setAttribute('fill', C.yellow); star.setAttribute('stroke', C.ink); star.setAttribute('stroke-width', C.outline);
   punch.appendChild(star); layer.appendChild(punch);
   const word = doc.createElement('strong');
-  word.style.cssText = `position:absolute;left:50%;top:50%;display:grid;place-items:center;font-family:Bangers,Impact,cursive;color:${C.cream};-webkit-text-stroke:${C.outline}px ${C.ink};paint-order:stroke fill;pointer-events:none;white-space:nowrap;line-height:1;`;
+  // flex row: as grid items the per-glyph spans stacked one letter per line
+  word.style.cssText = `position:absolute;left:50%;top:50%;display:flex;align-items:center;justify-content:center;font-family:Bangers,Impact,cursive;color:${C.cream};-webkit-text-stroke:${C.outline}px ${C.ink};paint-order:stroke fill;pointer-events:none;white-space:nowrap;line-height:1;`;
   const glyphs = Array.from({ length: C.glyphs }, () => {
     const g = doc.createElement('span'); g.style.cssText = 'display:inline-block;transform-origin:50% 60%'; word.appendChild(g); return g;
   });
@@ -136,7 +144,7 @@ function makeOverlay(doc) {
   cryText.style.cssText = `position:absolute;inset:0;display:grid;place-items:center;font:${C.cryFont}px/1 Bangers,Impact,cursive;color:${C.ink};white-space:nowrap;`;
   cry.appendChild(cryText); layer.appendChild(cry);
   doc.body.appendChild(layer);
-  return { layer, svg, gag, edges, saliva, black, punch, word, glyphs, cry, balloon, cryText };
+  return { layer, svg, gag, edges, lips, saliva, black, punch, word, glyphs, cry, balloon, cryText };
 }
 
 export class DeathCloser {
@@ -228,6 +236,7 @@ export class DeathCloser {
     this.overlay.cryText.textContent = C.cries[(g.album?.runs || 0) % C.cries.length];
     this.overlay.cry.style.opacity = '0';
     this.overlay.layer.hidden = false; this.overlay.layer.style.opacity = '1';
+    this.doc.documentElement?.classList?.add('death-closing'); // ui.css hides the run HUD under the close
     this.overlay.black.style.opacity = this.overlay.punch.style.opacity = this.overlay.word.style.opacity = '0';
     this.resize(this.win.innerWidth, this.win.innerHeight);
     if (this.doc.hidden) this.finish();
@@ -344,6 +353,8 @@ export class DeathCloser {
     p.jawDistance = camera.near + C.jawNear;
     p.jawHeight = 2 * p.jawDistance * Math.tan(camera.fov * rad / 2) * C.jawFrustum;
     p.jawWidth = p.jawHeight * camera.aspect; p.mouthBack = C.mouthBack;
+    // The jaws slide in from beyond the top and bottom edges instead of popping in already on screen.
+    p.gapNow = p.jawGap + (this.reduced ? 0 : C.jawEntry * (1 - smooth(progress(tg, C.beats[3], C.beats[3] + C.jawEntryMs))));
     g.deathArt?.update(p, camera);
     this.paintOverlay();
   }
@@ -409,12 +420,22 @@ export class DeathCloser {
       o.cry.style.transform = `translate(${this.cryLeft}px,${this.cryTop}px) rotate(${C.cryTilt}deg) scale(${p.cryScale})`;
     }
     for (let i = 0; i < 4; i++) o.edges[i].setAttribute('opacity', '0'); // the gulp's jaws close the page now
-    // B4 saliva: four DOM ribbons (alpha .65) at x=.20/.40/.60/.80, length .08->.55 of the height, 3->1 px.
+    // The grin: both lips sag in the middle (a smile), y = edge + a*4u(1-u); death-art.js puts the teeth on the same curves.
+    const gap = p.gapNow ?? p.jawGap, yU = (.5 - gap / 4) * h, yL = (.5 + gap / 4) * h, aU = C.lipUpper * h, aL = C.lipLower * h, pad = C.lipPad * h;
+    const jawsOn = (this.reduced ? p.jawOpacity >= .5 : p.jawOpacity > 0) ? '1' : '0';
+    o.lips[0].setAttribute('d', `M0 ${yU - pad}H${w}V${yU}Q${w / 2} ${yU + 2 * aU} 0 ${yU}Z`);
+    o.lips[1].setAttribute('d', `M0 ${yL}Q${w / 2} ${yL + 2 * aL} ${w} ${yL}V${yL + aL + pad}H0Z`);
+    o.lips[2].setAttribute('d', `M0 ${yU}Q${w / 2} ${yU + 2 * aU} ${w} ${yU}`);
+    o.lips[3].setAttribute('d', `M0 ${yL}Q${w / 2} ${yL + 2 * aL} ${w} ${yL}`);
+    for (let i = 0; i < 4; i++) o.lips[i].setAttribute('opacity', jawsOn);
+    // B4 saliva: four DOM strands (alpha .65) at x=.20/.40/.60/.80, each drooping from an upper tooth tip to a lower one, 3->1 px.
     for (let i = 0; i < 4; i++) {
-      const n = o.saliva[i], x = C.salivaX[i] * w, len = p.salivaLength * h;
-      n.setAttribute('opacity', String(p.salivaOpacity));
-      n.setAttribute('fill', 'none'); n.setAttribute('stroke', C.rim); n.setAttribute('stroke-width', p.salivaWidth);
-      n.setAttribute('d', `M${x} ${h / 2 - len / 2}Q${x + 10} ${h / 2} ${x} ${h / 2 + len / 2}`);
+      const n = o.saliva[i], x = C.salivaX[i] * w, c = 4 * C.salivaX[i] * (1 - C.salivaX[i]), tip = C.toothHeight * C.salivaTip * h;
+      const y1 = yU + aU * c + tip, y2 = yL + aL * c - tip, bend = (i % 2 ? -1 : 1) * C.salivaBend;
+      // hidden while the jaws are still sliding in (the strands would hang across an empty screen) and once the rows have met
+      n.setAttribute('opacity', String(y2 - y1 > 2 && gap <= p.jawGap + 1e-6 ? p.salivaOpacity : 0));
+      n.setAttribute('fill', 'none'); n.setAttribute('stroke', C.rim); n.setAttribute('stroke-width', p.salivaWidth); n.setAttribute('stroke-linecap', 'round');
+      n.setAttribute('d', `M${x} ${y1}Q${x + bend} ${(y1 + y2) / 2} ${x + bend / 2} ${y2}`);
     }
     // The cause's own impact lines around the hit point, only during the cause beat.
     const a = C.gags[this.cause], rise = this.reduced ? 1 : smooth(progress(t, 0, C.causeRiseMs));
@@ -433,11 +454,9 @@ export class DeathCloser {
         if (i < 3) { n.setAttribute('fill', C.smokeColors[i]); n.setAttribute('stroke', C.smokeColors[i]); n.setAttribute('d', `M${x - r} ${cy}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0`); }
         else { n.setAttribute('stroke', C.ink); n.setAttribute('d', `M${cx - r} ${cy - r}q${r} ${-r} ${r * 2} 0`); }
       } else if (this.cause === 'gap') n.setAttribute('d', `M${cx - 70} ${cy + 46}H${cx + 70}`);
-      else if (this.cause === 'barrier' || this.cause === 'unknown') {
+      else if (this.cause === 'unknown') { // (barrier: the starburst word already says PAT!; a second hand-drawn PAT box sat behind it)
         n.setAttribute('fill', C.cream); n.setAttribute('stroke', C.ink);
-        const letters = this.cause === 'unknown' ? `M${cx - 10} ${cy - 38}q0 -14 17 -10q20 9 -5 23v5m0 5v3`
-          : `M${cx - 28} ${cy - 10}v-30h10q14 0 0 15h-10M${cx - 4} ${cy - 10}l10 -30l10 30m-16 -10h12M${cx + 18} ${cy - 40}h24m-12 0v30`;
-        n.setAttribute('d', `M${cx - C.bubbleWidth / 2} ${cy - C.bubbleHeight}h${C.bubbleWidth}v${C.bubbleHeight}h${-C.bubbleWidth}Z${letters}`);
+        n.setAttribute('d', `M${cx - C.bubbleWidth / 2} ${cy - C.bubbleHeight}h${C.bubbleWidth}v${C.bubbleHeight}h${-C.bubbleWidth}ZM${cx - 10} ${cy - 38}q0 -14 17 -10q20 9 -5 23v5m0 5v3`);
       } else if (this.cause === 'girder') n.setAttribute('d', `M${cx - 40} ${cy + (i ? 20 : -20)}l80 ${i ? -40 : 40}`);
       else n.setAttribute('d', `M${cx - 40 - 30 * rise} ${cy + i * 28}q-30 -20 -40 10`);
     }
@@ -459,7 +478,7 @@ export class DeathCloser {
       for (const e of this.rigVectors) rig[e.k].copy(e.value);
       g.camera.position.copy(this.C0); g.camera.quaternion.copy(this.q0); g.camera.fov = this.fov0; g.camera.aspect = this.aspect0; g.camera.updateProjectionMatrix();
       rig.owner = 'run'; g.player.override = null; g.player.overrideTimer = 0; g.player.controlsLocked = false;
-      this.overlay.layer.hidden = true;
+      this.overlay.layer.hidden = true; this.doc.documentElement?.classList?.remove('death-closing');
       this.overlay.word.style.opacity = this.overlay.punch.style.opacity = this.overlay.black.style.opacity = this.overlay.cry.style.opacity = '0';
       emit('deathCloseCancel', this.soundDetail);
       if (show) g.readyLastPage();
