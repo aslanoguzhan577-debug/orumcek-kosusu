@@ -35,6 +35,7 @@ export const CONFIG = {
     jawSnapMs: 1080, reducedJawSnapMs: 500, salivaFadeMs: 1120, teeth: 24, toothWidth: .035, toothHeight: .10,
     salivaX: [.20, .40, .60, .80], salivaStart: .08, salivaEnd: .55, salivaWidthStart: 3, salivaWidthEnd: 1, salivaAlpha: .65,
     tongueHeight: .22, eyeX: [.16, .61], eyeY: .08, eyeWidth: .23, eyeHeight: .12, eyeVertices: 26, eyeAngle: 35,
+    faceMaxAspect: 1.45, eyeHeightScale: 1.1,
     jawOpen: .65, jawClosed: .10, irisRadius: .75,
     popMs: 60, popTurnMs: 40, popStart: .78, popPeak: 1.04, wordShakeMs: 90, wordPeriod: 30, wordShakeX: 3, wordShakeY: 2,
     holdMs: 120, fadeMs: 120, reducedWordFadeInMs: 60, reducedWordHoldMs: 80, reducedWordFadeOutMs: 100,

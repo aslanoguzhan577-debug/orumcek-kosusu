@@ -84,11 +84,17 @@ export function printShareCard(run) {
     drawShareCard(canvas, run);
     const url = canvas.toDataURL('image/png');
     if (!url.startsWith('data:image/png;base64,')) throw new Error('PNG unavailable');
-    const bytes = atob(url.slice(url.indexOf(',') + 1));
-    const data = new Uint8Array(bytes.length);
-    for (let i = 0; i < bytes.length; i++) data[i] = bytes.charCodeAt(i);
     const filename = `daily-bugle-${run.course?.day || 'kosu'}-${run.score}.png`;
-    return { url, filename, file: typeof File === 'function' ? new File([data], filename, { type: 'image/png' }) : null };
+    let file = null;
+    if (typeof File === 'function' && navigator.share && navigator.canShare) {
+      try {
+        const bytes = atob(url.slice(url.indexOf(',') + 1));
+        const data = new Uint8Array(bytes.length);
+        for (let i = 0; i < bytes.length; i++) data[i] = bytes.charCodeAt(i);
+        file = new File([data], filename, { type: 'image/png' });
+      } catch { /* The printed PNG still supports download and long press. */ }
+    }
+    return { url, filename, file };
   } finally {
     canvas.width = canvas.height = 0; // Release the backing store on WebKit's limited canvas heap.
   }

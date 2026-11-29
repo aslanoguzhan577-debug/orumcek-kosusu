@@ -181,7 +181,7 @@ export class DeathArt {
     const jawsOn = visibleAt(p.jawOpacity, low) && p.black < 1;
     const d = this.d0 = p.jawDistance, fh = p.jawHeight / C.jawFrustum, fw = p.jawWidth / C.jawFrustum;
     const gap = p.gapNow ?? p.jawGap; // gapNow adds the slide-in from beyond the screen edges (death-closer.js paint)
-    const vUp = .5 - gap / 4, vLow = .5 + gap / 4, lift = vUp - (.5 - C.jawOpen / 4);
+    const vUp = .5 - gap / 4, vLow = .5 + gap / 4;
     for (let s = 0; s < 2; s++) {
       const range = Q[37 + s]; // flat ink jaws live in the unlit mesh: a lit box near the lens showed a grey specular band
       if (!jawsOn) { this.collapse(K, range); continue; }
@@ -230,13 +230,17 @@ export class DeathArt {
       this.glint(Q[29], x0 + t.x * rr - this.right.x * .4 * rr, floor + p.cocoonHeight * .62, z0 + t.z * rr - this.right.z * .4 * rr, .08, .035);
     } else this.collapse(K, Q[29]);
     // Eyes ride the upper jaw; R4 squint .12 -> .07 about the eye box centre.
+    const faceWidth = Math.min(1, C.faceMaxAspect / camera.aspect);
+    const faceHeight = camera.aspect * faceWidth;
+    const eyeCenter = vUp - (.5 - C.jawOpen / 4 - C.eyeY - C.eyeHeight / 2) * Math.min(1, faceHeight);
     for (let e = 0; e < 2; e++) {
       const range = Q[30 + e];
       if (!jawsOn) { this.collapse(K, range); continue; }
-      const x = C.eyeX[e], y = C.eyeY + lift, cy = y + C.eyeHeight / 2;
-      const tall = Math.min(1, camera.aspect * 1.1); // portrait: .12 of the height made the eyes taller than wide (blobs)
+      const x = C.eyeX[e];
       for (let k = 0; k < range.count; k++) {
-        const {x: ex, y: ey} = EYE[k], u = x + (e ? 1 - ex : ex) * C.eyeWidth, v = cy + (ey - .5) * p.eyeHeight * tall;
+        const {x: ex, y: ey} = EYE[k];
+        const u = .5 + (x + (e ? 1 - ex : ex) * C.eyeWidth - .5) * faceWidth;
+        const v = eyeCenter + (ey - .5) * p.eyeHeight * C.eyeHeightScale * faceHeight;
         this.screen(K, range.start + k, u, v, d - .002, camera, fw, fh);
       }
     }
@@ -258,8 +262,9 @@ export class DeathArt {
       const range = Q[33 + s], lower = s >= 2;
       if (!jawsOn) { this.collapse(K, range); continue; }
       for (let j = 0; j < 4; j++) {
-        const u = .08 + SHEEN[j][0] * .19;
-        const v = lower ? vLow + .20 + (1 - SHEEN[j][1]) * .04 : C.eyeY + lift - .05 + SHEEN[j][1] * .06;
+        const u = .5 + (.08 + SHEEN[j][0] * .19 - .5) * faceWidth;
+        const v = lower ? vLow + .20 + (1 - SHEEN[j][1]) * .04
+          : eyeCenter - (C.eyeHeight * C.eyeHeightScale / 2 + .04 - SHEEN[j][1] * .03) * faceHeight;
         this.screen(K, range.start + j, s % 2 ? 1 - u : u, v, d - .002, camera, fw, fh);
       }
     }

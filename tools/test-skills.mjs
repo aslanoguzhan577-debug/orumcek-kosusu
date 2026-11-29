@@ -5476,6 +5476,13 @@ await import('./test-audio.mjs');
     tick(900);camera.updateMatrixWorld(true);
     // R4: projected tooth tips follow the pattern and lean to the centre.
     const pos=realArt.colour.geometry.attributes.position,tip=k=>tmp.fromBufferAttribute(pos,realArt.colour.ranges[k].start+2).project(camera),base=k=>tmp.fromBufferAttribute(pos,realArt.colour.ranges[k].start).project(camera);
+    for (const eye of realArt.colour.ranges.slice(30, 32)) {
+      const bounds = new REAL_THREE.Box2();
+      for (let j = 0; j < eye.count; j++) bounds.expandByPoint(tmp.fromBufferAttribute(pos, eye.start + j).project(camera));
+      const pixelRatio = (bounds.max.y - bounds.min.y) * h / ((bounds.max.x - bounds.min.x) * w);
+      ok(Math.abs(pixelRatio - .574) < .002, 'open eye retains its model silhouette in screen pixels at ' + w + 'x' + h);
+      ok(bounds.min.y > base(5).y && bounds.max.y < 1, 'whole eye fits above the upper teeth');
+    }
     for(let j=0;j<12;j++){const edgeY=base(j).y,t=tip(j);ok(Math.abs((edgeY-t.y)/2-.10*C.toothPattern[j])<1e-6,'11.4/R4 upper tooth height '+j);const cx=(j+.5)/12*2-1;ok(Math.sign(t.x-cx)===Math.sign(-cx)||Math.abs(cx)<1e-9,'11.4/R4 tip leans to centre '+j);}
     for(let j=0;j<12;j++){const lowEdge=base(12+j).y;ok(Math.abs((tip(12+j).y-lowEdge)/2-.10*C.toothPattern[11-j])<1e-6,'11.4/R4 lower tooth reversed '+j);}
     ok(base(5).y<base(0).y-1e-4&&base(17).y<base(12).y-1e-4,'11.4/grin both tooth rows sag in the middle');ok(closer.overlay.lips.length===4&&closer.overlay.lips.every(n=>n.attrs.opacity==='1'&&n.attrs.d.includes('Q')),'11.4/grin four curved DOM lip paths on with the jaws');eq(closer.pose.gapNow,closer.pose.jawGap,'11.4/grin jaws fully slid in by900');

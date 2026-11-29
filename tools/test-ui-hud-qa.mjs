@@ -1167,7 +1167,7 @@ const share11 = {};
     share11.clipFail=await run(null,()=>{throw new Error('insecure');});
     share11.fallbackValue=getOrCreateElement('share-text').value;
     // The canvas mock above cannot export PNG. Exercise the image branch through the same button, too.
-    const createElement = document.createElement, priorPath = globalThis.Path2D;
+    const createElement = document.createElement, priorPath = globalThis.Path2D, priorFile = globalThis.File;
     const preview = getOrCreateElement('share-preview'), image = getOrCreateElement('share-image');
     const printed = [], png = 'data:image/png;base64,iVBORw0KGgo=';
     try {
@@ -1190,6 +1190,20 @@ const share11 = {};
       share11.inGesture = !!shared; await click;
       share11.file = shared.files[0]; share11.printed = printed.slice();
       share11.pngBytes = [...new Uint8Array(await share11.file.arrayBuffer())].join(',');
+      const shareButton = getOrCreateElement('b-share');
+      let rejectSheet, sheetCount = 0;
+      const sheet = new Promise((resolve, reject) => { rejectSheet = reject; });
+      setNav({ canShare: () => true, share() {
+        sheetCount++;
+        return sheet;
+      } });
+      const pending = Promise.all([tap(), tap()]);
+      share11.singleSheet = sheetCount === 1 && shareButton.disabled;
+      game.state.mode = 'menu';
+      rejectSheet(new Error('sheet closed after leaving the last page'));
+      await pending;
+      share11.lateRejection = preview.hidden && !shareButton.disabled;
+      game.state.mode = 'over';
       setNav({ canShare: () => true, share() { throw Object.assign(new Error(), { name: 'AbortError' }); } });
       await tap(); share11.quietCancel = preview.hidden;
       setNav({ canShare: () => true, share() { throw new Error('denied'); } });
@@ -1199,11 +1213,23 @@ const share11 = {};
       let textOnlyCalls = 0;
       setNav({ canShare: () => false, share() { textOnlyCalls++; } });
       await tap(); share11.unsupportedImage = !preview.hidden && !textOnlyCalls && getOrCreateElement('share-download').href === png;
+      await getOrCreateElement('share-close').dispatch('click');
+      const download = getOrCreateElement('share-download');
+      globalThis.File = class { constructor() { throw new TypeError('File unavailable'); } };
+      setNav({ canShare: () => true, share() { textOnlyCalls++; } });
+      await tap();
+      share11.imageOnly = !preview.hidden && !textOnlyCalls && download.href === image.src && image.src === png
+        && download.download === 'daily-bugle-2000-01-01-12840.png' && image.alt.includes('HULK') && image.alt.includes('01.01.2000');
+      await getOrCreateElement('share-close').dispatch('click');
+      globalThis.File = priorFile;
+      setNav({ canShare() { throw new TypeError('file check failed'); }, share() { textOnlyCalls++; } });
       game.result = { ...sealed, skin: 'kitty', course: { kind: 'normal' } };
       printed.length = 0; await tap(); share11.normalPrint = printed.slice();
+      share11.normalPreview = !preview.hidden && !textOnlyCalls && download.download === 'daily-bugle-kosu-12840.png';
       game.result = sealed;
     } finally {
       document.createElement = createElement;
+      globalThis.File = priorFile;
       if (priorPath) globalThis.Path2D = priorPath; else delete globalThis.Path2D;
     }
     // Midnight: a result sealed on an earlier day shows the new-day line in the target box.
@@ -1243,6 +1269,8 @@ test('Bugle PNG uses the finished edition and opens file sharing within the tap'
   for (const s of ['HULK','12.840','3.720 m','ASLAN','01.01.2000']) assert(share11.printed.some(t => t.includes(s)), 'printed ' + s);
   assert(share11.normalPrint.includes('HELLO KITTY') && !share11.normalPrint.some(t => t.includes('GÜNÜN PARKURU')), 'next normal run replaces the hero and daily edition');
   assert(share11.quietCancel && share11.dismissed && share11.rejectedImage && share11.unsupportedImage, 'cancel, close, rejection and unsupported files');
+  assert(share11.singleSheet && share11.lateRejection, 'rapid taps open one sheet and late rejection cannot reopen the previous page');
+  assert(share11.imageOnly && share11.normalPreview, 'File construction or canShare failure preserves the correct printable PNG and download name');
   const css = readFileSync(new URL('../ui.css',import.meta.url),'utf8');
   assert(/\.menu-sound \.btn \{[^}]*width: 56px; height: 56px; min-height: 56px/.test(css), 'both menu audio switches have 56px targets');
 });
