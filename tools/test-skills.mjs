@@ -2040,9 +2040,10 @@ for (const material of Object.values(sharedFacade.facades)) {
   eq(p.mesh.count, 1, 'unknown segment release is a no-op');
   eq(json([...p.mesh.geometry.aUv.array]), beforeUnknown, 'unknown release keeps UVs');
   p.release(segA);
-  const paintCalls = [], recordEvents = [], newsStore = new Map();
+  const paintCalls = [], recordEvents = [], newsStore = new Map(), livePaints = [], newsEvents = new EventTarget();
+  const { liveRow } = await import('../src/bugle-live.js');
   const newsGame = { state: { mode: 'menu', score: 0, multiplier: 3 }, mult: { base: 3 }, addSystem: (s) => s };
-  const newsWorld = { distance: 0 }, newsAtlas = { image: { getContext: () => ({}) } };
+  const newsWorld = { distance: 0 }, newsAtlas = { image: { getContext: () => ({ drawImage() {} }) } }; // 14: drawImage for the live page
   let decksBuilt = 0;
   const news = runInNewContext(
     citySource.slice(citySource.indexOf('  const bugleRects ='), citySource.indexOf('  const portals =')) +
@@ -2055,6 +2056,9 @@ for (const material of Object.values(sharedFacade.facades)) {
       getRecords: () => { try { return { bestScore: JSON.parse(newsStore.get('spidey.records.v1')).entries[0]?.s || 0 }; } catch { return { bestScore: 0 }; } },
       dayPhaseAt, loopOf, districtAt, updateScenery() {}, announcer: { update() {} }, reset() {},
       emit: (name, detail) => recordEvents.push({ name, detail }),
+      // 14 live Bugle page: a load-time canvas, a sub-rect upload, its own event listeners
+      document: { createElement: () => ({ getContext: () => ({ drawImage() {} }) }) }, THREE: REAL_THREE, liveRow,
+      drawBuglePage: (...args) => livePaints.push(args), events: newsEvents,
     });
   eq(decksBuilt, 80, 'all decks prebuilt at load');
   eq(paintCalls.length, 1, 'first Bugle paint at city init after main fonts await');
@@ -2094,6 +2098,25 @@ for (const material of Object.values(sharedFacade.facades)) {
   eq(json(recordEvents), json([{ name: 'recordPass', detail: { score: 101 } }]), 'real city emits one recordPass per run, even if score later falls');
   news.resetNews(); newsGame.state.score = 0; news.updateNewsContext();
   eq(news.ctx.stumbleD, -1, 'restart clears stumble news');
+  { // 14: one live page per km (at most every liveEvery s), shown by the next liveBoards boards, then the deck again
+    Object.assign(newsGame.state, { distance: 1200, time: 50 }); news.system.update();
+    eq(livePaints.length, 1, '14 live: crossing 1 km paints one live page'); eq(livePaints[0][5].headline.includes('1 KM'), true, '14 live: km headline');
+    news.system.update(); eq(livePaints.length, 1, '14 live: same km never repaints');
+    Object.assign(newsGame.state, { distance: 2100, time: 50 + CONFIG.city.liveEvery / 2 }); news.system.update();
+    eq(livePaints.length, 1, '14 live: too soon after the last page is skipped');
+    const g4 = json([0.5, 0, 0.25, 0.25]), seen = [];
+    for (let i = 0; i < CONFIG.city.liveBoards + 1; i++) { news.takeBugle(segA, anchor); pools.bugle.update(); seen.push(json([...pools.bugle.mesh.geometry.aUv.array.slice(0, 4)])); pools.bugle.release(segA); }
+    eq(seen.filter((uv) => uv === g4).length, CONFIG.city.liveBoards, '14 live: the next boards show slot G4, then the deck resumes');
+    newsEvents.dispatchEvent(new CustomEvent('nearMiss', { detail: { combo: CONFIG.nearMiss.maxCombo } }));
+    eq(livePaints.length, 1, '14 live: KIL PAYI master page also waits for liveEvery');
+    newsGame.state.time = 1000; newsEvents.dispatchEvent(new CustomEvent('nearMiss', { detail: { combo: CONFIG.nearMiss.maxCombo } }));
+    eq(livePaints.length, 2, '14 live: KIL PAYI master page'); newsGame.state.time = 2000;
+    newsEvents.dispatchEvent(new CustomEvent('nearMiss', { detail: { combo: CONFIG.nearMiss.maxCombo } }));
+    eq(livePaints.length, 2, '14 live: KIL PAYI master page once per run');
+    const before = paintCalls.length; newsGame.state.mode = 'menu'; news.resetNews(); news.refreshBugle();
+    eq(paintCalls.length, before + 1, '14 live: the next refresh repaints the ordinary G4');
+    newsGame.state.mode = 'running'; Object.assign(newsGame.state, { distance: 0, time: 0 }); news.resetNews();
+  }
   newsStore.set('spidey.name', 'ECE');
   const onStart = runInNewContext(citySource.slice(citySource.indexOf('  const onStart ='), citySource.indexOf('  const onGameOver =')) + '\nonStart;', {
     refreshBugle: news.refreshBugle, reset: () => news.resetNews(), cityShift: 3640,
@@ -3550,6 +3573,7 @@ Object.assign(game, rowSaved);
 }
 
 await import('./test-audio.mjs');
+await import('./test-ghost-nearmiss.mjs'); // 14: ghost link codec + near-miss window
 
 // ---------- 11.2 Task 1: advertised hero durations are real (shop math + level validation) ----------
 // heroSpecial and ironSpider both step +0.5 s per level, clamped to the shop maxLevel 20.

@@ -158,6 +158,7 @@
         </button>
       </div>
       <p class="gift-used" id="h-gift-used" hidden></p>
+      <p class="ghost-cue" id="ghost-cue" aria-hidden="true" hidden></p>
     </div>
 
     <!-- Ana menü -->
@@ -274,6 +275,7 @@
             <span class="lp-seal" id="lp-seal" hidden>YENİ SAYI!</span>
             <div class="lp-extra" id="lp-extra" hidden></div>
           </section>
+          <p class="lp-race" id="lp-race" hidden></p>
           <p class="lp-target" id="lp-target"></p>
           <section class="share-fallback" id="share-fallback" hidden>
             <label for="share-text" class="lp-eyebrow">PAYLAŞIM METNİ</label>
@@ -307,6 +309,7 @@
           <div class="print-tools">
             <p>Kaydetmek için karta basılı tut.</p>
             <a id="share-download" class="btn yellow" download>RESMİ İNDİR</a>
+            <button id="share-link" class="btn blue" type="button" hidden>YARIŞ LİNKİNİ KOPYALA</button>
             <button id="share-close" class="btn cream" type="button">KAPAT</button>
           </div>
         </dialog>
@@ -327,6 +330,7 @@
           </div>
           <p class="bugle-note">Aynı tarih, aynı ham yol ve engeller. Çarpan ve güçler kişisel; mesafeyi de karşılaştır. Gece yarısı koşun başladığın güne yazılır.</p>
           <p class="bugle-note" id="dl-status" role="status"></p>
+          <p class="bugle-ghost" id="dl-ghost" role="status" hidden></p>
         </article>
         <button id="b-daily-run" class="btn big daily-run" type="button">BUGÜNÜ KOŞ!</button>
         <button id="b-daily-back" class="btn cream" type="button">GERİ</button>

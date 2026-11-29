@@ -182,7 +182,7 @@ export function createCityLife(game, glyphs, cityShift) {
         put(steam, steam.count++, puff.x + puff.side * S.drift * puff.age, -11 + S.rise * puff.age, puff.z, radius);
       }
       phaseAt(d, phase); fog.setHex(phase.fog); steam.material.color.setHex(S.color).lerp(fog, S.fog);
-      steam.visible = steam.count > 0; steam.instanceMatrix.needsUpdate = true;
+      steam.visible = steam.count > 0 && !game.ghostRace?.root.visible; steam.instanceMatrix.needsUpdate = true; // 14: the ghost's draw call is paid by the steam
       airship.position.set(C.blimp.x + C.blimp.sway * Math.sin(time / C.blimp.period), C.blimp.y, C.blimp.z);
       airship.material.color.setHex(phase.tint); airship.visible = tunnelAt(d) <= 0.5; banner.visible = true;
       const n = Math.max(1, Math.min(99, Math.round(game.state.multiplier)));

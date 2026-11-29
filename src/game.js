@@ -79,7 +79,7 @@ const state = {
 // and factor 2 (Bugle Manşeti).
 // factor is read off state.bugleTime instead of being written by the bugle: zeroing that
 // at a run start can then never leave a stale x2 behind.
-const mult = { base: 1, run: 0, temp: 0, event: 0, factor: 1 };
+const mult = { base: 1, run: 0, temp: 0, event: 0, factor: 1, style: 0 }; // style: near-miss combo (near-miss.js), distance score only
 
 // How much higher a normal jump goes while the Örümcek Yayı is on (player.js / sense.js).
 export const jumpScale = () => (state.springTime > 0 ? CONFIG.spring.jumpScale : 1);
@@ -327,7 +327,7 @@ export const game = {
       // every metre gained this frame (a power-up's distance jump included) is paid at the multiplier
       mult.factor = state.bugleTime > 0 ? 2 : 1;
       state.multiplier = (mult.base + mult.run + mult.temp + mult.event) * mult.factor;
-      scoreAcc += (state.distance - dist0) * CONFIG.scorePerMeter * state.multiplier;
+      scoreAcc += (state.distance - dist0) * CONFIG.scorePerMeter * state.multiplier * (1 + mult.style);
       state.score = Math.floor(scoreAcc) + state.coins * CONFIG.coinScore;
       this.runMissions?.measure();
       this.album?.measure?.();
@@ -352,6 +352,7 @@ export const game = {
     mult.temp = 0;
     mult.event = 0;
     mult.factor = 1;
+    mult.style = 0;
     state.multiplier = mult.base; // base is permanent (missions.js)
     state.time = 0;
     state.speed = CONFIG.startSpeed;

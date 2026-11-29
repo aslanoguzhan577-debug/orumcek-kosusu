@@ -33,6 +33,8 @@ import { coverArt, HEROES } from './cover-art.js';
 import { HEADLINES } from './bugle-logic.js';
 import { printShareCard } from './share-card.js';
 import { localDay, getDaily, dailyStatus } from './daily-course.js';
+import { linkCode, ghostLink } from './ghost.js';
+import { raceLine } from './ghost-race.js';
 
 const KEY_NAME = 'spidey.name';
 const KEY_SKIN = 'spidey.skin';
@@ -862,7 +864,9 @@ function paintLastPage(r) {
   // Midnight: the finished run keeps its day; BİR DAHA! starts the new day's course.
   $('lp-target').textContent = $('lp-target-land').textContent = daily && localDay() !== daily.day
     ? `YENİ GÜN, YENİ PARKUR · ${dottedDay(localDay())}` : result?.target?.text || '';
-  $('lp-status').textContent = `${fmt(r.score)} puan, ${fmt(r.distance)} metre, ${fmt(r.coins)} koşu altını. ${DEATH_CAUSES[cause].copy[variant]}`;
+  const race = daily && game.ghostRace?.lastRunId === result?.id ? raceLine(game.ghostRace.outcome) : '';
+  if ($('lp-race')) { $('lp-race').textContent = race; $('lp-race').hidden = !race; }
+  $('lp-status').textContent = `${race ? race + ' ' : ''}${fmt(r.score)} puan, ${fmt(r.distance)} metre, ${fmt(r.coins)} koşu altını. ${DEATH_CAUSES[cause].copy[variant]}`;
   const albumMessage = albumStatus().message;
   if (albumMessage && $('o-record-status')) $('o-record-status').textContent = [recordsStatus(), albumMessage].filter(Boolean).join(' · ');
 }
@@ -988,10 +992,17 @@ export function bugleHeadline(day, name) {
   const [y, m, d] = dayParts(day), list = HEADLINES.generic;
   return list[(Date.UTC(y, m - 1, d) / 86400000) % list.length][1].replaceAll('{N}', String(name || 'ADSIZ').toLocaleUpperCase('tr-TR'));
 }
-export function dailyShareText(result, name) {
+export function dailyShareText(result, name, link = '') {
   return ['ÖRÜMCEK KOŞUSU · GÜNÜN PARKURU', `${dottedDay(result.course.day)} · Parkur v${result.course.v}`,
     `${cleanName(name) || 'Adsız'}: ${fmt(result.score)} puan · ${fmt(result.distance)} m · tepe ×${Math.max(1, Math.floor(result.multiplierPeak || 1))}`,
-    'Aynı yolu koş, sayını yaz!', 'Çarpan ve güçler kişisel; mesafeyi de karşılaştır.'].join('\n');
+    'Aynı yolu koş, sayını yaz!', 'Çarpan ve güçler kişisel; mesafeyi de karşılaştır.',
+    ...(link ? ['Hayaletimle yarış: ' + link] : [])].join('\n');
+}
+// 14: the just-finished daily run as a race link ('' when there is none)
+const pageBase = () => location.href.split('#')[0];
+function raceLink(result) {
+  const g = game.ghostRace;
+  return result?.course?.kind === 'daily' && g?.lastRunId === result.id ? ghostLink(g.lastCode, pageBase()) : '';
 }
 let dailyReturn = 'menu';
 function paintDaily() {
@@ -1002,7 +1013,28 @@ function paintDaily() {
   $('dl-peak').textContent = today?.bestScore ? `TEPE ×${today.bestScore.m}` : 'HENÜZ KOŞU YOK';
   $('dl-distance').textContent = today?.bestDistance ? `${fmt(today.bestDistance.d)} m` : '—';
   $('dl-status').textContent = dailyStatus() || 'Sınırsız deneme · ayrı günlük rekor.';
+  const rival = game.ghostRace?.rivalFor(day), ghostLine = $('dl-ghost');
+  if (ghostLine) {
+    ghostLine.textContent = linkNote || (rival ? (rival.own ? `HAYALETİNLE YARIŞ: BUGÜNKÜ EN UZUN KOŞUN ${fmt(rival.d)} m.`
+      : `${rival.name} SENİ ÇAĞIRDI: HAYALETİ ${fmt(rival.d)} m KOŞTU. GEÇEBİLİR MİSİN?`) : '');
+    ghostLine.hidden = !ghostLine.textContent;
+  }
 }
+// 14: a friend's race link (#g=...). Today's opens the daily page against their ghost; another
+// day's is only explained (its course is gone) and today's course is offered instead.
+let linkNote = '';
+function readRaceLink() {
+  const code = linkCode(location.hash);
+  if (!code || !game.ready || !game.ghostRace) return;
+  try { history.replaceState(null, '', pageBase()); } catch { /* the hash just stays */ }
+  const r = game.ghostRace.acceptLink(code);
+  linkNote = r.ok ? '' : r.reason === 'stale'
+    ? `${r.name || 'ARKADAŞIN'} ${dottedDay(r.day)} PARKURUNDAN ÇAĞIRDI; O GÜNÜN YOLU KAPANDI. BUGÜNÜN PARKURUNU KOŞ, LİNKİNİ SEN GÖNDER!`
+    : 'YARIŞ LİNKİ OKUNAMADI (EKSİK KOPYALANMIŞ OLABİLİR). BUGÜNÜN PARKURU HAZIR.';
+  if (game.state.mode === 'menu') openDaily();
+}
+events.addEventListener('ready', readRaceLink);
+window.addEventListener('hashchange', readRaceLink); // a link opened in the tab that already runs the game
 function openDaily() {
   if (game.state.mode !== 'menu') return;
   dailyReturn = forced || 'menu'; forced = 'daily'; paintDaily();
@@ -1010,6 +1042,7 @@ function openDaily() {
 }
 function startDaily() {
   if (game.state.mode === 'running') return;
+  linkNote = '';
   if (!getName()) { forced = 'menu'; onPlay(); return; } // the existing name validation shows the shake
   lsSet(KEY_NAME, getName());
   forced = null; overAt = Infinity;
@@ -1032,6 +1065,13 @@ function closePrintPreview() {
 }
 printPreview.addEventListener('close', () => { closePrintPreview(); el.share.focus?.(); });
 onButton($('share-close'), closePrintPreview);
+// 14: the image alone cannot carry the race link: copy the share text (link included) next to it
+const printLink = $('share-link');
+if (printLink) onButton(printLink, async () => {
+  try { await navigator.clipboard.writeText(printLink.dataset.text || ''); printLink.textContent = 'LİNK KOPYALANDI!'; }
+  catch { printLink.textContent = 'KOPYALANAMADI'; }
+  setTimeout(() => { printLink.textContent = 'YARIŞ LİNKİNİ KOPYALA'; }, 2500);
+});
 
 async function shareRun() {
   const r = lastResult, result = game.result && game.result.id === r?.runId ? game.result : null;
@@ -1040,14 +1080,15 @@ async function shareRun() {
   const daily = result?.course?.kind === 'daily';
   const title = daily ? 'Örümcek Koşusu · Günün Parkuru' : 'Örümcek Koşusu';
   const name = r.name;
-  const text = daily ? dailyShareText(result, name) : `Örümcek Koşusu'nda ${fmt(r.score)} puan yaptım! Beni geçebilir misin? — ${name}`;
+  const link = raceLink(result);
+  const text = daily ? dailyShareText(result, name, link) : `Örümcek Koşusu'nda ${fmt(r.score)} puan yaptım! Beni geçebilir misin? — ${name}`;
   let card;
   try { card = printShareCard({ ...(result || r), name }); } catch { /* Text edition if the canvas cannot export. */ }
   if (card) {
     try {
       if (card.file && navigator.share && navigator.canShare?.({ files: [card.file] })) {
         el.share.disabled = true;
-        await navigator.share({ files: [card.file], title });
+        await navigator.share(link ? { files: [card.file], title, text } : { files: [card.file], title });
         return;
       }
     } catch (error) {
@@ -1056,6 +1097,7 @@ async function shareRun() {
     printImage.src = printDownload.href = card.url;
     printImage.alt = `${name} · ${HEROES[result?.skin]?.name || 'SPIDER-MAN'} · ${fmt(r.score)} puan · ${fmt(r.distance)} m${daily ? ' · ' + dottedDay(result.course.day) : ''}`;
     printDownload.download = card.filename;
+    if (printLink) { printLink.hidden = !link; printLink.dataset.text = text; }
     printPreview.hidden = false;
     printPreview.showModal?.(); printDownload.focus();
     return;
@@ -1237,6 +1279,7 @@ function updateTopHud(st) {
 
 }
 
+const ghostCue = $('ghost-cue');
 function updateHud(dtMs = 0) {
   const st = game.state;
   if (st.score !== cache.score) { cache.score = st.score; el.score.textContent = fmt(st.score); }
@@ -1256,6 +1299,9 @@ function updateHud(dtMs = 0) {
   if (gold !== cache.multGold) { cache.multGold = gold; el.mult.classList.toggle('gold', gold); }
 
   updateTopHud(st);
+  // 14 ghost race cue: its own small element below the top HUD, never part of it
+  const cue = st.mode === 'running' && !st.runClosing ? game.ghostRace?.cue || '' : '';
+  if (cue !== cache.ghostCue && ghostCue) { cache.ghostCue = cue; ghostCue.textContent = cue; ghostCue.hidden = !cue; }
 
   // Yetenek düğmesi: gerçek durum (aktif > birazdan > boş > hazır); UI game.state'e yazmaz
   const skin = game.skin || 'spider';

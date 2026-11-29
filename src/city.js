@@ -26,7 +26,8 @@ import { toonMaterial } from './models/toon.js';
 import { TRACK } from './world.js';
 import { emit, events } from './events.js';
 import { createAnnouncer, districtInfo, districtAt, dayPhaseAt, dressFor, segCentre, loopMetre, loopOf, loopFlavor } from './city-logic.js';
-import { buildSlots, bugleDeck, heroSlot, recordPassed } from './bugle-logic.js';
+import { buildSlots, bugleDeck, heroSlot, recordPassed, SLOT } from './bugle-logic.js';
+import { liveRow } from './bugle-live.js';
 import { getRecords, topRecords } from './run-results.js';
 import { createCityPieces } from './city-pieces.js';
 import { createBoards } from './city-boards.js';
@@ -34,7 +35,7 @@ import { createChinatown } from './city-chinatown.js';
 import { createDayCycle } from './daycycle.js';
 import { createCityLife } from './city-life.js';
 import { drawMidtownAtlas, drawMidtownGlow, drawChinatownAtlas, drawChinatownGlow, drawNeonAtlas, drawNeonGlow,
-  drawTunnelAtlas, drawWater, drawTabela, paintBugle, drawBlimpGlyphs, drawSkylineMask, drawShore, drawChineseAtlas, drawHorizontalBanner, drawVerticalBanner, facadeHook, SKY_VERT, BRIDGE_SKY_FRAG } from './city-tex.js';
+  drawTunnelAtlas, drawWater, drawTabela, paintBugle, drawBuglePage, drawBlimpGlyphs, drawSkylineMask, drawShore, drawChineseAtlas, drawHorizontalBanner, drawVerticalBanner, facadeHook, SKY_VERT, BRIDGE_SKY_FRAG } from './city-tex.js';
 
 // Existing chunk dimensions; district/day numbers live in CONFIG.city.
 const CITY = {
@@ -618,6 +619,8 @@ export function initCity(game) {
     } catch (e) { /* private mode or malformed scores: keep the existing save untouched */ }
     const nextBest = getRecords().bestScore, mult = game.mult.base;
     const next = `${name}|${skin}|${nextBest}|${list.length}|${mult}`;
+    newsName = name;
+    if (liveDirty) { liveDirty = false; signature = ''; } // a live page sits in G4: repaint the ordinary one
     if (next === signature) return;
     best = nextBest; signature = next;
     paintBugle(atlases.bugle.image.getContext('2d'), buildSlots({ name, best, mult, skin, runs: list.length }), name, best, list);
@@ -629,12 +632,35 @@ export function initCity(game) {
     ctx.d = world.distance; ctx.stumbleD = stumbleD;
     ctx.night = dayPhaseAt(d) === 'night'; ctx.loop = loopOf(d); ctx.dawn = districtAt(d) === 'dawn';
   };
+  // 14 live front page: slot G4 is repainted in a 512x256 canvas made at load and sent straight
+  // into its rect of the atlas (texSubImage2D, a quarter megabyte; never the whole 8 MB atlas),
+  // at most every CONFIG.city.liveEvery seconds; the next boards show it.
+  const liveCanvas = document.createElement('canvas'); liveCanvas.width = 512; liveCanvas.height = 256;
+  const liveSource = new THREE.Texture(liveCanvas), liveAt = new THREE.Vector2(1024, 1024 - 768 - 256); // G4, flipY rows
+  let newsName = 'ÖRÜMCEK', liveBoards = 0, liveKm = 0, liveTime = -1e9, liveDirty = false, styleSent = false;
+  const showLive = (kind, n, values) => {
+    if (game.state.time - liveTime < CONFIG.city.liveEvery) return false;
+    liveTime = game.state.time;
+    const [kicker, headline, sub, photo] = liveRow(kind, n, { name: newsName, ...values }), g = liveCanvas.getContext('2d');
+    drawBuglePage(g, 0, 0, 512, 256, { kicker, headline, sub, photo });
+    atlases.bugle.image.getContext('2d').drawImage(liveCanvas, 1024, 768); // keep the CPU atlas truthful
+    game.renderer?.copyTextureToTexture(liveSource, atlases.bugle, null, liveAt); // headless tests have no renderer
+    liveBoards = CONFIG.city.liveBoards; liveDirty = true;
+    return true;
+  };
   const takeBugle = (seg, anchor) => {
-    const deck = currentDeck(), slot = anchor.hero ? heroSlot(ctx) : deck[boardNumber % deck.length];
+    const deck = currentDeck();
+    let slot = anchor.hero ? heroSlot(ctx) : deck[boardNumber % deck.length];
+    if (!anchor.hero && liveBoards > 0) { liveBoards--; slot = SLOT.G4; }
     boardNumber++;
     boards.bugle.take(seg, anchor, bugleRects[slot], 2048, 1024);
   };
-  const resetNews = () => { boardNumber = 0; stumbleD = -1; prevScore = 0; recordSent = false; repaintTime = 0; };
+  const resetNews = () => {
+    boardNumber = 0; stumbleD = -1; prevScore = 0; recordSent = false; repaintTime = 0;
+    liveBoards = liveKm = 0; liveTime = -1e9; styleSent = false;
+  };
+  events.addEventListener('ghostPassed', (e) => showLive('ghost', 0, { rival: e.detail.name, dist: Math.round(e.detail.distance) }));
+  events.addEventListener('nearMiss', (e) => { if (!styleSent && e.detail.combo >= CONFIG.nearMiss.maxCombo) styleSent = showLive('style', 0, {}); });
   const onStumble = () => { if (game.state.mode === 'running') stumbleD = world.distance; };
   const updateIdle = (dt) => {
     if (game.state.mode === 'running') return;
@@ -808,6 +834,8 @@ export function initCity(game) {
       const score = Math.floor(game.state.score);
       if (!recordSent && recordPassed(prevScore, score, best)) { recordSent = true; emit('recordPass', { score }); }
       prevScore = score;
+      const km = Math.floor(game.state.distance / 1000);
+      if (km > liveKm) { liveKm = km; showLive('km', km - 1, { km }); }
     },
     reset,
   });

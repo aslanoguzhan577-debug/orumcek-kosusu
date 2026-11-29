@@ -26,6 +26,8 @@ import { FlashBooster } from './powerups/flash.js';
 import { RepulsorBoost } from './powerups/repulsor.js';
 import { HERO_SPECIAL_TEXTURES } from './powerups/hero-specials.js';
 import { Intro } from './intro.js';
+import { NearMiss } from './near-miss.js';
+import { GhostRace } from './ghost-race.js';
 import { createInput } from './input.js';
 import { CameraRig, MenuView } from './camera.js';
 import { DeathCloser } from './death-closer.js';
@@ -179,6 +181,10 @@ game.flash = flash;
 const repulsor = new RepulsorBoost({ player, scene }); // Iron Man fly boost
 game.addSystem(repulsor);
 game.repulsor = repulsor;
+// 14: near-miss style (after obstacles: it reads their hit flags) and the daily ghost race;
+// the ghost is a second classic Spider-Man, baked into poses here and then dropped
+game.nearMiss = game.addSystem(new NearMiss({ player, obstacles }));
+game.ghostRace = game.addSystem(new GhostRace({ scene, player, model: createSpiderman() }));
 // x-ray silhouette over both suits (the Iron Spider model is a child of player.root by now)
 const xray = createXray(player.root);
 game.xray = xray;

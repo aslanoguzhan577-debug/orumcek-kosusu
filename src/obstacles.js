@@ -241,6 +241,7 @@ export class Obstacles {
     o.halfWidth = shape.halfWidth;
     o.group = null;
     o.owner = o.warned = o.passed = o.hit = false;
+    o.nm = 0; // near-miss.js contact mark
     o.open = undefined;
     this.active.push(o);
     return o;

@@ -71,6 +71,23 @@ export const CONFIG = {
   results: { visibleMissions: 3, missionTargetFraction: 0.80, coverTargetFraction: 0.75, firstDistance: 1000, legacyOverDelayMs: 750, recordRows: 5,
     // last page clock from S=0 (B «Dolum ve kapak anı», R6): counters, badge fills, GEĞİRK!, cover slap, reduced final
     lastPage: { counters: [[220, 540], [340, 660], [460, 780]], badgeDelays: [780, 920, 1060], burpAt: 420, coverAt: 1120, coverMs: 240, reducedAt: 100, extraStamps: 3 } },
+  // 14: daily ghost race (src/ghost.js, src/ghost-race.js) and the near-miss style (src/near-miss.js)
+  ghost: {
+    fill: 0xbfeaff, ink: 0x1b2f8f, // pale veil, comic-blue ink rim
+    opacity: 0.9,
+    aheadFade: [4, 14],   // m in front of the player: fades out before it can stand over obstacles
+    behindFade: [1.5, 4], // m behind: it would sit between the camera and the player
+    shared: 0.45,         // opacity factor while it overlaps the player's own spot
+    endFade: 0.6,         // s the ghost takes to fade where its run ended
+    runFrames: 8,         // baked stride frames (one draw call, one visible mesh at a time)
+    cueHz: 4,             // updates per second of the small ahead/behind cue
+  },
+  nearMiss: {
+    window: 0.25,         // s: the dodge (lane change away, jump, slide) began at most this long before contact
+    styleTime: 2.5,       // s a combo stays alive after the last near miss
+    maxCombo: 5,
+    stylePerCombo: 0.1,   // distance score x(1 + 0.1 * combo) while the combo lives
+  },
   album: {
     nightMetre: 3700, snowLap: 3,
     // R7: the eleven hero ids a cover may remember (album save `heroes`), default spider
@@ -595,6 +612,8 @@ export const CONFIG = {
     },
     weather: [4200, 4240, 4460, 4500],
     stumbleNews: 600,
+    liveEvery: 12,      // 14: s between two live Bugle pages (km / ghost passed / KIL PAYI master)
+    liveBoards: 3,      // 14: the next Bugle boards that show a fresh live page
     repaintEvery: 1,
     phase: {
       DAY: { skyTop: 0x3f9eee, skyMid: 0x8fd0ff, horizon: 0xc9e9ff, fog: 0x9ad4ff, far: 0xa9c6e6, near: 0x8fb0d8, win: 0xffffff, skyWin: 0.2,

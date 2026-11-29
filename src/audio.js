@@ -595,6 +595,16 @@ const SOUNDS = {
     noise({ dur: 0.8, vol: 0.7, attack: 0.002, filter: 'bandpass', f1: 3000, f2: 200, q: 2 });
     tone({ type: 'sine', f: 140, to: 28, dur: 0.7, vol: 0.65, attack: 0.002 });
   },
+  // 14: near-miss whoosh + a soft bell that climbs a whole tone per combo step; outrunning the ghost
+  nearMiss(d) {
+    const step = Math.min(5, Math.max(1, d?.combo || 1)) - 1;
+    noise({ dur: 0.22, vol: 0.12, attack: 0.03, filter: 'bandpass', f1: 2400, f2: 700, q: 2 });
+    tone({ type: 'sine', f: 988 * Math.pow(2, step * 2 / 12), dur: 0.18, vol: 0.07, at: 0.05, attack: 0.004 });
+  },
+  ghostPassed() {
+    tone({ type: 'triangle', f: 659, dur: 0.12, vol: 0.1 });
+    tone({ type: 'triangle', f: 988, dur: 0.24, vol: 0.1, at: 0.11 });
+  },
   // ----- intro clip -----
   i_swing() {
     noise({ dur: 0.55, vol: 0.22, attack: 0.18, filter: 'bandpass', f1: 450, f2: 1900, q: 1.6 });
@@ -637,6 +647,7 @@ let recordAt = -10;
 events.addEventListener('newRecord', () => { if (ctx) recordAt = ctx.currentTime; });
 events.addEventListener('deathCloseCancel', stopCloser);
 MIN_GAP.eventDodge = 0.08;
+MIN_GAP.nearMiss = 0.08;
 
 function play(name, detail) {
   if (!settings.sfx || !unlocked || paused || document.hidden || !ctx || ctx.state !== 'running') return;

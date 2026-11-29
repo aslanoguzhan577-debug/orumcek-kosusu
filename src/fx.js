@@ -263,6 +263,13 @@ const WORDS = {
   gong:  { t: 'GONG!',  burst: '#38d5ff', fill: '#0e3a9c' },
   manset: { t: 'x2 MANŞET!', paper: true, fill: '#12161f' },
   plus1: { t: '+1', burst: '#16e0c6', fill: '#ffffff' },
+  // 14 near-miss style (near-miss.js): calm blue/cream, no flashing colours
+  fiuu:  { t: 'FİUU!',  burst: null,      fill: '#ffffff', stroke: '#1a3cb0' },
+  kil:   { t: 'KIL PAYI!', burst: '#fdf7e6', fill: '#1a3cb0' },
+  vizz:  { t: 'VIZZ!',  burst: null,      fill: '#bfeaff', stroke: '#12161f' },
+  ustuste: { t: 'ÜST ÜSTE!', burst: '#ffd23a', fill: '#1a3cb0' },
+  usta:  { t: 'STİL USTASI!', burst: '#ffd23a', fill: '#e0262c' },
+  gectin: { t: 'GEÇTİN!', burst: '#bfeaff', fill: '#1a3cb0' }, // 14 ghost race: outran the ghost
 };
 // Flaş Fotoğraf'ın üç kademesi (game.mult.run = 5 / 6 / 7): "xN" diyafon sticker'ı
 for (let b = 5; b <= 7; b++) WORDS['x' + b] = { t: 'x' + b, shutter: true, fill: '#e0262c' };
@@ -542,10 +549,11 @@ export function initFx(game) {
       _cr.setFromMatrixColumn(camera.matrixWorld, 0);
       s.sprite.position.addScaledVector(_cr, -Math.sign(_v.x) * over * visW * 0.5);
     }
-    s.t = 0; s.life = life; s.scroll = scroll; s.active = true;
+    s.t = 0; s.life = life; s.scroll = scroll; s.active = true; s.calm = false;
     s.sprite.visible = true;
     s.sprite.material.opacity = 1;
     s.sprite.scale.set(0.01, 0.01, 1);
+    return s;
   }
 
   // ----- shockwave ring (ironSave) -----
@@ -676,6 +684,22 @@ export function initFx(game) {
     if (d.type === 'gap') showText('hop', pl.x, pl.y + 2.1, -1, 0.22);
     else if (d.type === 'gate') eventSparks({ x: pl.x, y: 1.0, z: 0 }, { n: 5, speed: 5, colors: [0xff2d2d, 0xffffff], up: 0.1 });
     else if (d.type === 'girder') { edgeLines(0.8); rowLinesOff = simTime + 0.25; }
+  });
+  // 14 "KIL PAYI!": the word sits over the dodged obstacle beside the player's head, low on the
+  // screen where nothing is coming; a gap keeps its own HOP! (rowPass) and only adds the sting.
+  const NEAR_WORDS = ['fiuu', 'kil', 'vizz'];
+  let nearWord = 0;
+  on('nearMiss', (d) => {
+    if (d.type === 'gap') return;
+    const pl = player(), key = d.combo >= 4 ? 'usta' : d.combo >= 2 ? 'ustuste' : NEAR_WORDS[nearWord++ % NEAR_WORDS.length];
+    const side = d.side || (pl.x > 0.3 ? -1 : 1);
+    const s = showText(key, pl.x + side * 1.25, pl.y + 1.9, 0.2, d.combo >= 4 ? 0.26 : 0.22, 0.75, true);
+    s.calm = reduceMotion;
+  });
+  on('ghostPassed', () => {
+    const pl = player();
+    const s = showText('gectin', pl.x + (pl.x > 0.3 ? -1.3 : 1.3), pl.y + 2.1, 0, 0.24, 1.0, true);
+    s.calm = reduceMotion;
   });
   on('gapPatch', (d) => {
     showText('cank', 0, 1.8, d.position.z, 0.3);
@@ -1631,7 +1655,8 @@ export function initFx(game) {
       const k = s.t / s.life;
       if (k >= 1) { s.active = false; s.sprite.visible = false; continue; }
       let sc;
-      if (k < 0.15) { const u = k / 0.15; sc = 0.25 + 1.0 * (1 - (1 - u) * (1 - u)); } // pop in, overshoot
+      if (s.calm) sc = 1; // reduced motion: no pop, no rise
+      else if (k < 0.15) { const u = k / 0.15; sc = 0.25 + 1.0 * (1 - (1 - u) * (1 - u)); } // pop in, overshoot
       else if (k < 0.3) sc = 1.25 - 0.25 * ((k - 0.15) / 0.15);
       else sc = 1;
       if (k > 0.72) { const u = (k - 0.72) / 0.28; sc *= 1 - 0.25 * u; s.sprite.material.opacity = 1 - u; }
@@ -1644,7 +1669,7 @@ export function initFx(game) {
         s.sprite.material.rotation = s.rot0 + (1 - u) * (1 - u) * -2.6;
       }
       s.sprite.scale.set(s.baseW * sc, s.baseW * sc * s.aspect, 1);
-      if (!s.wobble) s.sprite.position.y += dt * 0.6;
+      if (!s.wobble && !s.calm) s.sprite.position.y += dt * 0.6;
       if (s.scroll) s.sprite.position.z += dz;
     }
 
