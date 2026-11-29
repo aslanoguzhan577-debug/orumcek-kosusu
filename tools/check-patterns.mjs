@@ -20,10 +20,11 @@
 // in at least two lanes.
 
 import { CONFIG } from '../src/config.js';
-import { PatternGenerator, speedAt, difficultyAt, endlessK, descLanes, girderOffset } from '../src/patterns.js';
+import { PatternGenerator, speedAt, difficultyAt, endlessK, descLanes, girderOffset, descLength, trainSpawnD, rampAt } from '../src/patterns.js';
 import { districtAt, ROW_HOME } from '../src/city-logic.js';
 import { dailySeed, planDailyRows } from '../src/daily-course.js';
 import { floorW } from '../src/event-logic.js';
+import { createTrapScan, descCells, CELL } from '../src/escape.js';
 
 const P = CONFIG.patterns;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -75,7 +76,7 @@ for (let m = 0; m <= MINUTES; m++) minuteD.push(runDistance(m * 60).d);
 const SEEDS = Number(process.argv[2] || 150);
 const LENGTH = Number(process.argv[3] || Math.ceil(minuteD[MINUTES]));
 const MARGIN_SEEDS = Math.min(SEEDS, Number(process.argv[4] || 40));
-const DAILY_SEEDS = [0, 1, 0xffffffff, ...['2026-11-15', '2026-11-16', '2028-02-29'].map(dailySeed)];
+const DAILY_SEEDS = [0, 1, 0xffffffff, ...['2026-11-15', '2026-11-16', '2026-11-29', '2026-11-30', '2028-02-29'].map(dailySeed)];
 const seeds = Array.from({ length: SEEDS }, (_, i) => (i + 1) * 7919 + 13).concat(DAILY_SEEDS);
 const STEP = 0.25;
 const LANES = CONFIG.laneCount;
@@ -122,9 +123,11 @@ function checkSeed(seed, withMargin) {
   }
   const cell = (d) => Math.max(0, Math.min(cells - 1, Math.floor(d / STEP)));
 
+  const marks = []; // the same spans again for C15, which works on CELL-sized cells
   const mark = (lane, d0, d1, kind) => {
     const i1 = cell(Math.ceil(d1 / STEP) * STEP);
     for (let i = cell(d0); i <= i1; i++) lanes[lane][i] = Math.max(lanes[lane][i], kind);
+    marks.push(lane, d0, d1, kind);
   };
 
   const statics = [];
@@ -402,11 +405,23 @@ function checkSeed(seed, withMargin) {
     return { reach, failAt, winOk };
   };
 
+  // C15 (13): a route from the start is not enough. Every state the player can reach must keep a
+  // way on (src/escape.js T1/T2), proven on these independently built cells.
+  const noTrap = () => {
+    // all generated obstacles (to LENGTH + 200) count; a trap is reported up to LENGTH
+    const n = Math.floor((LENGTH + 200) / CELL), scan = createTrapScan(n);
+    scan.mark(marks, 0, CELL);
+    const t = scan.scan(n, 0, CELL, speedAt, rAt, Math.floor(LANES / 2));
+    return t && t.d < LENGTH && `C15 trap lane ${t.lane} at d=${t.d.toFixed(1)} (speed ${speedAt(t.d).toFixed(1)}): ${t.why}`;
+  };
+
   const global = search(rAt, null);
   if (global.failAt >= 0) {
     fail(seed, `no route at d=${global.failAt.toFixed(1)} m (speed ${speedAt(global.failAt).toFixed(1)}, r ${rAt(global.failAt).toFixed(2)} s)`);
     return counts;
   }
+  const trap = noTrap();
+  if (trap) fail(seed, trap);
   if (withMargin) {
     // passing is monotone in r: a window's margin is the largest r that still passes
     const best = new Array(W).fill(0);
@@ -424,6 +439,71 @@ const t0 = Date.now();
 for (let s = 0; s < seeds.length; s++) {
   const counts = checkSeed(seeds[s], s < MARGIN_SEEDS || s >= SEEDS);
   for (const k in counts) totals[k] = (totals[k] || 0) + counts[k];
+}
+
+// --- 13: the owner's trap, by name. Old generator, seed 918617 at 443.9 m (16 m/s): he slid under
+// the bar in the right lane, a parked train stood behind it in his lane and an oncoming train
+// ran beside him in the middle lane. The old check passed it: a route existed (the left lane).
+{
+  const at = 443.9, O = CONFIG.obstacles;
+  const one = (o) => ({ ...o, len: descLength(o) });
+  const train = one({ type: 'train', lane: 1, d: at + 1.3, cars: 3, ramp: false, speed: 7.2 });
+  train.spawnD = trainSpawnD(train.d, train.speed);
+  const owner = [one({ type: 'low', lane: 0, d: at - 0.3 }), train, one({ type: 'high', lane: 2, d: at }),
+    one({ type: 'wagons', lane: 2, d: at + 9.2, cars: 2, ramp: false })];
+  const trapIn = (descs, start) => {
+    const n = Math.ceil(700 / CELL), scan = createTrapScan(n), cells = [];
+    for (const o of descs) { descCells(o, speedAt, cells); scan.mark(cells, 0, CELL); }
+    const t = scan.scan(n, 0, CELL, speedAt, rAt, start);
+    return { t: t && { ...t }, scan };
+  };
+  const { t, scan } = trapIn(owner, 2);
+  if (!scan.ok[0][Math.floor(400 / CELL)]) fail('owner', 'the left lane should still be a way through (what the old check saw)');
+  if (!t || t.lane !== 2 || !t.why.startsWith('T1') || Math.abs(t.d - at) > 1) fail('owner', `his slide is not reported as the trap: ${JSON.stringify(t)}`);
+  if (trapIn(owner.filter((o) => o !== train), 2).t) fail('owner', 'without the middle train he can leave after the bar: no trap');
+  if (trapIn(owner.filter((o) => o.type !== 'high'), 2).t) fail('owner', 'without the bar the wall gives a fair sideways escape: no trap');
+  // T2: a long parked train beside him in the middle, his lane ends soon after it: the way out
+  // opens for a blink only (0.35 s) -> trap; with the wall 23 m later it stays open long enough.
+  const side = one({ type: 'wagons', lane: 1, d: 100, cars: 20, ramp: false });
+  const blink = trapIn([side, one({ type: 'wagons', lane: 2, d: 297, cars: 1, ramp: false })], 2).t;
+  if (!blink || blink.lane !== 2 || !blink.why.startsWith('T2')) fail('owner', `T2 blink escape not reported: ${JSON.stringify(blink)}`);
+  if (trapIn([side, one({ type: 'wagons', lane: 2, d: 320, cars: 1, ramp: false })], 2).t) fail('owner', 'T2: an escape open for over 1.5 s is fair');
+  // The generator refuses whichever piece closes the trap, in any order of placement.
+  for (const last of owner) {
+    const gen = new PatternGenerator(1);
+    gen._obs = owner.filter((o) => o !== last);
+    const others = trapIn(gen._obs, -1).t;
+    if (!others && gen._admit(last)) fail('owner', `the generator admits the ${last.type} that closes the trap`);
+  }
+}
+
+// --- 13: the distance ramp (separate from speed): 0 up to 500 m, full from 3 km on ---
+{
+  const want = [[0, 0], [500, 0], [1500, 0.4], [3000, 1], [6000, 1]];
+  for (const [d, c] of want) if (Math.abs(rampAt(d) - c) > 1e-9) fail('ramp', `rampAt(${d}) = ${rampAt(d)}, want ${c}`);
+  const R = P.ramp, saved = [R.from, R.full];
+  const stats = (seed, len) => {
+    const g = new PatternGenerator(seed), out = [], s = { trains: 0, moves: 0, obst: 0 };
+    while (g.cursor < len) {
+      const r = g.route, a = g.cursor;
+      g._block(out);
+      if (a >= 3000 && g.route !== r) s.moves++;
+    }
+    for (const o of out) if (o.d >= 3000 && o.d < len && !['coin', 'pickup', 'event'].includes(o.type)) { s.obst++; if (o.type === 'train') s.trains++; }
+    return { s, out };
+  };
+  const on = { trains: 0, moves: 0, obst: 0 }, off = { trains: 0, moves: 0, obst: 0 };
+  for (let seed = 1; seed <= 20; seed++) {
+    const a = stats(seed, 6000);
+    R.from = 1e9; R.full = 2e9;
+    const b = stats(seed, 6000);
+    R.from = saved[0]; R.full = saved[1];
+    const early = (o) => JSON.stringify(o.out.filter((x) => x.d < 480));
+    if (early(a) !== early(b)) fail('ramp', `seed ${seed}: the track before 500 m changes with the ramp`);
+    for (const k in on) { on[k] += a.s[k]; off[k] += b.s[k]; }
+  }
+  console.log(`ramp at 3-6 km, 20 seeds, on / off: trains ${on.trains} / ${off.trains}, route lane changes ${on.moves} / ${off.moves}, obstacles ${on.obst} / ${off.obst}`);
+  if (!(on.trains > off.trains * 1.1 && on.moves > off.moves * 1.4 && on.obst > off.obst)) fail('ramp', 'the ramp does not make 3-6 km harder');
 }
 
 // --- report: the curve by minute ---
@@ -446,4 +526,4 @@ console.log('most alive at once:', capMax, 'pool:', CAP);
 for (const t of ['low', 'high', 'car', 'wagons', 'train', 'coin', 'gap', 'gate', 'girder', 'event']) {
   if (!totals[t]) fail('-', `type ${t} never generated`);
 }
-if (!process.exitCode) console.log('OK: every seed has a passable route; reaction margin >= ' + P.minReaction + ' s everywhere.');
+if (!process.exitCode) console.log('OK: every seed has a passable route and no trap from any reachable state (owner case refused); reaction margin >= ' + P.minReaction + ' s everywhere.');

@@ -20,9 +20,15 @@
 // placed where the route could be until long after they have passed. Other lanes are filled
 // randomly.
 //
+// No trap (13): the route alone is not enough, the player may be in any lane. Every obstacle
+// (route, side, train, row) is admitted only if the cells around it still pass escape.js:
+// passing a jump / slide / ramp never leads into a dead end, and a lane that ends leaves its
+// sideways escape open for a reaction time. A refused obstacle is simply not placed.
+//
 // Difficulty never stops growing (difficultyAt): 0 -> 1 -> difficultyMax on the original
 // curve, then slowly (logarithmically) on. Past difficultyMax the "endless" share k (0 -> 1)
 // tightens the route spacing, adds jump->slide combos, fills the side lanes and speeds up trains.
+// On top, rampAt (13) raises zigzags, route chains, side fill and trains from 500 m to 3 km.
 //
 // Coins (Subway Surfers style): the route lane gets rows, jump arcs, slide rows and ramp-roof
 // rows; when the route moves, a diagonal line leads across; a second (sometimes third) lane gets
@@ -39,6 +45,7 @@
 
 import { CONFIG } from './config.js';
 import { districtAt, loopMetre, ROW_HOME } from './city-logic.js';
+import { createTrapScan, descCells, BLOCK, CELL } from './escape.js';
 
 const LANES = CONFIG.laneCount;
 const CENTER_LANE = Math.floor(LANES / 2);
@@ -85,6 +92,12 @@ export function difficultyAt(d) {
   const extra = clamp(past / P.difficultyDistance2, 0, 1);
   const endless = Math.max(0, past - P.difficultyDistance2);
   return base + (P.difficultyMax - 1) * extra + P.endlessGain * Math.log1p(endless / P.endlessScale);
+}
+
+// Distance difficulty (13), separate from speed: 0 up to patterns.ramp.from, 1 from ramp.full on.
+export function rampAt(d) {
+  const R = CONFIG.patterns.ramp;
+  return clamp((d - R.from) / (R.full - R.from), 0, 1);
 }
 
 // Endless share of a difficulty: 0 up to difficultyMax, then toward 1 (never quite).
@@ -155,9 +168,21 @@ function pickWeighted(rng, table) {
   return table[table.length - 1][0];
 }
 
+// The reaction time the no-trap guard (and tools/check-patterns.mjs) asks for at distance d:
+// patterns.checkGapTime, shrinking toward minReaction (never lower) in the endless phase.
+export function reactionAt(d) {
+  return lerp(CONFIG.patterns.checkGapTime, CONFIG.patterns.minReaction, endlessK(difficultyAt(d)));
+}
+
+const GUARD_STEP = CELL;   // cells of the guard window (the checker scans the same size)
+const GUARD_CELLS = 1024;  // 512 m: look-back + the obstacle + look-ahead always fit
+
 export class PatternGenerator {
   constructor(seed = 1) {
     this.extras = [];
+    this._scan = createTrapScan(GUARD_CELLS);
+    this._cells = [];
+    this._near = new Uint8Array(LANES * (GUARD_CELLS + 1));
     this.reset(seed);
   }
 
@@ -179,6 +204,58 @@ export class PatternGenerator {
     this._placed = new Array(LANES).fill(null);
     this._from = new Array(LANES).fill(0);
     this._coinStop = new Array(LANES).fill(Infinity);
+    this._obs = [];                          // placed obstacles the guard still looks at
+    this._zig = -1;                          // lane the route moves to in the next block (ramp)
+  }
+
+  // The no-trap guard: true (and remembered) when `desc` keeps every reachable state escapable
+  // in a window around it, with the not yet generated track counted as free. A dead end reaches
+  // back along its lane: while `desc` dooms a cell near the window start (where the scan cannot
+  // look back), the window grows backward.
+  _admit(desc) {
+    const P = CONFIG.patterns, scan = this._scan, v = speedAt(desc.d);
+    const near = Math.ceil((v * P.escapeLook) / GUARD_STEP) + 8, before = this._near;
+    let keep = 0;
+    for (const o of this._obs) {                // forget what lies beyond the largest window
+      descCells(o, speedAt, this._cells);
+      if (this._cells[2] > desc.d - GUARD_CELLS * GUARD_STEP) this._obs[keep++] = o;
+    }
+    this._obs.length = keep;
+    for (let look = v * (P.escapeLook + 2) + 20; ; look *= 2) {
+      const d0 = Math.max(0, Math.floor((desc.d - look) / GUARD_STEP) * GUARD_STEP);
+      const n = this._guardScan(d0, desc);
+      if (n < 0) return false;
+      if (d0 === 0) break;
+      let doomed = false;
+      for (let l = 0; l < LANES; l++) for (let i = 0; i <= near; i++) {
+        before[l * (near + 1) + i] = scan.ok[l][i];
+        if (scan.lanes[l][i] !== BLOCK && !scan.ok[l][i]) doomed = true;
+      }
+      if (!doomed) break;
+      this._guardScan(d0, null);                // the same window without it
+      let changed = false;
+      for (let l = 0; l < LANES; l++) for (let i = 0; i <= near; i++) if (before[l * (near + 1) + i] !== scan.ok[l][i]) changed = true;
+      if (!changed) break;
+    }
+    this._obs.push(desc);
+    return true;
+  }
+
+  // Mark the window from d0 with the remembered obstacles (+ desc) and scan it. Returns the cell
+  // count, or -1 for a trap or a window too long to hold.
+  _guardScan(d0, desc) {
+    const scan = this._scan, cells = this._cells;
+    for (const lane of scan.lanes) lane.fill(0);
+    let d1 = d0;
+    for (let j = 0; j <= this._obs.length; j++) {
+      const o = j < this._obs.length ? this._obs[j] : desc;
+      if (!o) break;
+      descCells(o, speedAt, cells);
+      scan.mark(cells, d0, GUARD_STEP);
+      d1 = Math.max(d1, o.d + descLength(o), cells[2]);
+    }
+    const n = Math.ceil((d1 + 4 - d0) / GUARD_STEP); // past the last obstacle the scan counts free track
+    return n > GUARD_CELLS || scan.scan(n, d0, GUARD_STEP, speedAt, reactionAt) ? -1 : n;
   }
 
   addExtra(fn) {
@@ -199,6 +276,7 @@ export class PatternGenerator {
     const v = speedAt(A + 40); // a little faster than now = safer spacing
     const diff = difficultyAt(A);
     const k = endlessK(diff);
+    const c = rampAt(A), R13 = P.ramp; // ramp draws happen only once c > 0: before ramp.from nothing changes
     const blockTime = lerp(P.blockTimeEasy, P.blockTimeHard, Math.min(diff, P.difficultyMax));
     const blockLen = v * lerp(blockTime, P.blockTimeEndless, k);
     let B = A + blockLen;
@@ -231,9 +309,10 @@ export class PatternGenerator {
       if (ordinary) {
 
         // 1. Maybe move the route one lane over (both lanes must be empty now).
-        const oldRoute = this.route;
-        if (rng() < Math.min(0.7, lerp(0.25, 0.45, diff))) {
-          let target = oldRoute + (rng() < 0.5 ? -1 : 1);
+        //    A zigzag planned in the last block (its lane was kept clear) moves for sure.
+        const oldRoute = this.route, zig = this._zig;
+        if (zig >= 0 || rng() < Math.min(0.7, lerp(0.25, 0.45, diff))) {
+          let target = zig >= 0 ? zig : oldRoute + (rng() < 0.5 ? -1 : 1);
           if (target < 0 || target >= LANES) target = oldRoute * 2 - target;
           if (this.laneFree[oldRoute] <= A && this.laneFree[target] <= A) {
             this.route = target;
@@ -242,25 +321,37 @@ export class PatternGenerator {
         }
         route = this.route;
         const moved = route !== oldRoute;
+        // ramp: plan the next lane change (a neighbour of the route); that lane is free by the block end
+        this._zig = -1;
+        if (c > 0 && rng() < R13.zigzag * c) {
+          const t = route === 0 ? 1 : route === LANES - 1 ? LANES - 2 : route + (rng() < 0.5 ? -1 : 1);
+          if (this.laneFree[t] <= B) this._zig = t;
+        }
         // zigzag: a diagonal coin line from the old route lane to the new one (both are free)
         if (moved && rng() < C.zigzagChance) this._coinDiagonal(out, oldRoute, route, A + 1, A + shiftWin - 1);
 
         // 2. Route lane: one passable obstacle (+ maybe a combo partner in the endless phase).
         const rs = Math.max(A, this.laneFree[route], this.routeNext);
+        let desc = null;
         if (rs < B - 1 && rng() < Math.min(1, lerp(0.45, 0.8, diff))) {
           // the endless phase pulls it toward the start of the block (tighter sequences)
           const d = rs + Math.pow(rng(), 1 + 2 * k) * Math.min(B - 1 - rs, blockLen * 0.5);
           const kind = pickWeighted(rng, [['low', 3], ['high', 3], ['car', 2.5], ['ramp', 1.6]]);
-          const desc = this._routeObstacle(out, kind, route, d, v, afterScale);
-          if (d - rs > 8) routeFree = [rs, d - 4];
-          if (d - rs > 8 && rng() < C.routeRowChance) this._coinRow(out, route, rs, d - Math.max(2, v * 0.3), 0);
-          this._routeCoins(out, desc, v);
-          // combo: jump -> slide (or slide -> jump) as soon as the spacing allows
-          if (k > 0 && rng() < P.comboChance * k && this.routeNext < B - 1) {
-            const kind2 = desc.type === 'high' ? (rng() < 0.6 ? 'low' : 'car') : 'high';
-            this._routeCoins(out, this._routeObstacle(out, kind2, route, this.routeNext, v, afterScale), v);
+          desc = this._routeObstacle(out, kind, route, d, v, afterScale);
+          if (desc) {
+            if (d - rs > 8) routeFree = [rs, d - 4];
+            if (d - rs > 8 && rng() < C.routeRowChance) this._coinRow(out, route, rs, d - Math.max(2, v * 0.3), 0);
+            this._routeCoins(out, desc, v);
+            // combo: jump -> slide (or slide -> jump) as soon as the spacing allows
+            const chain = Math.max(P.comboChance * k, R13.chain * c);
+            if (chain > 0 && rng() < chain && this.routeNext < B - 1) {
+              const kind2 = desc.type === 'high' ? (rng() < 0.6 ? 'low' : 'car') : 'high';
+              const desc2 = this._routeObstacle(out, kind2, route, this.routeNext, v, afterScale);
+              if (desc2) this._routeCoins(out, desc2, v);
+            }
           }
-        } else if (rs < B - 1) {
+        }
+        if (!desc && rs < B - 1) {
           routeFree = [rs, B - 1];
           if (rng() < C.routeRowChance) this._coinRow(out, route, rs, B - 1, 0);
         }
@@ -273,42 +364,50 @@ export class PatternGenerator {
           from[lane] = B;
           this._coinStop[lane] = Infinity;
           if (lane === route) continue;
+          const nextRoute = lane === this._zig; // the route moves here next block: done by the block end
           let start = Math.max(A, this.laneFree[lane]);
           if (moved && lane === oldRoute) start = Math.max(start, A + shiftWin); // let the player leave
           if (start >= B) continue;
           from[lane] = start;
-          if (rng() > Math.min(1, lerp(0.35, 0.8, diff))) continue;
+          if (rng() > Math.min(1, lerp(0.35, 0.8, diff) + R13.sideFill * c)) continue;
 
           const table = [['low', 2], ['high', 2], ['car', 2.5], ['wagons', 2.5 + P.blockWeightHard * k], ['ramp', 1.2]];
-          if (A > P.trainStart) table.push(['train', 1.5 + 2 * diff]);
-          const kind = pickWeighted(rng, table);
-          const d = start + rng() * (B - start) * 0.6;
+          if (A > P.trainStart && !nextRoute) table.push(['train', 1.5 + 2 * diff + R13.train * c]);
+          let kind = pickWeighted(rng, table);
+          // zigzag: the lane the route just left ends, so the switch is needed
+          if (moved && lane === oldRoute && c > 0 && rng() < R13.forceSwitch * c) kind = 'wagons';
+          const d = start + rng() * (B - start) * 0.6 * (1 - R13.pack * c);
 
-          if (kind === 'train') {
-            const O = CONFIG.obstacles;
-            const speed = lerp(lerp(O.trainSpeedMin, P.trainSpeedMinHard, k), lerp(O.trainSpeedMax, P.trainSpeedMaxHard, k), rng());
-            // Meet point a bit later: the train closes in faster than the track.
-            const meet = d + speed * P.reactionTime + 2;
-            const desc = { type: 'train', lane, d: meet, cars: 2 + Math.floor(rng() * 3), ramp: false, speed };
-            desc.len = descLength(desc);
-            desc.spawnD = trainSpawnD(meet, speed);
+          let desc = kind === 'train' ? this._train(lane, d, k) : this._passable(kind, lane, d);
+          if (nextRoute && d + desc.len + 2 > B) continue;
+          if (!this._admit(desc)) {
+            // refused (it would close a trap): with the ramp on, the other sort may still fit here
+            if (!(c > 0)) continue;
+            const wall = desc.type === 'train' || (desc.type === 'wagons' && !desc.ramp);
+            desc = this._passable(wall ? pickWeighted(rng, [['low', 1], ['high', 1], ['car', 1]]) : 'wagons', lane, d);
+            if ((nextRoute && d + desc.len + 2 > B) || !this._admit(desc)) continue;
+          }
+          if (desc.type === 'train') {
             out.push(desc);
             placed[lane] = desc;
             // The train sweeps [meet, spawnD + len] on its way to the player: keep it empty.
             this.laneFree[lane] = desc.spawnD + desc.len + 4;
           } else {
-            const desc = this._passable(kind, lane, d);
             out.push(desc);
             placed[lane] = desc;
-            this.laneFree[lane] = d + desc.len + 2 + rng() * lerp(6, P.sideGapHard, k);
+            this.laneFree[lane] = d + desc.len + 2 + rng() * lerp(6, P.sideGapHard, Math.max(k, R13.pack * c));
+            if (nextRoute) { this.laneFree[lane] = Math.min(this.laneFree[lane], B); continue; }
             // endless phase: fewer free side lanes — a second obstacle right after the first
-            if (k > 0 && this.laneFree[lane] < B - 2 && rng() < P.sideSecondChance * k) {
+            const second = Math.max(P.sideSecondChance * k, R13.sideSecond * c);
+            if (second > 0 && this.laneFree[lane] < B - 2 && rng() < second) {
               const kind2 = pickWeighted(rng, table.slice(0, 5)); // no train
               const d2 = this.laneFree[lane];
               const desc2 = this._passable(kind2, lane, d2);
-              out.push(desc2);
-              this._coinStop[lane] = d2 - 1;
-              this.laneFree[lane] = d2 + desc2.len + 2 + rng() * lerp(6, P.sideGapHard, k);
+              if (this._admit(desc2)) {
+                out.push(desc2);
+                this._coinStop[lane] = d2 - 1;
+                this.laneFree[lane] = d2 + desc2.len + 2 + rng() * lerp(6, P.sideGapHard, Math.max(k, R13.pack * c));
+              }
             }
           }
         }
@@ -362,10 +461,11 @@ export class PatternGenerator {
     if (!table.length) { rng(); return null; }
     const type = pickWeighted(rng, table);
     let end = this._placeRow(out, type, free, v, shiftWin, afterScale);
+    if (end === null) return null; // refused by the no-trap guard: stays due
     if (type !== 'girder' && k > 0 && rng() < R.comboChance * k) {
       // Each partner still needs the full C4 run-up, even when endless recovery shrinks.
       const partner = type === 'gap' ? 'gate' : 'gap';
-      if (fits(partner, this.routeNext)) end = this._placeRow(out, partner, this.routeNext, v, shiftWin, afterScale);
+      if (fits(partner, this.routeNext)) end = this._placeRow(out, partner, this.routeNext, v, shiftWin, afterScale) ?? end;
     }
     this.lastRow = type;
     this.nextRowD = end + lerp(R.gapMin, R.gapMax, rng()) * lerp(1, R.gapEndless, k);
@@ -375,10 +475,11 @@ export class PatternGenerator {
   _placeRow(out, type, free, v, shiftWin, afterScale) {
     const P = CONFIG.patterns, O = CONFIG.obstacles;
     if (type === 'girder') {
-      if (this.route === CENTER_LANE) this.route = this.rng() < 0.5 ? 0 : LANES - 1;
-      const open = this.route;
+      const open = this.route === CENTER_LANE ? (this.rng() < 0.5 ? 0 : LANES - 1) : this.route;
       const d = free + 2 * shiftWin;
       const desc = { type, lane: CENTER_LANE, d, len: O.girder.depth, open };
+      if (!this._admit(desc)) return null;
+      this.route = open;
       out.push(desc);
       const after = d + desc.len + v * AFTER_TIME.girder * afterScale + 1.5;
       for (let lane = 0; lane < LANES; lane++) if (lane !== open) this.laneFree[lane] = after;
@@ -388,7 +489,9 @@ export class PatternGenerator {
     }
     const d = free + v * P.checkGapTime + 1;
     const len = type === 'gap' ? clamp(Math.round(v * O.gap.lenTime * 2) / 2, O.gap.lenMin, O.gap.lenMax) : O.gate.depth;
-    out.push({ type, lane: CENTER_LANE, d, len });
+    const row = { type, lane: CENTER_LANE, d, len };
+    if (!this._admit(row)) return null;
+    out.push(row);
     const after = d + len + v * AFTER_TIME[type] * afterScale + 1.5;
     for (let lane = 0; lane < LANES; lane++) {
       this.laneFree[lane] = after;
@@ -415,9 +518,22 @@ export class PatternGenerator {
     return end;
   }
 
-  // A passable obstacle on the route at d; moves the route bookkeeping past it.
+  // An oncoming train in a side lane whose sweep starts near d.
+  _train(lane, d, k) {
+    const P = CONFIG.patterns, O = CONFIG.obstacles, rng = this.rng;
+    const speed = lerp(lerp(O.trainSpeedMin, P.trainSpeedMinHard, k), lerp(O.trainSpeedMax, P.trainSpeedMaxHard, k), rng());
+    // Meet point a bit later: the train closes in faster than the track.
+    const meet = d + speed * P.reactionTime + 2;
+    const desc = { type: 'train', lane, d: meet, cars: 2 + Math.floor(rng() * 3), ramp: false, speed };
+    desc.len = descLength(desc);
+    desc.spawnD = trainSpawnD(meet, speed);
+    return desc;
+  }
+
+  // A passable obstacle on the route at d; moves the route bookkeeping past it. null = refused.
   _routeObstacle(out, kind, route, d, v, afterScale) {
     const desc = this._passable(kind, route, d);
+    if (!this._admit(desc)) return null;
     out.push(desc);
     const end = d + desc.len;
     this.laneFree[route] = end + 1;

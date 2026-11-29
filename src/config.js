@@ -537,6 +537,21 @@ export const CONFIG = {
     trainStart: 200,       // no oncoming trains before this distance
     checkGapTime: 0.6,     // tools/check-patterns.mjs: min seconds between two actions in a lane ...
     minReaction: 0.4,      // ... which may shrink to this in the endless phase (never lower)
+    escapeLook: 1.5,       // s: a lane that ends must have had its sideways escape open for that
+                           // reaction time within this long before the last moment (escape.js T2)
+    // 13: difficulty by distance, separate from the speed curve. c = 0 up to `from` m (the track
+    // stays as it was), rising evenly to 1 at `full` m and staying there. Every knob below is its
+    // value at c = 1; the no-trap guard (escape.js) still refuses anything unfair.
+    ramp: {
+      from: 500, full: 3000,
+      zigzag: 0.45,        // chance per block to plan a lane change of the route for the next block
+      forceSwitch: 0.6,    // chance the lane the route just left gets a wall (the switch is needed)
+      chain: 0.6,          // chance of a second route obstacle right after the first (jump -> slide)
+      sideFill: 0.2,       // + chance a side lane gets an obstacle (fewer free lanes)
+      sideSecond: 0.8,     // chance of a second side obstacle right after the first
+      train: 5,            // + weight of oncoming trains in the side lanes
+      pack: 0.6,           // side obstacles follow each other closer: placement spread and gap shrink by this
+    },
     // Stage 11.5 row obstacles (gap / gate / girder) share one generator schedule.
     rows: {
       firstAt: 600,        // m: first gap

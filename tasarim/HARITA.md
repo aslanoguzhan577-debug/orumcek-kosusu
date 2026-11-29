@@ -27,7 +27,8 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `src/obstacles.js` | obstacle/coin/pickup system, shared hit object and source-aware event hits | 126 class; 149-160 hooks (154-157 cause-aware fallback); 183 reset reads daily course.seed (including0) before initial generation, otherwise existing fixedSeed/randomSeed; 264 pickups; 307-310 `eventHit(x,source)`; 411 floor; 437 collide; 457-460 pit-only surf/drop exemption; 488-506 shared hit/absorb/stumble/crash; 528 draw |
 | `src/obstacle-art.js` | shared obstacle art with merged ink hulls kept at their own colour (no day-cycle writes); coins keep their rim | 17 `OUTLINE_T`; 40 ShapeBuilder; 43 hull list; 81 merged hull geometry; 474 createObstacleArt; 476 ink hull material; 480 kinds; 505 obstacleMaterial; 506 `rims` = hull material + its constant base; 508 addRow |
 | `src/event-logic.js` | pure event row/timing/reward maths | 8 rAt; 9 floorW; 11 warnAt; 12 restAt; 13 doubleChance; 16 nextRow with optional pooled output; 35 nearestSafe; 44 rewardFor |
-| `src/patterns.js` | pure seeded track generator | 49 createRng; 66-121 speed/difficulty/length; 128 descLanes; 136 girderOffset; 157 class; 164 reset(seed,course)/daily/serial; 194 block; 339 ctx.daily and ordered extras; 351 row; 375 placeRow; 401 eventZone; 410 monotonic serial, no extra RNG draw |
+| `src/patterns.js` | pure seeded track generator | 56 createRng; 73-140 speed/difficulty/ramp/length; 97 rampAt (13); 141 descLanes; 149 girderOffset; 172 reactionAt; 179 class; 188 reset(seed,course)/daily/serial; 214 `_admit` no-trap guard (13) + 245 `_guardScan`; 270 block (ramp knobs, `_zig` zigzag plan, refused-side fallback); 449 row; 474 placeRow; 503 eventZone; 521 `_train`; monotonic serial, no extra RNG draw |
+| `src/escape.js` | 13: pure no-trap rule shared by the guard and check-patterns | 26 cell kinds, 27 CELL 0.5 m; 34 descCells (lane spans in player distance, trains beside him); 52 createTrapScan; 65 scan (strict ok backward, generous reach forward, T1 no jump/slide/ramp in front of a dead end, T2 escape open r within escapeLook); 148 mark |
 | `src/road-events.js` | normal aimed events and daily pooled row plans | Existing daily fairness unchanged:21 eight buffers,69 salted begin,134 Venom/251 Goblin consume fixed rows. 211 releaseDolly consumes its ownership but cannot write during runClosing/close owner, including late gameover reset |
 | `src/event-art.js` | load-time lane warnings, four outlined tendrils and eight pooled bombs/rings/columns; exact M4-M6 recipes | 8 createLaneWarnings; 57 controls; 76 createTendrils; 137 createBombs; 164 createBombMarkers; 187 createBombColumns |
 | `src/chaser.js` | Venom chase/hunt and source-preserving catch | 149 stumble: spare/absorb before cause; 173 seal; 174 installed closer bypasses old catch/lunge/caught entirely; 237 update guard; legacy finalizer only without closer for earlier callers/tests |
@@ -112,7 +113,7 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | File | Role | Key lines |
 |---|---|---|
 | `tools/serve.py` | local no-cache server on port 5173 | 5-12 |
-| `tools/check-patterns.mjs` | fairness/solvability invariant test | 1-20 unchanged model; 78 adds0/1/0xffffffff and3 exact local-date hashes to default150 seeds; 333 each zone/8row/3start floorW and>=0.4s reaction; 424 route/margin checks; CLI150 30000 150 exercises every sample margin |
+| `tools/check-patterns.mjs` | fairness/solvability invariant test | 1-20 unchanged model; 79 adds0/1/0xffffffff and5 exact local-date hashes (incl. 2026-11-29/30) to default150 seeds; 126 marks kept for C15; 335 each zone/8row/3start floorW and>=0.4s reaction; 408 C15 no trap from any reachable state (escape.js on own CELL marks, centre start, all generated obstacles, reported to LENGTH); 444 owner's trap by name (T1) + T2 blink/fair cases + generator refusal in every placement order; 480 ramp values 0/500/1500/3000/6000, identical track before 500 m, 3-6 km harder on/off; route/margin checks; CLI150 30000 150 exercises every sample margin |
 | `tools/check-quality.mjs` | adaptive resolution plus closing capture invariants | Existing adaptive checks unchanged; 26-40 assert one normal close render then copy, no additional city pass/clock/render target/readPixels/dataURL, DOM/canvas allocation before existing warmup; no task7 mesh/material/texture |
 | `tools/test-skills.mjs` | powers, city, resources, transaction, archive, daily and closer QA | 5165+ real rigs and camera, clock, copy, skip and restore, 5439+ real 47-part pool and resource budget, 5464+ projected mouth coverage and alpha, 5479+ projected eye proportions across three viewports |
 | `tools/test-qa-deep-audit.mjs` | hero regressions, death expiry races and atomic cover saves | 504-574 actual main hooks ×11 skins and real expiry ordering; 575 task3 old/current wallet snapshots: same JSON money+ledger, quota retry/reload, every bought level/stock/raw field retained, records/daily/iron bytes untouched, second-tab duplicate credit0 |
@@ -374,6 +375,13 @@ skips any zone overlapping the tunnel range read from `CONFIG.city.districts` (`
 pickups before zones and rows for 120 m afterwards. RoadEvents now consumes the
 queued zone at its entry (road-events.js:99); district/home generation is unchanged.
 Each accepted generated zone has serial1,2,... (patterns.js:410), without an extra RNG draw.
+
+No trap (13): every obstacle goes through `_admit` (patterns.js:214) before it is pushed; it
+marks the remembered obstacles plus the candidate into escape.js cells around it and refuses it
+when a reachable state loses its way out (T1/T2). Refused = not placed (a refused row stays due;
+with the ramp on, a refused side obstacle is retried as the other sort). The window grows back
+while the candidate dooms a cell near its start. `rampAt(d)` (0 to 500 m, 1 from 3 km) drives
+the 13 ramp knobs; c = 0 draws nothing new, so the track before 500 m is the guarded one.
 
 `tools/check-patterns.mjs` checks C1-C14: lane-expanded cells, coin profiles, gap jump timing
 (including 20 FPS swept-tail viability), row approach/landing, girder swing/locked clearance,
@@ -667,7 +675,7 @@ Defaults: shop starts with 250 coins and 10 upgrade levels at 0 (`shop.js:32-40`
 | events | 372-395 | 11.5 road events: firstAt 1200, zone gaps/tail/margins, warn/rest curves, `senseActTime` 0.45, bonus +3/+1 for 12 s, `venom`/`goblin` timings |
 | intro | 397-429 | 3 swings, phase times, swing geometry, Venom lag, reverse camera, fog |
 | seed | 432 | null = random run, number = same track |
-| patterns | 433-470 | safe start 60, block times, difficulty curve, endless knobs, train start, reaction limits; `rows` schedule (461-469) |
+| patterns | 513-570 | safe start 60, block times, difficulty curve, endless knobs, train start, reaction limits; 540 `escapeLook` (13 T2); 545 `ramp` distance difficulty 500->3000 m (zigzag, forceSwitch, chain, sideFill, sideSecond, train, pack); `rows` schedule |
 | city | 471 onwards | 6000m loop, six districts,60m announcements, no building dots, bridge rail/clamp/towerTop32.8, single150/250000/60000000 budget (481), birds12/steam39/weather160/sparks120 and exact life/weather/celebration constants (485-499); obstacleGlow 0.18 / phase.nightBlend (no rim controls) |
 
 ## 15 Tools and tests
@@ -677,7 +685,7 @@ No `package.json` and no `node_modules` at the repo root (root glob). Browser im
 | Command / file | What it proves |
 |---|---|
 | `python tools/serve.py` | serves the game at `http://localhost:5173` with `Cache-Control: no-store` (serve.py:1-12) |
-| `node tools/check-patterns.mjs [seeds] [metres] [marginSeeds]` | independent solvability model, 20-minute speed curve, reaction margin, static/train overlap, coin placement, pool capacity (1-20) |
+| `node tools/check-patterns.mjs [seeds] [metres] [marginSeeds]` | independent solvability model, 20-minute speed curve, reaction margin, static/train overlap, coin placement, pool capacity (1-20); 13: C15 no-trap proof, owner regression, ramp (~27 s) |
 | `node tools/check-quality.mjs` | adaptive ratio steps down/up, locks, hidden-tab gaps, failed probe backoff (1-23) |
 | `node tools/test-skills.mjs` | powers/audio/fairness and existing city/weather/festival/403-loop budgets retained. New real-geometry checks at27 (dragon: all parts linked ≤0.02m, outside CONFIG lanes; 1996 head+jaw /2468 model /4792 with ink triangles) and95 (Batman: 20 opening samples outside 90% torso/shoulder boxes); menu/market minimum targets read CSS at3937. Full computed bound148 calls/198036 triangles/45962574 texture bytes; phone measurements pending |
 | `node tools/test-audio.mjs` | audio only: a fake `AudioContext` proves gesture gating, hidden-tab silence, per-bus mute, ladder/coalescing behaviour, stinger timing, voice caps and a simulated 20-minute leak soak (1-208) |
