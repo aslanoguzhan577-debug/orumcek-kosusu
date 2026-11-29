@@ -31,6 +31,7 @@ import { getRecords, topRecords, multiplierLabel, recordsStatus } from './run-re
 import { COVERS, getAlbum, albumStatus, coverHero, coverProgress } from './album.js';
 import { coverArt, HEROES } from './cover-art.js';
 import { HEADLINES } from './bugle-logic.js';
+import { printShareCard } from './share-card.js';
 import { localDay, getDaily, dailyStatus } from './daily-course.js';
 
 const KEY_NAME = 'spidey.name';
@@ -151,6 +152,7 @@ if (el.name) {
 // ---------- screens ----------
 function showScreen(name) {
   if (name === current) return;
+  if (current === 'over') closePrintPreview();
   current = name;
   for (const k in screens) if (screens[k]) screens[k].hidden = k !== name;
   const active = document.activeElement;
@@ -722,6 +724,7 @@ window.addEventListener('keydown', (e) => {
   if (s === 'help' && el.help.contains(e.target) && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) return;
   if (e.repeat) { e.stopImmediatePropagation(); return; }
   e.stopImmediatePropagation();
+  if (s === 'over' && !printPreview.hidden) return; // Enter activates the download link; Escape belongs to the dialog.
   if (tag === 'BUTTON') return; // native click on Enter / Space
   if (e.code === 'Enter' || e.code === 'Space') {
     e.preventDefault();
@@ -1021,15 +1024,45 @@ function paintDailyTile() {
 onButton($('b-daily'), openDaily);
 onButton($('b-daily-run'), startDaily);
 onButton($('b-daily-back'), () => { forced = dailyReturn || 'menu'; });
-// Native share inside the click -> clipboard -> readonly text the player selects. The score is saved already.
+const printPreview = $('share-preview'), printImage = $('share-image'), printDownload = $('share-download');
+function closePrintPreview() {
+  if (printPreview.open) printPreview.close();
+  printPreview.hidden = true;
+  printImage.removeAttribute('src'); printDownload.removeAttribute('href');
+}
+printPreview.addEventListener('close', () => { closePrintPreview(); el.share.focus?.(); });
+onButton($('share-close'), closePrintPreview);
+
 async function shareRun() {
   const r = lastResult, result = game.result && game.result.id === r?.runId ? game.result : null;
-  if (!r) return;
+  if (!r || el.share.disabled) return;
+  const origin = current;
   const daily = result?.course?.kind === 'daily';
-  const text = daily ? dailyShareText(result, r.name) : `Örümcek Koşusu'nda ${fmt(r.score)} puan yaptım! Beni geçebilir misin? — ${r.name}`;
+  const title = daily ? 'Örümcek Koşusu · Günün Parkuru' : 'Örümcek Koşusu';
+  const name = r.name;
+  const text = daily ? dailyShareText(result, name) : `Örümcek Koşusu'nda ${fmt(r.score)} puan yaptım! Beni geçebilir misin? — ${name}`;
+  let card;
+  try { card = printShareCard({ ...(result || r), name }); } catch { /* Text edition if the canvas cannot export. */ }
+  if (card) {
+    try {
+      if (card.file && navigator.share && navigator.canShare?.({ files: [card.file] })) {
+        el.share.disabled = true;
+        await navigator.share({ files: [card.file], title });
+        return;
+      }
+    } catch (error) {
+      if (error?.name === 'AbortError' || game.state.mode !== 'over' || r !== lastResult || current !== origin) return;
+    } finally { el.share.disabled = false; }
+    printImage.src = printDownload.href = card.url;
+    printImage.alt = `${name} · ${HEROES[result?.skin]?.name || 'SPIDER-MAN'} · ${fmt(r.score)} puan · ${fmt(r.distance)} m${daily ? ' · ' + dottedDay(result.course.day) : ''}`;
+    printDownload.download = card.filename;
+    printPreview.hidden = false;
+    printPreview.showModal?.(); printDownload.focus();
+    return;
+  }
   const say = msg => { $('lp-status').textContent = msg; flashShare(msg === 'METİN KOPYALANDI!' ? 'KOPYALANDI!' : 'PAYLAŞ'); };
   if (navigator.share) {
-    try { await navigator.share(daily ? { title: 'Örümcek Koşusu · Günün Parkuru', text } : { title: 'Örümcek Koşusu', text }); return; }
+    try { await navigator.share({ title, text }); return; }
     catch (e) { if (e && e.name === 'AbortError') return; }
   }
   try {

@@ -377,8 +377,11 @@ export class DeathCloser {
     }
     const v = g.chaser.root, saved = this.venomSaved;
     // The lunge ends beside the hero (away from the camera side), so Venom never hides the hero from the run camera.
-    v.position.copy(saved.position).lerp(this.point.set(root.position.x - this.side * C.lungeSide * this.W, root.position.y, root.position.z + C.lungeGap), p.lunge);
-    v.quaternion.copy(saved.quaternion); v.rotateX(C.lungePitch * rad * p.lunge);
+    const reach = Math.min(C.lungeSide, .5 + .35 * g.camera.aspect) * this.W;
+    v.position.copy(saved.position).lerp(this.point.set(root.position.x - this.side * reach, root.position.y, root.position.z + C.lungeGap), p.lunge);
+    v.quaternion.copy(saved.quaternion);
+    v.rotateY(-this.side * C.lungeTurn * rad * p.lunge); // Turn into the bite, showing his face over the hero's shoulder.
+    v.rotateX(C.lungePitch * rad * p.lunge);
     v.scale.copy(saved.scale); v.scale.x *= p.venomXZ; v.scale.z *= p.venomXZ; v.scale.y *= p.venomY;
     v.visible = p.venomOpacity > 0;
   }

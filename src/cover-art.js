@@ -60,6 +60,37 @@ const EXTRA = {
   panther:{before:path('M122 152 A10 10 0 1 1 138 140 Z M178 152 A10 10 0 1 0 162 140 Z','#2b2d42'),after:path('M128 210 Q150 230 172 210','none','#c4d0ff',5)},
 };
 const TORSO = 'M127 204 L173 204 L184 265 L169 280 L132 280 L115 258 Z';
+// The newspaper's linocut portrait uses the same mask, lenses and colours as the album.
+export function drawCoverPortrait(g, skin) {
+  const h = HEROES[skin], eye = EYES[h.eyes];
+  const shape = (d, fill, width = 3) => {
+    const p = new Path2D(d);
+    g.fillStyle = fill; g.fill(p); g.strokeStyle = ink; g.lineWidth = width; g.stroke(p);
+  };
+  shape('M84 245 Q85 212 126 204 L175 204 Q214 209 218 245 Z', h.body);
+  const head = new Path2D();
+  head.ellipse(150, 169, 39, 43, 0, 0, 2 * Math.PI);
+  g.fillStyle = h.head || h.body; g.fill(head); g.lineWidth = 4; g.stroke(head);
+  if (skin === 'batman' || skin === 'panther' || skin === 'kitty')
+    shape('M114 155 L112 120 L136 136 M164 136 L188 120 L186 155', h.body);
+  if (skin === 'hulk') shape('M112 158 Q106 122 148 123 Q186 119 189 155 L176 145 L167 152 L159 143 L147 149 L138 142 L129 151 L121 145 Z', '#212927');
+  if (skin === 'ironman') shape('M120 145 L139 151 L161 151 L179 145 L177 178 L164 198 L136 198 L123 178 Z', '#ffe19a');
+  if (skin === 'kitty') shape('M132 137 Q104 115 109 139 Q108 152 130 143 Q153 156 153 138 Q155 120 132 137 Z', '#ed3152');
+  if (skin === 'cap') shape(starPath(150, 145, 10, 4), cream, 1.5);
+  if (['spider','mcu','raimi','miles'].includes(skin)) {
+    g.save(); g.clip(head); g.strokeStyle = skin === 'miles' ? '#ad3042' : '#83212a'; g.lineWidth = 1.3;
+    g.stroke(new Path2D('M150 174 L126 123 M150 174 L151 119 M150 174 L179 121 M150 174 L196 154 M150 174 L188 190 M150 174 L162 216 M150 174 L130 215 M150 174 L106 190 M150 174 L104 148 M112 150 Q128 152 132 139 Q142 147 150 135 Q162 145 173 137 Q177 151 187 150 M114 189 Q126 176 137 193 Q145 183 158 197 Q167 180 184 188'));
+    g.restore();
+  }
+  shape(eye[0] + ' ' + mirror(eye[0]), eye[1], eye[2]);
+  g.strokeStyle = ink; g.lineWidth = 2.5;
+  if (skin === 'hulk') g.stroke(new Path2D('M124 164 Q133 162 144 169 M155 169 Q165 162 176 163 M140 192 Q151 187 163 191 M132 216 L148 223 L170 214'));
+  if (skin === 'kitty') {
+    shape('M146 181 Q150 178 154 181 Q151 186 146 182 Z', '#ffc72a', 1);
+    g.stroke(new Path2D('M124 178 L105 174 M124 184 L104 186 M176 178 L195 174 M176 184 L196 186'));
+  }
+  if (skin === 'panther') g.stroke(new Path2D('M120 150 L129 157 M180 150 L171 157 M120 182 L136 194 M180 182 L164 194'));
+}
 // H mascot: generic grey (locked) or the earned hero. Every hero sits on a cream sticker outline so dark suits read on dark covers.
 const hero = (s=1,dx=0,dy=0,skin=null) => {
   const h = skin && HEROES[skin], x = skin && EXTRA[skin] || {}, torso = x.torso || TORSO;

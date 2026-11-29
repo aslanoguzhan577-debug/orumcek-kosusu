@@ -1166,6 +1166,46 @@ const share11 = {};
     getOrCreateElement('share-text').selected=false;
     share11.clipFail=await run(null,()=>{throw new Error('insecure');});
     share11.fallbackValue=getOrCreateElement('share-text').value;
+    // The canvas mock above cannot export PNG. Exercise the image branch through the same button, too.
+    const createElement = document.createElement, priorPath = globalThis.Path2D;
+    const preview = getOrCreateElement('share-preview'), image = getOrCreateElement('share-image');
+    const printed = [], png = 'data:image/png;base64,iVBORw0KGgo=';
+    try {
+      globalThis.Path2D = class { ellipse() {} };
+      document.createElement = tag => {
+        const node = createElement(tag);
+        if (tag === 'canvas') {
+          node.getContext('2d').fillText = t => printed.push(t);
+          node.toDataURL = () => png;
+        }
+        return node;
+      };
+      const sealed = game.result;
+      game.result = { ...sealed, skin: 'hulk', course: { ...sealed.course, day: '2000-01-01' } };
+      const tap = () => getOrCreateElement('b-share').dispatch('click');
+      let shared;
+      preview.hidden = true;
+      setNav({ canShare: d => d.files[0].type === 'image/png', share: d => { shared = d; } });
+      const click = tap();
+      share11.inGesture = !!shared; await click;
+      share11.file = shared.files[0]; share11.printed = printed.slice();
+      share11.pngBytes = [...new Uint8Array(await share11.file.arrayBuffer())].join(',');
+      setNav({ canShare: () => true, share() { throw Object.assign(new Error(), { name: 'AbortError' }); } });
+      await tap(); share11.quietCancel = preview.hidden;
+      setNav({ canShare: () => true, share() { throw new Error('denied'); } });
+      await tap(); share11.rejectedImage = !preview.hidden && image.src === png;
+      getOrCreateElement('share-close').dispatch('click');
+      share11.dismissed = preview.hidden;
+      let textOnlyCalls = 0;
+      setNav({ canShare: () => false, share() { textOnlyCalls++; } });
+      await tap(); share11.unsupportedImage = !preview.hidden && !textOnlyCalls && getOrCreateElement('share-download').href === png;
+      game.result = { ...sealed, skin: 'kitty', course: { kind: 'normal' } };
+      printed.length = 0; await tap(); share11.normalPrint = printed.slice();
+      game.result = sealed;
+    } finally {
+      document.createElement = createElement;
+      if (priorPath) globalThis.Path2D = priorPath; else delete globalThis.Path2D;
+    }
     // Midnight: a result sealed on an earlier day shows the new-day line in the target box.
     game.result=Object.freeze({...game.result,course:Object.freeze({...game.result.course,day:'2000-01-01'})});emitEvent('gameover',{coins:0});share11.newDay=getOrCreateElement('lp-target').textContent;
     game.state.mode='over';const runIds=new Set();for(let i=0;i<5;i++){getOrCreateElement('b-again').dispatch('click');runIds.add(game.state.runId);}share11.rapidRuns=runIds.size;share11.again=game.state.course.kind;
@@ -1173,7 +1213,7 @@ const share11 = {};
     game.start=realStart;
   } finally { setNav(nav); Object.assign(game,previous);Object.assign(game.state,state); }
 }
-test('11.4/11: R9 Bugle panel copy, daily start/again/normal play, exact 5-line share and native->clipboard->select chain', () => {
+test('11.4/11: R9 Bugle panel, daily start/again/normal play, five-line text and native->clipboard->select when PNG is unavailable', () => {
   assertEqual(bugleHeadline('2026-11-15','Aslan'),'ÖRÜMCEK: TEHDİT Mİ, TEHLİKE Mİ?','R9 sub-headline = HEADLINES.generic[day % 10] (20772 -> 2)');
   assertEqual(bugleHeadline('2026-11-16','Aslan'),'RAYLARDA KOŞAN ADAM KİM?','next day next headline');
   assertEqual(bugleHeadline('2026-11-13','Aslan'),'ASLAN YİNE KAÇTI!','{N} filled with the player name');
@@ -1195,6 +1235,16 @@ test('11.4/11: R9 Bugle panel copy, daily start/again/normal play, exact 5-line 
   assert(/\.daily-page \.daily-run \{ height: 80px; min-height: 72px/.test(css)&&/\.daily-page \.btn \{ min-height: 56px/.test(css),'BUGÜNÜ KOŞ! 80 (>=72), others >= 56');
   assert(/\.bugle-mast \{[^}]*border-bottom: 6px double/.test(css)&&html114.includes('<p class="bugle-mast">DAILY BUGLE</p>')&&html114.includes('>GÜNÜN PARKURU</h2>'),'R9 masthead + headline');
   assert(/\.tile\.daily-tile \{[^}]*min-height: 56px; transform: rotate\(-3deg\)/.test(css),'daily sticker tile -3deg, >= 56');
+});
+
+test('Bugle PNG uses the finished edition and opens file sharing within the tap', () => {
+  assert(share11.inGesture && share11.file.type === 'image/png' && share11.file.name === 'daily-bugle-2000-01-01-12840.png', 'one named PNG passed synchronously');
+  assertEqual(share11.pngBytes, '137,80,78,71,13,10,26,10', 'File carries the canvas bytes');
+  for (const s of ['HULK','12.840','3.720 m','ASLAN','01.01.2000']) assert(share11.printed.some(t => t.includes(s)), 'printed ' + s);
+  assert(share11.normalPrint.includes('HELLO KITTY') && !share11.normalPrint.some(t => t.includes('GÜNÜN PARKURU')), 'next normal run replaces the hero and daily edition');
+  assert(share11.quietCancel && share11.dismissed && share11.rejectedImage && share11.unsupportedImage, 'cancel, close, rejection and unsupported files');
+  const css = readFileSync(new URL('../ui.css',import.meta.url),'utf8');
+  assert(/\.menu-sound \.btn \{[^}]*width: 56px; height: 56px; min-height: 56px/.test(css), 'both menu audio switches have 56px targets');
 });
 
 while (uiToastTimers.length) uiToastTimers.shift()();

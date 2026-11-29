@@ -79,7 +79,7 @@ function blobPath(g, pts) {
 
 // white eye on side s: outer edge along the side of the face, bottom over the grin, the
 // inner edge a row of black drips running down to the middle of the face
-const EYE_PTS = [
+export const VENOM_EYE = [
   [0.7, 0.82], [0.81, 0.76], [0.875, 0.56], [0.89, 0.3], [0.88, 0.04], [0.86, -0.1], [0.79, -0.19],
   [0.64, -0.25], [0.42, -0.29], [0.24, -0.28], [0.14, -0.23], [0.1, -0.14], [0.09, -0.05],
   // black drips hanging into the white, bottom to top
@@ -179,7 +179,7 @@ function paintVenomFace(g, E, s) {
 
   // --- eyes
   for (const side of [-1, 1]) {
-    blobPath(g, EYE_PTS.map(([x, y]) => E(x * side, y)));
+    blobPath(g, VENOM_EYE.map(([x, y]) => E(x * side, y)));
     g.fillStyle = WHITE;
     g.fill();
   }

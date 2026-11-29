@@ -5225,7 +5225,7 @@ await import('./test-audio.mjs');
     wrapEnd:620,hideHero:760,shakeStart:580,shakeEnd:760,shakePeriod:60,armDegrees:25,yawDegrees:6,shakeWidth:.035,
     tendrils:6,spiralTurns:1.5,spiralRadius:.55,spiralTaper:.10,spiralFloor:.02,spiralHeight:.70,tubeBase:.10,tubeTip:.035,cocoonStart:.72,cocoonExtra:.30,cocoonMargin:.18,
     jawSnapMs:1080,reducedJawSnapMs:500,salivaFadeMs:1120,teeth:24,toothWidth:.035,toothHeight:.10,salivaStart:.08,salivaEnd:.55,salivaWidthStart:3,salivaWidthEnd:1,salivaAlpha:.65,
-    tongueHeight:.22,eyeY:.08,eyeWidth:.23,eyeHeight:.12,eyeVertices:6,eyeAngle:35,jawOpen:.65,jawClosed:.10,irisRadius:.75,
+    tongueHeight:.22,eyeY:.08,eyeWidth:.23,eyeHeight:.12,eyeVertices:26,eyeAngle:35,jawOpen:.65,jawClosed:.10,irisRadius:.75,
     popMs:60,popTurnMs:40,popStart:.78,popPeak:1.04,wordShakeMs:90,wordPeriod:30,wordShakeX:3,wordShakeY:2,holdMs:120,fadeMs:120,
     reducedWordFadeInMs:60,reducedWordHoldMs:80,reducedWordFadeOutMs:100,font:72,smallFont:68,wordWidth:280,wordHeight:100,starWidth:320,starHeight:180,
     smallWordWidth:260,smallWordHeight:96,smallStarWidth:296,smallStarHeight:166,smallViewport:360,starPoints:20,outline:4,
@@ -5436,6 +5436,8 @@ await import('./test-audio.mjs');
   assert.deepEqual(DEATH_ART_PARTS,{goo:1,tendrils:6,cocoon:1,jaws:2,teeth:24,gums:2,gloss:4,eyes:2,tongue:1,saliva:4},'11.4/8 part table');checks++;
   eq(realArt.parts,47,'11.4/8 47 parts');eq(scene8.children.length,2,'11.4/8 two merged meshes');eq(realArt.black.triangles,2008,'11.4/G black2008 (jaws moved to the unlit mesh)');eq(realArt.colour.triangles,276,'11.4/G colour276');eq(realArt.triangles,2284,'11.4/8 total2284');
   ok(realArt.bytes<=300000,'11.4/8 geometry reserve <= .300 MB: '+realArt.bytes);eq(realArt.colourMaterial.map,null,'11.4/8 texture0');
+  ok(realArt.colourMaterial.transparent && realArt.colourMaterial.forceSinglePass, 'mouth lining blends in one double-sided draw');
+  eq(realArt.colour.ranges[30].count,C.eyeVertices,'the close uses the model eye silhouette');
   ok(realArt.blackMaterial.isMaterual!==undefined||realArt.blackMaterial.isMaterial,'11.4/8 toon material');eq(realArt.colourMaterial.vertexColors,true,'11.4/8 one vertex-colour material');
   // Worst point: today's bound + 2 calls / 2284 triangles / 0 texture bytes.
   ok(148+scene8.children.length<=150&&198036+realArt.triangles<=250000&&45962574+0<=60000000,'11.4/8 worst 150 calls / 200320 tris / 45962574 B');eq(198036+realArt.triangles,200320,'11.4/8 worst triangles');ok(scene8.children.length<=12&&realArt.triangles<=15000&&realArt.colourMaterial.map===null,'11.4/8 added <= 12 calls / 15000 triangles / 0 of 1 MB texture');
@@ -5457,6 +5459,20 @@ await import('./test-audio.mjs');
       const r=Math.hypot(tmp.x-p8.heroX,tmp.z-p8.heroZ)/rr,y=(tmp.y-base8-half)/half;worst=Math.max(worst,r**C.cocoonPower+y**C.cocoonPower);dbgR=Math.max(dbgR,r);dbgY=Math.max(dbgY,Math.abs(y));}});
     ok(worst<=1,`11.4/8 every vertex of rig ${index} inside the cocoon at759 (${worst.toFixed(3)} r${dbgR.toFixed(3)} y${dbgY.toFixed(3)} rr${rr.toFixed(3)} half${half.toFixed(3)})`);if(w===390)boxes[index]=[closer.W,closer.H];
     ok([...depth0].every(([mat,v])=>mat.depthTest===v),'11.4/8 hero materials keep depth testing (outline hulls never cover the suit)');
+    // Train 1100–1150 ms corresponds to gulp 800–850 ms. No vertical or horizontal backing edge may be visible.
+    for (const ms of [800, 825, 850, 890]) {
+      tick(ms);
+      const mesh = realArt.colour, pos = mesh.geometry.attributes.position;
+      for (const k of [26, 27]) {
+        const first = mesh.ranges[k].start;
+        tmp.fromBufferAttribute(pos, first).project(camera);
+        ok(tmp.x < -1 && tmp.y >= (k === 26 ? 1 : -1e-5), 'mouth backing covers upper-left at ' + ms);
+        tmp.fromBufferAttribute(pos, first + 2).project(camera);
+        ok(tmp.x > 1 && tmp.y <= (k === 27 ? -1 : 1e-5), 'mouth backing covers lower-right at ' + ms);
+      }
+      const alpha = mesh.geometry.attributes.color.getW(mesh.ranges[26].start);
+      ok(ms < 850 ? alpha > 0 && alpha < 1 : alpha > .98, 'street fades across the whole mouth at ' + ms);
+    }
     tick(900);camera.updateMatrixWorld(true);
     // R4: projected tooth tips follow the pattern and lean to the centre.
     const pos=realArt.colour.geometry.attributes.position,tip=k=>tmp.fromBufferAttribute(pos,realArt.colour.ranges[k].start+2).project(camera),base=k=>tmp.fromBufferAttribute(pos,realArt.colour.ranges[k].start).project(camera);
