@@ -28,12 +28,16 @@ Brief: memory/gece-loglari/tarifler-14/o-yaratici-gelistirme.md. Commit yok (yö
 - Hayalet: yüklemede pişirilmiş ikinci klasik Spider-Man (8 adım + hava + kayma), rim gölgelendirici, önde 4-14 m / arkada 1.5-4 m solar, oyuncuyla aynı yerde %45. Rakip: bugünün arkadaş linki, yoksa bugünkü kendi en uzun koşun.
 - KIL PAYI penceresi 0.25 s, örümcek hissi sayılmaz, kombo 2.5 s / en çok 5, mesafe puanı x(1+0.1*kombo); üst HUD değişmedi.
 
-## Kalan (sırayla)
-1. ~~Tam kapı~~ TAMAM (canlı Bugle sonrası): test-skills OK 3049171, ui-hud 25/25, hero %100, deep-audit geçti, check-quality OK, check-patterns OK, test-audio OK, test-ghost-nearmiss 2067.
-2. `tasarim/HARITA.md` sonuna kısa "19 stage 14 addendum" (bus: `nearMiss`, `ghostPassed`; `game.mult.style`; `o.nm`; `#ghost-cue` / `#dl-ghost` / `#lp-race` / `#share-link`; city.js canlı G4).
-3. `tasarim/YOL-HARITASI.md` kısa "Bölüm 14" girdisi.
-4. Vault: yöntem notu (`knowledge/concepts`, ör. "sunucusuz hayalet yarışı linki" ve "atlas alt dikdörtgen güncelleme") + receipt (event-id `spidermanoyun-opus-14-yaratici-hayalet-kilpayi-2026-11-29`, session 5cd8ca99363c00c5ee120933, ref projects/spidermanoyun/Kurallar.md).
-5. Kısa rapor (brief'teki biçim).
+## Durum: Bölüm 14 bitti (2026-11-30)
+- Kod yerel commit 9d1e145'te (yönetici). Bu turda yalnız belgeler: `tasarim/HARITA.md` dosya haritası satırlarının satır numaraları düzeltildi + "19 Stage 14 addendum"; `tasarim/YOL-HARITASI.md` "Bölüm 14"; bu dosya.
+- Vault: `knowledge/concepts/sunucusuz-hayalet-yarisi.md` (yeni yöntem notu), receipt `spidermanoyun-opus-14-yaratici-hayalet-kilpayi-2026-11-30`. İndeks satırını yönetici ekler.
+- Son tam kapı (bu turdaki belge değişikliklerinden sonra): rapordaki son satırlar.
+
+## Sahibin kararı beklenenler
+- Arkadaş linki ve kendi hayaletin aynı gün varsa yarış arkadaşla yapılır (seçim düğmesi yok).
+- Kazanan mesafeyle belirlenir (çarpan kişisel); skor yarışı istenirse tek satır.
+- KIL PAYI ödülü: kombo başına +%10 mesafe puanı, en çok +%50, 2,5 s. Daha az/çok istenirse `CONFIG.nearMiss`.
+- Hayaletin çizim çağrısını buhar bulutları öder (hayalet görünürken buhar yok).
 
 ## Doğrulanamayan
 - Gerçek iPhone, Safari'de dosya + metin birlikte paylaşım ve link açılışı, GPU zamanlaması. Bölme gizliyken tarayıcı yavaş kare verdiği için oyun elle adımlandı (game.update döngüsü); gerçek elle oynanış yapılmadı.

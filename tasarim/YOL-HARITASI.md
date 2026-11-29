@@ -126,3 +126,10 @@ Fikir: her koşu bir çizgi roman sayısıdır ve oyun sonu o sayının son sayf
 - **Performans.** 11.3 çizim yükünü artırır; bütçe tasarımda yazılı, ölçüm her görevde yapılır.
 - **Kota.** Fable ve Opus aynı 5 saatlik sınırı paylaşıyor; uzun tasarım işleri ilerleme dosyası olmadan başlatılmaz.
 - **Aynı dosyaya iki yazar.** Kod yazan işler sırayla; paralel işler ayrı klasörlerde (`tasarim/` ile `src/`).
+
+## Bölüm 14: yarış, kıl payı ve canlı manşet (2026-11-30, opus-14-yaratici)
+
+- **Hayalet yarışı (sunucusuz).** Günün parkurunda koşu konum izi olarak kaydedilir (20 Hz, şerit/zıplama eğrileriyle sıkıştırılmış). Bugünkü en uzun koşun hayalet olarak yanında koşar; paylaşım metni `#g=` linkini taşır, arkadaş linki açınca aynı parkuru onun hayaletine karşı koşar. Hayalet soluk mavi mürekkep silüet, çarpışmaz, öne/arkaya çıkınca solar; altta küçük "▲/▼ m" ipucu, son sayfada kim kazandı (mesafe). Eski günün linki nazikçe bugüne yönlendirir, bozuk link reddedilir. 1 çizim çağrısı, buhar havuzu öder.
+- **KIL PAYI!** Son 0,25 s'de başlayan kaçış (şerit, zıplama, kayma) dünya içinde çizgi roman sözcüğü, küçük ses ve 2,5 s'lik kombo (en çok x5, mesafe puanına +%10/adım). Üst HUD değişmedi; örümcek hissi sayılmaz; azaltılmış harekette sakin.
+- **Canlı Bugle.** Her km'de, hayaleti geçince ve ilk 5'li kombo'da Bugle panolarına koşuya özel manşet ("ALİ 2 KM'Yİ GEÇTİ: TEHDİT Mİ?"); yalnız bir atlas yuvası güncellenir.
+- Açık: gerçek iPhone ve Safari paylaşımında linkin metinle birlikte gittiği görülmedi. Sahip kararları raporda.
