@@ -1,14 +1,14 @@
-// tasarim/proto/15-binalar-check.mjs — node check of the stage 15 prototype (no browser, no server).
-// It does not claim layout, GPU or iPhone results: those come from the browser run in ilerleme-15-binalar.md.
+// tasarim/proto/15-binalar-check.mjs — node check of the stage 15 painters (src/city-tex.js) and the
+// phone prototype (no browser, no server). It does not claim layout, GPU or iPhone results: those
+// come from the browser runs in ilerleme-15-binalar.md and ilerleme-15-kod.md.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { readFile, access } from 'node:fs/promises';
 import { mockCanvas } from '../../tools/mock-canvas.mjs';
-import * as X from './15-binalar-tex.js';
+import * as X from '../../src/city-tex.js';
 
 const base = new URL('./', import.meta.url);
 const read = (f) => readFile(new URL(f, base), 'utf8');
-const [html, kit, tex] = await Promise.all([read('15-binalar.html'), read('15-binalar-kit.js'), read('15-binalar-tex.js')]);
+const [html, kit, tex] = await Promise.all([read('15-binalar.html'), read('15-binalar-kit.js'), read('../../src/city-tex.js')]);
 
 // 1 atlas layout: 32 distinct cells, every role inside the 8 x 4 atlas
 const cells = X.cellList().map((c) => c[0]);
@@ -77,10 +77,12 @@ assert.match(html, /fetch\(base \+ 'index\.html'/);
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]); assert.equal(ids.length, new Set(ids).size, 'unique ids');
 for (const b of html.matchAll(/<button[^>]*>([^<]*)</g)) assert(b[1].trim().length > 0, 'button has a label');
 // 5 shader: no per-pixel sparkle (integer seed, flat varyings), seam-free mips, +0 draw calls (one material)
-assert.match(kit, /flat varying vec4 vBld/); assert.match(kit, /floor\( vBld\.z \+ 0\.5 \)/);
-assert.match(kit, /textureGrad\( map,/); assert.match(kit, /textureGrad\( emissiveMap,/);
+assert.match(tex, /flat varying vec4 vBld/); assert.match(tex, /floor\( vBld\.z \+ 0\.5 \)/);
+assert.match(tex, /textureGrad\( map,/); assert.match(tex, /textureGrad\( emissiveMap,/);
 assert.equal([...kit.matchAll(/new THREE\.Mesh\(/g)].length, 0, 'the kit adds no mesh (no draw call)');
-// 6 the game is untouched
-const changed = execFileSync('git', ['status', '--porcelain', '--', 'src', 'index.html', 'style.css', 'ui.css', 'tools'], { cwd: new URL('../../', base) }).toString().trim();
-assert.equal(changed, '', 'src/, index.html, css and tools unchanged');
-console.log(`OK 15-binalar: 32 cells x 27 variants painted (${lightsTotal} lights), no dot-sized circles, rhythm 20000 streets (${towers} tower pairs), storage guard, 1 fetch, game files untouched. Browser/iPhone NOT measured here.`);
+// 6 the facades are game code now: the prototype keeps no copy, it imports the game's painters and builder
+await assert.rejects(access(new URL('15-binalar-tex.js', base)), 'the prototype painter copy is gone');
+assert.match(kit, /from '\.\.\/\.\.\/src\/city\.js'/); assert.match(kit, /from '\.\.\/\.\.\/src\/city-tex\.js'/);
+assert.match(html, /src\/city-tex\.js/);
+assert.doesNotMatch(kit, /function paintAtlas|class Facade|function layoutSide|FRAG_|onBeforeCompile/, 'no second version of the game code');
+console.log(`OK 15-binalar: 32 cells x 27 variants painted (${lightsTotal} lights), no dot-sized circles, rhythm 20000 streets (${towers} tower pairs), storage guard, 1 fetch, prototype imports src/. Browser/iPhone NOT measured here.`);

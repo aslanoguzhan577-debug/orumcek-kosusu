@@ -29,6 +29,7 @@ globalThis.localStorage = {
 
 let checks = 0;
 let cityResourceBound;
+const facade15 = { triangles: 0, bytes: 0 };
 let eventArtResourceBound;
 const eq = (a, b, msg) => { checks++; assert.equal(a, b, msg); };
 const ok = (c, msg) => { checks++; assert.ok(c, msg); };
@@ -278,7 +279,7 @@ for (const d of [0, 1440, 1441, 2480]) announcer.update(d);
 eq(json(cityEvents), json(['midtown', 'chinatown', 'bridge'].map((id) => ['districtEnter', { id, lap: 1 }])), 'city announcer emits three entries');
 announcer.reset(); announcer.update(0);
 eq(json(cityEvents[3]), json(['districtEnter', { id: 'midtown', lap: 1 }]), 'reset announces Midtown again');
-for (const name of ['facadeHook', 'drawMidtownAtlas', 'drawMidtownGlow', 'drawChinatownAtlas', 'drawChinatownGlow',
+for (const name of ['facadeHook', 'facadeHook2', 'paintAtlas', 'paintGlow', 'paintFacadePixels', 'drawChinatownAtlas', 'drawChinatownGlow',
   'drawNeonAtlas', 'drawNeonGlow', 'drawTunnelAtlas', 'drawSkylineMask', 'drawShore', 'drawWater', 'drawTabela',
   'drawBuglePage', 'drawRecordBoard', 'drawTopFive', 'glyph']) eq(typeof cityTex[name], 'function', `node-safe painter ${name}`);
 
@@ -1951,23 +1952,51 @@ eq(await readFile(new URL('../src/bugle-logic.js', import.meta.url), 'utf8'), aw
   ok(text.includes('ŞEHRİN EN HIZLILARI') && text.some((t) => t.includes('ARANIYOR: OĞUZ')), 'atlas dispatches real top-five and wanted painters');
   for (const [x,y] of frames) ok(x >= 0 && y >= 0 && x < 2048 && y < 1024, 'painted frames stay inside sixteen-slot atlas');
 }
-const sharedFacade = runInNewContext(citySource.slice(citySource.indexOf('  const U ='), citySource.indexOf('  const plainMat =')) + '\n({ U, facades });', {
-  THREE: { Color: class {} }, CONFIG, toonMaterial: (colour, options) => ({ ...options }), facadeHook: cityTex.facadeHook, atlases: {},
+const skyStub = { material: { uniforms: { uTop: { value: {} }, uHorizon: { value: {} } } } };
+const sharedFacade = runInNewContext(citySource.slice(citySource.indexOf('  const U ='), citySource.indexOf('  const plainMat =')) + '\n({ U, U15, facades });', {
+  THREE: { Color: class {}, Vector4: class { constructor(x, y, z, w) { Object.assign(this, { x, y, z, w }); } } }, CONFIG,
+  toonMaterial: (colour, options) => ({ ...options }), facadeHook: cityTex.facadeHook, facadeHook2: cityTex.facadeHook2,
+  LIGHTS: cityTex.LIGHTS, roleRows: cityTex.roleRows, skyline: skyStub, atlases: {},
 });
-for (const material of Object.values(sharedFacade.facades)) {
-  const shader = { uniforms: {}, fragmentShader: '#include <common>\n#include <emissivemap_fragment>\n#include <opaque_fragment>' };
+for (const [district, material] of Object.entries(sharedFacade.facades)) {
+  const shader = { uniforms: {}, vertexShader: '#include <common>\n#include <uv_vertex>',
+    fragmentShader: '#include <common>\n#include <map_fragment>\n#include <color_fragment>\n#include <emissivemap_fragment>\n#include <opaque_fragment>' };
   material.onBeforeCompile(shader);
   for (const name in sharedFacade.U) eq(shader.uniforms[name], sharedFacade.U[name], `facades share ${name}`);
-  eq(Object.keys(shader.uniforms).join(), 'uWinOn', 'B1: facade hook only switches night windows');
-  ok(!/uDot|uHalftone|uBaseTone|uSunLum|fwidth|outgoingLight\s*=/.test(shader.fragmentShader), 'B1: no facade dot or flat shadow drawing path');
+  ok(!/uDot|uHalftone|uBaseTone|uSunLum|fwidth/.test(shader.fragmentShader), 'B1: no facade dot drawing path');
   ok(shader.fragmentShader.endsWith('#include <opaque_fragment>'), 'B1: existing toon surface shading stays intact');
+  if (district !== 'midtown') {
+    eq(Object.keys(shader.uniforms).join(), 'uWinOn', 'B1: Chinatown/Neon facade hook only switches night windows');
+    ok(!/outgoingLight\s*=/.test(shader.fragmentShader), 'B1: no flat shadow drawing path on Chinatown/Neon');
+    continue;
+  }
+  // 15: Midtown/Dawn: night windows (shared uWinOn), sky sheen in the glass, street weathering, role table
+  eq(Object.keys(shader.uniforms).join(), 'uWinOn,uSheen,uWeather,uSkyTop,uSkyHor,uRoleA,uRoleB,uRoleC', '15: Midtown hook uniforms');
+  eq(shader.uniforms.uSkyTop, skyStub.material.uniforms.uTop, '15: the glass reads the skyline uTop (day cycle)');
+  eq(shader.uniforms.uSkyHor, skyStub.material.uniforms.uHorizon, '15: the glass reads the skyline uHorizon');
+  eq(shader.uniforms.uSheen.value, cityTex.LIGHTS[CONFIG.city.facade.light].sheen, '15: sheen from CONFIG.city.facade.light');
+  eq(shader.uniforms.uRoleA.value.length, 6, '15: five archetypes + party wall rows');
+  ok(!/#include <(map|color|emissivemap)_fragment>/.test(shader.fragmentShader), '15: map, colour and emissive chunks replaced');
+  ok(/flat varying vec4 vBld/.test(shader.vertexShader) && /floor\( vBld\.z \+ 0\.5 \)/.test(shader.fragmentShader), '15: integer seed in a flat varying (no per-pixel window sparkle)');
+  ok(/textureGrad\( map,/.test(shader.fragmentShader) && /textureGrad\( emissiveMap,/.test(shader.fragmentShader), '15: continuous derivatives (no mip seams at cell edges)');
+  ok(/determinant\( mat3\( modelMatrix \) \) < 0\.0/.test(shader.vertexShader), '15: mirrored chunks mirror the cell (shop names read right)');
 }
 {
   const g = { measureText: () => ({ width: 100 }), createLinearGradient: () => ({ addColorStop() {} }),
     createRadialGradient: () => ({ addColorStop() {} }), getImageData: () => ({ data: new Uint8ClampedArray(4) }) };
   for (const name of ['fillRect','strokeRect','beginPath','closePath','moveTo','lineTo','quadraticCurveTo','bezierCurveTo','ellipse','fill','stroke','save','restore','clip','rect','translate','scale','rotate','fillText','strokeText','putImageData']) g[name] = () => {};
   g.arc = (x, y, radius) => ok(radius > 4, 'B1: building atlas arcs are window/sign illustrations, never a field of dots');
-  for (const paint of ['drawMidtownAtlas','drawMidtownGlow','drawChinatownAtlas','drawChinatownGlow','drawNeonAtlas','drawNeonGlow','drawTunnelAtlas']) cityTex[paint](g);
+  for (const paint of ['drawChinatownAtlas','drawChinatownGlow','drawNeonAtlas','drawNeonGlow','drawTunnelAtlas']) cityTex[paint](g);
+  // 15: every RENK / TAÇ / IŞIK choice of the Midtown painters: no circle or ellipse under 6 px (glow at half scale)
+  let s15 = 1, circles15 = 0;
+  g.arc = (x, y, radius) => { circles15++; ok(radius * s15 >= 6, '15: Midtown arcs are illustrations (>= 6 px), never dots'); };
+  g.ellipse = (x, y, rx, ry) => { circles15++; ok(Math.min(rx, ry) * s15 >= 6, '15: Midtown ellipses >= 6 px'); };
+  for (const pal of 'ABC') for (const crown of 'ABC') for (const light of 'ABC') {
+    s15 = 1; const lights = cityTex.paintAtlas(g, g, { pal, crown, light });
+    eq(Object.keys(lights).length, cityTex.COLS * cityTex.ROWS, '15: all 32 cells painted');
+    s15 = 2; cityTex.paintGlow(g, g, lights);
+  }
+  ok(circles15 > 0, '15: the circle probe saw the painters');
   const source = await readFile(new URL('../src/city-tex.js', import.meta.url), 'utf8');
   const buildingPainters = source.slice(source.indexOf('// ===================================================================== FACADE ATLASES'), source.indexOf('// ===================================================================== SKYLINE MASK'));
   ok(!/halftone|dotted|y\s*<\s*7|k\s*<\s*40/.test(buildingPainters), 'B1: building texture painters contain no halftone, LED dot grid or concrete speckle path');
@@ -2218,6 +2247,7 @@ for (const material of Object.values(sharedFacade.facades)) {
   const buildPieces = recipe.createCityPieces;
   const pieces = buildPieces();
   const chunkContext = { CONFIG, TRACK: { deckBottom: -0.98 }, mergeGeometries: pieceContext.mergeGeometries,
+    TYPES: cityTex.TYPES, SHAPE: cityTex.SHAPE, PALETTES: cityTex.PALETTES, chooseType: cityTex.chooseType, choosePalette: cityTex.choosePalette, hexToInt: cityTex.hexToInt,
     THREE: { ...pieceContext.THREE, MathUtils: { ...pieceContext.THREE.MathUtils, lerp: (a, b, t) => a + (b - a) * t },
       Color: class {
         constructor() { this.r = this.g = this.b = 0; }
@@ -2227,6 +2257,79 @@ for (const material of Object.values(sharedFacade.facades)) {
   const chunkRecipe = runInNewContext(citySource.slice(citySource.indexOf('const CITY ='), citySource.indexOf('// ---------- public API')) +
     '\n({ buildVariant, mulberry32 });', chunkContext);
   const chunks = Array.from({ length: 12 }, (_, i) => chunkRecipe.buildVariant(i));
+  // ---------- 15: Midtown archetypes on the unchanged street ----------
+  {
+    const keep = (b) => ({ side: b.side, front: b.front, zA: b.zA, zB: b.zB, base: b.base });
+    const print = JSON.stringify(chunks.map((v) => [v.anchors, v.mirroredAnchors, v.buildings.map(keep)]));
+    eq((await import('node:crypto')).createHash('sha256').update(print).digest('hex'), '4d400480522b0a78c656186748a0c7fc172aa1d8563474259d96fe8f0c43fe9c',
+      '15: all 12 variants keep the stage-14 Bugle anchors and building footprints (same rng sequence, stage-14 fingerprint)');
+    for (const pal of 'ABC') for (const crown of 'ABC') {
+      const other = Array.from({ length: 12 }, (_, i) => chunkRecipe.buildVariant(i, { pal, crown, light: 'A' }));
+      eq(JSON.stringify(other.map((v) => [v.anchors, v.buildings.map(keep)])), JSON.stringify(chunks.map((v) => [v.anchors, v.buildings.map(keep)])), `15: anchors/footprints independent of RENK ${pal} TAÇ ${crown}`);
+      // neighbour rule on the real streets: never two equal archetypes side by side, two towers differ in colour
+      for (const v of other) for (let i = 1; i < v.buildings.length; i++) {
+        const a = v.buildings[i - 1], b = v.buildings[i];
+        ok(b.pal >= 0 && b.pal < cityTex.PALETTES[pal][b.type].walls.length, '15: palette index inside the wall list');
+        if (a.side === b.side) ok(a.type !== b.type || (a.type === 'G' && a.pal !== b.pal), `15: neighbours differ ${pal}${crown} ${a.type}${a.pal}/${b.type}${b.pal}`);
+      }
+    }
+    // the same rule over 5000 random streets of the pure chooser (old types in any order)
+    const r = cityTex.rng(1515);
+    for (let n = 0; n < 5000; n++) {
+      const prev = { type: '', pal: -1 };
+      for (let k = 0; k < 6; k++) {
+        const old = ['brown', 'walk', 'mid', 'tower'][Math.floor(r() * 4)], t = cityTex.chooseType(old, prev, r, 5 + Math.floor(r() * 8));
+        const pal = cityTex.choosePalette(t, prev, r, cityTex.PALETTES.A[t].walls.length);
+        ok(t !== prev.type || (t === 'G' && pal !== prev.pal), '15: chooser neighbour rule');
+        if (old === 'tower') eq(t, 'G', '15: towers are glass');
+        prev.type = t; prev.pal = pal;
+      }
+    }
+    // cell choice: a JS mirror of FRAG_MAP over every facade quad shows the aBld data picks the right role
+    const R = cityTex.roleRows(), cells = cityTex.cellList(), roleOf = new Map(cells.map(([i, t, role]) => [i, t + role]));
+    const TYPE = [...cityTex.TYPES, 'W'];
+    const cellAt = (bld, bx, by, h) => {
+      const [a0, a1, a2, a3] = R.A[bld[0]], [b0, b1, b2, b3] = R.B[bld[0]];
+      let idx = a0 + Math.min(Math.floor(h * a1), a1 - 1);
+      if (a3 > 0.5 && by % a3 < 0.5) idx = a2;
+      if (by > bld[1] - 1.5) idx = b3;
+      if (by < 0.5) idx = Math.abs(bx - bld[3]) < 0.5 ? b2 : b0 + Math.min(Math.floor(h * b1), b1 - 1);
+      return idx;
+    };
+    let quads15 = 0;
+    for (const v of chunks) {
+      const uv = v.facade.attributes.uv.array, bldA = v.facade.attributes.aBld.array, nor = v.facade.attributes.normal.array;
+      for (let q = 0; q < uv.length / 8; q++, quads15++) {
+        const bld = Array.from(bldA.slice(q * 16, q * 16 + 4));
+        for (let k = 1; k < 4; k++) eq(json(Array.from(bldA.slice(q * 16 + k * 4, q * 16 + k * 4 + 4))), json(bld), '15: one aBld per quad');
+        ok(Number.isInteger(bld[2]) && bld[2] >= 0 && Number.isInteger(bld[1]), '15: integer seed and floor count');
+        const us = [0, 2, 4, 6].map((k) => uv[q * 8 + k]), vs = [1, 3, 5, 7].map((k) => uv[q * 8 + k]);
+        const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+        ok(u0 > -1e-4 && v0 > -1e-4, '15: uv starts at the first bay / ground floor');
+        const t = TYPE[bld[0]], party = bld[0] === cityTex.TYPES.length, front = Math.abs(nor[q * 12]) > 0.5;
+        if (front && bld[3] >= 0) ok(Number.isInteger(bld[3]) && bld[3] < Math.round(u1), '15: door bay inside the front');
+        if (!front) eq(bld[3], -9, '15: side walls have no door');
+        for (let by = Math.floor(v0 + 1e-4); by < v1 - 1e-4; by++) for (let bx = Math.floor(u0 + 1e-4); bx < u1 - 1e-4; bx++) for (const h of [0, 0.999]) {
+          const role = roleOf.get(cellAt(bld, bx, by, h));
+          if (party) { eq(role, 'Wparty', '15: party wall cell'); continue; }
+          const want = by === 0 ? (bx === bld[3] ? ['door', 'shop'] : ['shop']) : bld[1] !== 99 && by === bld[1] - 1 ? ['crown'] : ['shaft', 'band'];
+          ok(want.some((w) => role === t + w), `15: ${t} bay ${bx} floor ${by}/${bld[1]} picks ${want} (got ${role})`);
+        }
+        if (bld[1] !== 99 && front && !party) ok(v1 <= bld[1] + 1e-4, '15: no floor above the crown');
+      }
+    }
+    ok(quads15 > 400, '15: cell choice walked every facade quad');
+    // budget: facade + plain triangles per variant, worst crown; texture growth of the two Midtown atlases
+    const OLD_MAX = 3430; // stage-14 max facade + plain triangles of one variant
+    const triOf = (v) => v.facade.triangles + v.plain.triangles;
+    let worst15 = 0;
+    for (const crown of 'ABC') for (let i = 0; i < 12; i++) worst15 = Math.max(worst15, triOf(chunkRecipe.buildVariant(i, { pal: 'A', crown, light: 'A' })));
+    ok(worst15 <= OLD_MAX + 400, `15: facade + plain triangles per variant <= old max + 400 (${worst15})`);
+    facade15.triangles = CONFIG.world.segmentCount * Math.max(0, worst15 - OLD_MAX);
+    facade15.bytes = (cityTex.ATLAS_W * cityTex.ATLAS_H * 1.25 - (1024 * 1024 + 512 * 512)) * 4 * 4 / 3;
+    eq(Math.round(facade15.bytes), 6990507, '15: 2048 x 1024 + 1024 x 512 atlases add 6 990 507 B (mips included)');
+    console.log('15 Midtown facades:', json({ worstVariant: worst15, extraTriangles: facade15.triangles, extraTextureBytes: Math.round(facade15.bytes), quads: quads15 }));
+  }
   const chunkSpecs = runInNewContext(citySource.slice(citySource.indexOf('  const seqRng ='), citySource.indexOf('  const assign =')) + '\nseq;', {
     variants: chunks, CONFIG, SEG_L: 20, mulberry32: chunkRecipe.mulberry32,
   });
@@ -2620,9 +2723,9 @@ for (const material of Object.values(sharedFacade.facades)) {
   const dragonTriangles = 2*(dragonGeometry.head.triangles+dragonGeometry.jaw.triangles+dragonGeometry.fan.triangles+12*dragonGeometry.ring.triangles)+6*dragonGeometry.pole.triangles;
   const extensionCalls = 2 + dance.meshes.length + inked, extensionTriangles = dragonTriangles + 13*(25+buildingMax)*2 + 13*buildingMax*12 + 13*24;
   const extensionTextureBytes = (1024*896+256*256)*4;
-  const stageTextureBytes = 39059448 + extensionTextureBytes + 1024*128*4;
+  const stageTextureBytes = 39059448 + extensionTextureBytes + 1024*128*4 + facade15.bytes;
   const task10Triangles = (CONFIG.city.life.weather + CONFIG.city.life.sparks)*12;
-  const triangleBound = 96964 + 5018 + 13*Math.max(...Object.values(pieces).map((p)=>(p.plain?.triangles||0)+(p.glow?.triangles||0)+(p.tunnel?.triangles||0))) + 3000 + 96*2 + extensionTriangles + lifeTriangles + task10Triangles;
+  const triangleBound = 96964 + facade15.triangles + 5018 + 13*Math.max(...Object.values(pieces).map((p)=>(p.plain?.triangles||0)+(p.glow?.triangles||0)+(p.tunnel?.triangles||0))) + 3000 + 96*2 + extensionTriangles + lifeTriangles + task10Triangles;
   ok(extensionCalls <= 14 && extensionTextureBytes <= 4000000, `Chinatown calls/textures fit its share; triangles reported, cuts depend on whole stage: ${json({ extensionCalls, extensionTriangles })}`);
   ok(cityCallBound+extensionCalls+7 <= CONFIG.city.budget.calls && triangleBound <= CONFIG.city.budget.triangles && stageTextureBytes <= CONFIG.city.budget.textureBytes, 'conservative completed-stage resource accounting fits owner ceiling');
   console.log('Chinatown computed bounds:', json({ buildingMax, extensionCalls, extensionTriangles, extensionTextureBytes, stageCalls: cityCallBound+extensionCalls+7, stageTriangles: triangleBound, stageTextureBytes }));
@@ -2631,7 +2734,7 @@ for (const material of Object.values(sharedFacade.facades)) {
   const pieceTriangles=(p)=>(p?.plain?.triangles||0)+(p?.glow?.triangles||0)+(p?.tunnel?.triangles||0);
   let worstPoint={gun:0,calls:0,triangles:0}, worstCalls={gun:0,calls:0};
   for(let serial=12;serial<403*300+13;serial++) {
-    let calls=76, triangles=96964+5018+96*2+lifeTriangles+task10Triangles, glyphs=0, ct=false, bridge=false;
+    let calls=76, triangles=96964+facade15.triangles+5018+96*2+lifeTriangles+task10Triangles, glyphs=0, ct=false, bridge=false;
     const kinds=new Set();
     for(let n=serial-12;n<=serial;n++) {
       const d=segCentre(n), [id,k]=districtInfo(d), plan=dressFor(id,k,loopOf(d));
@@ -5464,7 +5567,7 @@ await import('./test-ghost-nearmiss.mjs'); // 14: ghost link codec + near-miss w
   eq(realArt.colour.ranges[30].count,C.eyeVertices,'the close uses the model eye silhouette');
   ok(realArt.blackMaterial.isMaterual!==undefined||realArt.blackMaterial.isMaterial,'11.4/8 toon material');eq(realArt.colourMaterial.vertexColors,true,'11.4/8 one vertex-colour material');
   // Worst point: today's bound + 2 calls / 2284 triangles / 0 texture bytes.
-  ok(148+scene8.children.length<=150&&198036+realArt.triangles<=250000&&45962574+0<=60000000,'11.4/8 worst 150 calls / 200320 tris / 45962574 B');eq(198036+realArt.triangles,200320,'11.4/8 worst triangles');ok(scene8.children.length<=12&&realArt.triangles<=15000&&realArt.colourMaterial.map===null,'11.4/8 added <= 12 calls / 15000 triangles / 0 of 1 MB texture');
+  ok(148+scene8.children.length<=150&&198036+realArt.triangles<=250000&&45962574+0<=60000000,'11.4/8 worst 150 calls / 200320 tris / 45962574 B');eq(198036+realArt.triangles,200320,'11.4/8 worst triangles');ok(148+scene8.children.length<=150&&198036+facade15.triangles+realArt.triangles<=250000&&45962574+facade15.bytes<=60000000,`15: worst point with the Midtown facades ${json({calls:150,triangles:198036+facade15.triangles+realArt.triangles,textureBytes:Math.round(45962574+facade15.bytes)})}`);ok(scene8.children.length<=12&&realArt.triangles<=15000&&realArt.colourMaterial.map===null,'11.4/8 added <= 12 calls / 15000 triangles / 0 of 1 MB texture');
   const grinSource=readFileSync(new URL('../src/death-closer.js',import.meta.url),'utf8');
   ok(/display:flex;align-items:center;justify-content:center;font-family/.test(grinSource)&&!/display:grid;place-items:center;font-family/.test(grinSource),'11.4 close word glyphs sit in one row (as grid items they stacked one letter per line)');
   ok(grinSource.includes("classList?.add('death-closing')")&&grinSource.includes("classList?.remove('death-closing')")&&readFileSync(new URL('../ui.css',import.meta.url),'utf8').includes('.death-closing #hud { visibility: hidden; }'),'11.4 run HUD hidden under the close');

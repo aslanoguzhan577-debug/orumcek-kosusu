@@ -12,7 +12,7 @@
     padding: 8px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
     background: #12161fe6; border-top: 3px solid var(--gold); display: grid; gap: 6px; }
   #ui[hidden] { display: none; }
-  .row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
   .opt { display: grid; grid-template-columns: 64px repeat(3, minmax(56px, 1fr)) 1.6fr; gap: 4px; align-items: center; }
   .lab { font-size: 13px; color: var(--gold); letter-spacing: .04em; }
   .opt small { font-size: 12px; font-weight: 600; color: #cfd6e4; line-height: 1.2; }
@@ -27,7 +27,6 @@
   @media (orientation: landscape) and (max-height: 540px) {
     #ui { left: auto; top: 0; width: min(360px, 48vw); border-top: 0; border-left: 3px solid var(--gold); overflow-y: auto; align-content: start;
       padding-top: max(8px, env(safe-area-inset-top)); }
-    .row { grid-template-columns: repeat(5, 1fr); }
     .opt { grid-template-columns: 56px repeat(3, 1fr); }
     .opt small { grid-column: 1 / -1; }
   }
@@ -36,9 +35,7 @@
 <body>
 <iframe id="g" title="Örümcek Koşusu (prototip)"></iframe>
 <div id="ui">
-  <div class="row" role="group" aria-label="Önce ya da sonra">
-    <button data-on="0" aria-pressed="false">ÖNCE</button>
-    <button data-on="1" aria-pressed="true" class="on">SONRA</button>
+  <div class="row" role="group" aria-label="Günün saati">
     <button data-phase="GÜN" aria-pressed="true" class="on">GÜN</button>
     <button data-phase="AKŞAM" aria-pressed="false">AKŞAM</button>
     <button data-phase="GECE" aria-pressed="false">GECE</button>
@@ -53,7 +50,8 @@
 </div>
 <button id="show" hidden>AYAR</button>
 <script type="module">
-// Stage 15 phone prototype: the real game in a frame + the new facades (15-binalar-kit.js).
+// Stage 15 phone prototype: the real game (its facades are in src/ now) in a frame + the owner's
+// RENK / TAÇ / IŞIK switches (15-binalar-kit.js); the game's own choice is CONFIG.city.facade.
 // The framed game's localStorage/sessionStorage writes are kept in memory (GUARD below), so no
 // save, record or setting of the owner is ever touched. The only network call reads index.html.
 const frame = document.getElementById('g'), info = document.getElementById('info'), ui = document.getElementById('ui'), show = document.getElementById('show');
@@ -69,17 +67,17 @@ const w = frame.contentWindow;
 for (let i = 0; i < 400 && !(w.game && w.game.ready && w.game.city); i++) await new Promise((r) => setTimeout(r, 100));
 // absolute URL built here: an import() evaluated inside the frame resolves against the game's base
 const kit = await w.eval(`import(${JSON.stringify(new URL('15-binalar-kit.js', location.href).href)})`);
-const tex = await w.eval(`import(${JSON.stringify(new URL('15-binalar-tex.js', location.href).href)})`);
+const tex = await w.eval(`import(${JSON.stringify(new URL('../../src/city-tex.js', location.href).href)})`);
 kit.install();
 window.kit = kit; window.gw = w;
 const NAMES = { pal: (v) => `${v} · ${tex.PALETTES[v].name}`, crown: (v) => `${v} · ${tex.CROWNS[v]}`, light: (v) => `${v} · ${tex.LIGHTS[v].name}` };
 const press = (group, btn) => { for (const b of group) { const on = b === btn; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } };
-const onBtns = [...ui.querySelectorAll('[data-on]')], phaseBtns = [...ui.querySelectorAll('[data-phase]')];
-for (const b of onBtns) b.onclick = () => { kit.setOn(b.dataset.on === '1'); press(onBtns, b); };
+const phaseBtns = [...ui.querySelectorAll('[data-phase]')];
 for (const b of phaseBtns) b.onclick = () => { kit.setPhase(b.dataset.phase); press(phaseBtns, b); };
 for (const row of ui.querySelectorAll('.opt')) {
   const key = row.dataset.key, btns = [...row.querySelectorAll('button')], small = row.querySelector('small');
-  small.textContent = NAMES[key]('A');
+  small.textContent = NAMES[key](kit.K.opts[key]);
+  press(btns, btns.find((b) => b.dataset.v === kit.K.opts[key]));
   for (const b of btns) b.onclick = () => { info.textContent = 'boyanıyor…'; requestAnimationFrame(() => { kit.setOpt(key, b.dataset.v); press(btns, b); small.textContent = NAMES[key](b.dataset.v); }); };
 }
 const fz = document.getElementById('freeze');
@@ -89,7 +87,7 @@ show.onclick = () => { ui.hidden = false; show.hidden = true; };
 const tick = () => {
   kit.watchTick();
   const s = kit.stats();
-  info.textContent = `${kit.K.on ? 'SONRA' : 'ÖNCE'} · ${kit.K.phase} · ${s.calls} çağrı · ${Math.round(s.triangles / 1000)} bin üçgen`;
+  info.textContent = `${kit.K.phase} · ${s.calls} çağrı · ${Math.round(s.triangles / 1000)} bin üçgen`;
 };
 tick(); setInterval(tick, 1000);
 </script>

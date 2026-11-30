@@ -52,10 +52,11 @@ export function createChinatown(game, texture, pieces, cityShift, variants, text
       banner.z = a.z;
       pool.take(seg, banner, bannerRect, 1024, texture.image.height);
     }
+    // 15: banners hang 0.4 m out, in front of the storefront ledges (0.34), deco piers and loft columns
     for (let i = 0; i < seg.city.buildings.length; i++) {
       const b = seg.city.buildings[i], hash = chinatownHash(seg.serial, i + 4);
       if (hash % 10 >= 4) continue;
-      vertical.x = b.side * (b.front - 0.1); vertical.y = b.base + 6.0 - 2.2 / 2;
+      vertical.x = b.side * (b.front - 0.4); vertical.y = b.base + 6.0 - 2.2 / 2;
       vertical.z = b.zA + (b.zB - b.zA) * (0.2 + 0.6 * (hash / 4294967296));
       vertical.ry = -b.side * Math.PI / 2;
       verticalRect[0] = (hash % 4) * 128;

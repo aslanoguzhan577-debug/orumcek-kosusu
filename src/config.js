@@ -588,6 +588,10 @@ export const CONFIG = {
     cityFade: [2460, 2600, 3400, 3420],
     clearX: 4.6, clearY: 9.5,
     texScale: 1,
+    // 15 Midtown facades, the owner's choice (tasarim/15-binalar.md §8): pal A Klasik New York /
+    // B Canlı çizgi roman / C Koyu mürekkep; crown A bracketed cornice / B stepped, lit / C plain
+    // parapet; light A Yumuşak / B Derin / C Düz. Designer's picks until the owner chooses.
+    facade: { pal: 'A', crown: 'A', light: 'A' },
     obstacleGlow: 0.18,
     bridge: { railX: 5, railTop: 1, clamp: 0.08, towerTop: 32.8 },
     budget: { calls: 150, triangles: 250000, textureBytes: 60000000 },

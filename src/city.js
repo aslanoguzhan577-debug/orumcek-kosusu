@@ -7,7 +7,8 @@
 //     street far below, steel portal frames under the deck, cars, brownstones, brick walk-ups
 //     with fire escapes, mid-rises with roof water tanks / billboards, glass towers and a back
 //     wall of tall buildings). Every variant is TWO merged geometries:
-//       - facade  : textured quads (shared district atlas pairs, tiled by UV)
+//       - facade  : textured quads (shared district atlas pairs; Midtown/Dawn: five archetypes
+//                   with shop floor, shaft and crown cells chosen in the shader, stage 15)
 //       - plain   : everything else (vertex colours only)
 //   * Every world segment owns one small Group with TWO meshes (facade + plain). When the
 //     world recycles a segment (world.onRecycle) the meshes just swap to another variant
@@ -34,8 +35,9 @@ import { createBoards } from './city-boards.js';
 import { createChinatown } from './city-chinatown.js';
 import { createDayCycle } from './daycycle.js';
 import { createCityLife } from './city-life.js';
-import { drawMidtownAtlas, drawMidtownGlow, drawChinatownAtlas, drawChinatownGlow, drawNeonAtlas, drawNeonGlow,
-  drawTunnelAtlas, drawWater, drawTabela, paintBugle, drawBuglePage, drawBlimpGlyphs, drawSkylineMask, drawShore, drawChineseAtlas, drawHorizontalBanner, drawVerticalBanner, facadeHook, SKY_VERT, BRIDGE_SKY_FRAG } from './city-tex.js';
+import { drawChinatownAtlas, drawChinatownGlow, drawNeonAtlas, drawNeonGlow,
+  drawTunnelAtlas, drawWater, drawTabela, paintBugle, drawBuglePage, drawBlimpGlyphs, drawSkylineMask, drawShore, drawChineseAtlas, drawHorizontalBanner, drawVerticalBanner, facadeHook, SKY_VERT, BRIDGE_SKY_FRAG,
+  facadeHook2, paintFacadePixels, roleRows, TYPES, SHAPE, PALETTES, LIGHTS, chooseType, choosePalette, hexToInt } from './city-tex.js';
 
 // Existing chunk dimensions; district/day numbers live in CONFIG.city.
 const CITY = {
@@ -96,30 +98,34 @@ const PAL = {
 };
 
 // ---------- facade geometry builder (textured quads) ----------
+// aBld (Midtown shader, facadeHook2) = (type index, floors incl. the ground floor (99 = no crown),
+// integer hash seed, door bay or -9). Chinatown/Neon read only uv: 1 unit = 1 bay / 1 floor.
+const TI = { B: 0, W: 1, D: 2, L: 3, G: 4, party: TYPES.length };
 class Facade {
-  constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.idx = []; }
+  constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.bld = []; this.idx = []; }
 
   // Axis-aligned wall. axis 'x': wall at x=coord, runs along z (a = z).
   //                    axis 'z': wall at z=coord, runs along x (a = x).
-  // nSign = outward normal sign along that axis. uvp = { uo, us, vo, vs }.
-  quad(axis, coord, nSign, a0, a1, y0, y1, tint, uvp) {
+  // nSign = outward normal sign along that axis. uvp = { uo, us, vo, vs, v0 }.
+  quad(axis, coord, nSign, a0, a1, y0, y1, tint, uvp, bld) {
     if (a1 - a0 < 0.05 || y1 - y0 < 0.05) return;
     const stops = [y0];
     for (const s of [0, 20]) if (s > y0 + 0.01 && s < y1 - 0.01) stops.push(s);
     stops.push(y1);
-    for (let i = 0; i < stops.length - 1; i++) this._q(axis, coord, nSign, a0, a1, stops[i], stops[i + 1], tint, uvp);
+    for (let i = 0; i < stops.length - 1; i++) this._q(axis, coord, nSign, a0, a1, stops[i], stops[i + 1], tint, uvp, bld);
   }
 
-  _q(axis, coord, nSign, a0, a1, ya, yb, tint, uvp) {
+  _q(axis, coord, nSign, a0, a1, ya, yb, tint, uvp, bld) {
     const base = this.pos.length / 3;
     const pts = [[a0, ya], [a1, ya], [a1, yb], [a0, yb]];
     _c.setHex(tint);
     for (const [a, y] of pts) {
       if (axis === 'x') this.pos.push(coord, y, a); else this.pos.push(a, y, coord);
       this.nor.push(axis === 'x' ? nSign : 0, 0, axis === 'z' ? nSign : 0);
-      this.uv.push((a - uvp.uo) * uvp.us, (y - uvp.vo) * uvp.vs);
+      this.uv.push((a - uvp.uo) * uvp.us, (uvp.v0 || 0) + (y - uvp.vo) * uvp.vs);
       const k = shade(y);
       this.col.push(_c.r * k, _c.g * k, _c.b * k);
+      this.bld.push(bld[0], bld[1], bld[2], bld[3]);
     }
     // (p0,p1,p2) is counter-clockwise for normal -x (axis x) or +z (axis z)
     const flip = axis === 'x' ? nSign > 0 : nSign < 0;
@@ -133,6 +139,7 @@ class Facade {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('aBld', new THREE.Float32BufferAttribute(this.bld, 4));
     g.setIndex(this.idx);
     g.computeBoundingSphere();
     return g;
@@ -165,41 +172,86 @@ function pCyl(list, cx, cy, cz, rTop, rBot, h, seg, color) {
 }
 
 // ---------- building parts ----------
-// Solid block: |x| from r0 to r0+depth on side s, z from zA to zB, y from yA to yB.
-function addSolid(F, P, s, r0, depth, zA, zB, yA, yB, tint, cellW, floors, roofCol) {
-  const w = zB - zA;
-  const n = Math.max(1, Math.round(w / cellW));
-  const vs = floors / (yB - yA);
-  const xa = s * r0, xb = s * (r0 + depth);
-  const xmin = Math.min(xa, xb), xmax = Math.max(xa, xb);
-  F.quad('x', xa, -s, zA, zB, yA, yB, tint, { uo: zA, us: n / w, vo: yA, vs });
-  const side = { uo: xmin, us: 1 / cellW, vo: yA, vs };
-  F.quad('z', zA, -1, xmin, xmax, yA, yB, tint, side);
-  F.quad('z', zB, 1, xmin, xmax, yA, yB, tint, side);
-  // roof slab, parapet, cornice
-  const zc = (zA + zB) / 2;
+// Front + side walls of a block (|x| from r0 to r0+depth on side s, z from zA to zB, y from yA
+// to yB) of archetype t. The ground floor (baseH, taller than the floors above) is its own quad
+// (v 0..1); the shaft maps the rest to whole floors (v 1..). Front u reads left to right from the
+// track. Side walls: D/L/G turn their windows round the corner, B/W show a blank party wall.
+function addFront(F, s, r0, depth, zA, zB, yA, yB, tint, t, baseH, seed, door, noCrown) {
+  const S = SHAPE[t], w = zB - zA, n = Math.max(1, Math.round(w / S.bay));
+  const upper = Math.max(1, Math.round((yB - yA - baseH) / S.floor));
+  const bld = [TI[t], noCrown ? 99 : upper + 1, seed, door]; // the shaft starts at v = 1 either way
+  const front = { uo: s > 0 ? zA : zB, us: (s * n) / w };
+  const xa = s * r0;
+  if (baseH > 0) {
+    F.quad('x', xa, -s, zA, zB, yA, yA + baseH, tint, { ...front, vo: yA, vs: 1 / baseH, v0: 0 }, bld);
+    F.quad('x', xa, -s, zA, zB, yA + baseH, yB, tint, { ...front, vo: yA + baseH, vs: upper / (yB - yA - baseH), v0: 1 }, bld);
+  } else F.quad('x', xa, -s, zA, zB, yA, yB, tint, { ...front, vo: yA, vs: upper / (yB - yA), v0: 1 }, bld);
+  const xb = s * (r0 + depth), xmin = Math.min(xa, xb), xmax = Math.max(xa, xb);
+  const sideBld = [t === 'W' || t === 'B' ? TI.party : TI[t], bld[1], seed + 11, -9];
+  const vs = { vo: yA, vs: (upper + (baseH > 0 ? 1 : 0)) / (yB - yA), v0: baseH > 0 ? 0 : 1 };
+  F.quad('z', zA, -1, xmin, xmax, yA, yB, tint, { uo: xmax, us: -1 / S.bay, ...vs }, sideBld);
+  F.quad('z', zB, 1, xmin, xmax, yA, yB, tint, { uo: xmin, us: 1 / S.bay, ...vs }, sideBld);
+  return n;
+}
+
+// roof slab, parapets, ink corner lines (the cornice is the archetype's, in extras)
+function roofAndInk(P, s, r0, depth, zA, zB, yA, yB, tint, roofCol) {
+  const w = zB - zA, zc = (zA + zB) / 2, par = mulHex(tint, 1.08);
   pBox(P, s * (r0 + depth / 2), yB + 0.08, zc, depth, 0.16, w, roofCol);
-  const par = mulHex(tint, 1.08);
   pBox(P, s * (r0 + 0.12), yB + 0.4, zc, 0.24, 0.5, w, par);
   pBox(P, s * (r0 + depth - 0.12), yB + 0.4, zc, 0.24, 0.5, w, par);
   pBox(P, s * (r0 + depth / 2), yB + 0.4, zA + 0.12, depth, 0.5, 0.24, par);
   pBox(P, s * (r0 + depth / 2), yB + 0.4, zB - 0.12, depth, 0.5, 0.24, par);
-  pBox(P, s * (r0 - 0.22), yB - 0.15, zc, 0.55, 0.32, w, mulHex(tint, 1.25));
   pBox(P, s * (r0 - 0.03), (yA + yB) / 2, zA + 0.06, 0.1, yB - yA, 0.12, 0x1c1016);
   pBox(P, s * (r0 - 0.03), (yA + yB) / 2, zB - 0.06, 0.1, yB - yA, 0.12, 0x1c1016);
-  pBox(P, s * (r0 - 0.05), yB - 0.36, zc, 0.12, 0.1, w, 0x1c1016);
 }
 
-function addShop(P, s, r0, zA, zB, yA, h, rng) {
-  const w = zB - zA;
-  if (w < 3) return;
-  const zc = (zA + zB) / 2;
-  pBox(P, s * (r0 - 0.11), yA + h / 2, zc, 0.22, h, w - 0.5, pick(PAL.shop, rng));
-  pBox(P, s * (r0 - 0.23), yA + h * 0.52, zc, 0.06, h * 0.55, w - 1.6, 0x9fd8e8);
-  // awning, lower at the outer edge
-  if (rng() < 0.75) {
-    pBox(P, s * (r0 - 0.75), yA + h + 0.05, zc, 1.3, 0.08, (w - 0.5) * 0.7, pick(PAL.awning, rng), 0, 0, s * 0.38);
+// The old shop's rng calls (shop colour, awning roll and colour), kept so the sequence stays the
+// same; returns the awning colour or null. The shop front itself is painted in the atlas now.
+function shopRng(w, rng) {
+  if (w < 3) return null;
+  pick(PAL.shop, rng);
+  return rng() < 0.75 ? pick(PAL.awning, rng) : null;
+}
+
+// Archetype depth, boxes only (merged into the plain mesh: +0 draw calls): storefront ledge on the
+// base/shaft line, brownstone stoop, deco piers + lobby canopy + setback tiers, loft columns,
+// awning (W, L), bracketed cornice. T = the type's palette entry, n bays, door bay (-1 = none).
+function extras(P, s, r0, depth, zA, zB, yA, yB, t, T, tint, n, door, baseH, crown, awning) {
+  const w = zB - zA, zc = (zA + zB) / 2, bayZ = (k) => (s > 0 ? zA + ((k + 0.5) * w) / n : zB - ((k + 0.5) * w) / n);
+  const trim = hexToInt(T.trim), accent = hexToInt(T.accent);
+  const edge = (k) => zA + (k * w) / n;
+  if (t !== 'G' && baseH > 0) pBox(P, s * (r0 - 0.17), yA + baseH + 0.08, zc, 0.34, 0.24, w - 0.08, t === 'B' ? mulHex(tint, 0.85) : t === 'W' ? accent : trim);
+  if (t === 'B' && door >= 0) { // three-step stoop with cheek walls in front of the door bay
+    const z = bayZ(door), st = mulHex(tint, 0.85);
+    for (let i = 0; i < 3; i++) { const d = 1.5 - i * 0.42; pBox(P, s * (r0 - d / 2), yA + 0.33 * (i + 0.5), z, d, 0.33, 1.4, st); }
+    for (const dz of [-0.78, 0.78]) pBox(P, s * (r0 - 0.78), yA + 0.55, z + dz, 1.56, 1.1, 0.16, mulHex(tint, 0.7));
   }
+  if (t === 'D') for (let k = 0; k <= n; k++) pBox(P, s * (r0 - 0.09), (yA + baseH + yB) / 2, edge(k), 0.18, yB - yA - baseH, 0.3, mulHex(tint, 1.07));
+  if (t === 'L') for (let k = 0; k <= n; k++) pBox(P, s * (r0 - 0.1), yA + baseH / 2, edge(k), 0.2, baseH, 0.26, trim);
+  if (t === 'D' && door >= 0) pBox(P, s * (r0 - 0.55), yA + baseH * 0.64, bayZ(door), 1.1, 0.12, (w / n) * 0.9, accent);
+  if ((t === 'W' || t === 'L') && awning !== null) pBox(P, s * (r0 - 0.7), yA + baseH * 0.7, zc, 1.3, 0.08, (w - 0.5) * 0.7, awning, 0, 0, s * 0.38);
+  if (t === 'G') return;
+  if (t === 'D') {
+    if (crown === 'C') { pBox(P, s * (r0 - 0.08), yB + 0.1, zc, 0.36, 0.24, w + 0.1, mulHex(tint, 1.1)); return; }
+    const tiers = crown === 'B' ? 3 : 2;
+    let y = yB + 0.16;
+    for (let i = 1; i <= tiers; i++) { // setback tiers stacked on the roof, each smaller and a shade darker
+      const inset = i * 1.3, h = 2.4 - i * 0.4;
+      if (depth - inset * 2 < 1 || w - inset * 2 < 1) break;
+      pBox(P, s * (r0 + depth / 2), y + h / 2, zc, depth - inset * 2, h, w - inset * 2, mulHex(tint, 1 - i * 0.05));
+      y += h;
+    }
+    if (crown === 'B') pCyl(P, s * (r0 + depth / 2), y + 2, zc, 0.04, 0.25, 4, 6, accent);
+    return;
+  }
+  const corn = t === 'W' ? accent : trim;
+  if (crown === 'C') { pBox(P, s * (r0 - 0.1), yB + 0.05, zc, 0.32, 0.2, w + 0.1, mulHex(tint, 1.12)); return; }
+  pBox(P, s * (r0 - 0.42), yB - 0.2, zc, 0.84, 0.5, w + 0.3, corn); // projecting cornice
+  pBox(P, s * (r0 - 0.05), yB - 0.5, zc, 0.12, 0.1, w, 0x1c1016);
+  const nb = Math.min(5, n + 1);
+  for (let k = 0; k < nb; k++) pBox(P, s * (r0 - 0.24), yB - 0.72, zA + 0.3 + (k * (w - 0.6)) / Math.max(1, nb - 1), 0.48, 0.5, 0.2, corn);
+  if (crown === 'B') pBox(P, s * (r0 + 0.3), yB + 0.75, zc, 0.6, 1.1, Math.min(4, w * 0.4), corn); // raised name block
 }
 
 function addFireEscape(P, s, r0, zc, yA, floors, floorH) {
@@ -272,35 +324,51 @@ function addRoofClutter(P, s, r0, depth, zA, zB, yB, rng) {
 }
 
 // ---------- building types ----------
+// The old types decide footprints and heights (unchanged rng sequence: billboards, Bugle anchors,
+// cars stay put); ctx.r2 (a second rng) picks the archetype, its wall colour, door bay and seeds.
 const STY = {
-  brown: { fl: [4, 5], floorH: 3.2, cellW: 3.0 },
-  walk: { fl: [5, 7], floorH: 3.0, cellW: 2.8 },
-  mid: { fl: [8, 12], floorH: 3.2, cellW: 3.2 },
-  tower: { fl: [20, 32], floorH: 1.9, cellW: 1.7 },
+  brown: { fl: [4, 5], floorH: 3.2 },
+  walk: { fl: [5, 7], floorH: 3.0 },
+  mid: { fl: [8, 12], floorH: 3.2 },
+  tower: { fl: [20, 32], floorH: 1.9 },
 };
 
-function makeBuilding(F, P, anchors, s, type, zA, zB, front, rng) {
-  F.buildings.push({ side: s, front, zA, zB, base: SY });
+// two neighbours never share an archetype; two towers in a row differ in wall colour
+function choose(ctx, old, floors, force) {
+  const type = force || chooseType(old, ctx.prev, ctx.r2, floors);
+  ctx.prev = { type, pal: choosePalette(type, ctx.prev, ctx.r2, ctx.P[type].walls.length) };
+  return ctx.prev;
+}
+
+function makeBuilding(F, P, anchors, s, type, zA, zB, front, rng, ctx) {
+  const b = { side: s, front, zA, zB, base: SY };
+  F.buildings.push(b);
   const sty = STY[type];
   const depth = CITY.depth;
   const w = zB - zA;
   const zc = (zA + zB) / 2;
+  const PS = ctx.P, tintOf = (t, i) => hexToInt(PS[t].walls[i]);
 
   if (type === 'tower') {
     const podH = 10;
-    const stone = pick(PAL.stone, rng);
-    addSolid(F, P, s, front, depth, zA, zB, SY, SY + podH, stone, 3.2, 3, PAL.roof);
-    addShop(P, s, front, zA, zB, SY, 3.3, rng);
+    pick(PAL.stone, rng); // rng order
+    const pod = choose(ctx, 'mid', 3, 'D'), podTint = tintOf('D', pod.pal); // deco podium, no crown
+    const pn = addFront(F, s, front, depth, zA, zB, SY, SY + podH, podTint, 'D', SHAPE.D.base, Math.floor(ctx.r2() * 97), Math.floor(ctx.r2() * 3), true);
+    roofAndInk(P, s, front, depth, zA, zB, SY, SY + podH, podTint, PAL.roof);
+    extras(P, s, front, depth, zA, zB, SY, SY + podH, 'D', PS.D, podTint, pn, -1, SHAPE.D.base, 'C', shopRng(w, rng));
     const floors = randInt(sty.fl[0], sty.fl[1], rng);
     const top = SY + podH + floors * sty.floorH;
     const r0 = front + 1.6;
     const zA2 = zA + 0.6, zB2 = zB - 0.6;
-    const tint = pick(PAL.glass, rng);
-    addSolid(F, P, s, r0, depth - 1.6, zA2, zB2, SY + podH, top, tint, sty.cellW, floors, 0x474b55);
+    pick(PAL.glass, rng); // rng order
+    const g = choose(ctx, 'tower', floors, 'G'), tint = tintOf('G', g.pal);
+    b.type = 'G'; b.pal = g.pal;
+    addFront(F, s, r0, depth - 1.6, zA2, zB2, SY + podH, top, tint, 'G', 0, Math.floor(ctx.r2() * 97), -9, false);
+    roofAndInk(P, s, r0, depth - 1.6, zA2, zB2, SY + podH, top, tint, 0x474b55);
     // crown + antenna
     const cx = s * (r0 + (depth - 1.6) / 2);
     const zc2 = (zA2 + zB2) / 2;
-    pBox(P, cx, top + 1.6, zc2, (depth - 1.6) * 0.6, 3, (zB2 - zA2) * 0.6, mulHex(tint, 0.8));
+    pBox(P, cx, top + 1.6, zc2, (depth - 1.6) * 0.6, 3, (zB2 - zA2) * 0.6, mulHex(tint, 0.55));
     pCyl(P, cx, top + 5.5, zc2, 0.05, 0.12, 5, 6, 0x35363c);
     if (rng() < 0.5) pBox(P, cx, top + 3.4, zc2, 0.2, 0.25, 0.2, 0xe8473a);
     return;
@@ -308,11 +376,17 @@ function makeBuilding(F, P, anchors, s, type, zA, zB, front, rng) {
 
   const floors = randInt(sty.fl[0], sty.fl[1], rng);
   const yB = SY + floors * sty.floorH;
-  const tint = pick(type === 'brown' ? PAL.brown : type === 'walk' ? PAL.brick : PAL.mid, rng);
-  addSolid(F, P, s, front, depth, zA, zB, SY, yB, tint, sty.cellW, floors, PAL.roof);
-  addShop(P, s, front, zA, zB, SY, sty.floorH * 0.92, rng);
+  pick(type === 'brown' ? PAL.brown : type === 'walk' ? PAL.brick : PAL.mid, rng); // rng order
+  const c = choose(ctx, type, floors), t = c.type, tint = tintOf(t, c.pal), S = SHAPE[t];
+  b.type = t; b.pal = c.pal;
+  const n = Math.max(1, Math.round(w / S.bay));
+  const door = t === 'B' ? (ctx.r2() < 0.5 ? 0 : n - 1) : Math.floor(ctx.r2() * n);
+  addFront(F, s, front, depth, zA, zB, SY, yB, tint, t, S.base, Math.floor(ctx.r2() * 97), door, false);
+  roofAndInk(P, s, front, depth, zA, zB, SY, yB, tint, PAL.roof);
+  extras(P, s, front, depth, zA, zB, SY, yB, t, PS[t], tint, n, door, S.base, ctx.crown, shopRng(w, rng));
 
-  if (type === 'walk' && w > 4.5) addFireEscape(P, s, front, zc + (rng() - 0.5) * (w - 4), SY, floors, sty.floorH);
+  const feZ = type === 'walk' && w > 4.5 ? zc + (rng() - 0.5) * (w - 4) : null; // rng order: rolled for every walk-up
+  if (feZ !== null && t === 'W') addFireEscape(P, s, front, feZ, SY + S.base - S.floor, Math.round((yB - SY - S.base) / S.floor) + 1, S.floor);
   if (type !== 'mid' && rng() < 0.4) addBladeSign(P, s, front, SY + sty.floorH * 2.4, zA + 0.8 + rng() * (w - 1.6), rng);
   if (type === 'mid' && rng() < 0.5) addBladeSign(P, s, front, SY + sty.floorH * 3.4, zA + 0.8 + rng() * (w - 1.6), rng);
 
@@ -361,13 +435,14 @@ function addLamp(P, x, z, s) {
 }
 
 // ---------- one chunk variant ----------
-function layoutSide(F, P, anchors, s, rng, gap) {
+function layoutSide(F, P, anchors, s, rng, gap, ctx) {
   const ranges = gap
     ? [[-HALF_L, gap.c - gap.w / 2], [gap.c + gap.w / 2, HALF_L]]
     : [[-HALF_L, HALF_L]];
   const baseFront = CITY.frontMin + rng() * (CITY.frontMax - CITY.frontMin);
   let prev = '';
   let lampDone = false;
+  ctx.prev = { type: '', pal: -1 };
   for (const [a, b] of ranges) {
     let z = a;
     while (b - z > 0.3) {
@@ -381,7 +456,7 @@ function layoutSide(F, P, anchors, s, rng, gap) {
       if (type === 'tower' && w < 7.5) type = 'mid';
       prev = type;
       const front = baseFront + (rng() < 0.35 ? rng() * 1.0 : 0);
-      makeBuilding(F, P, anchors, s, type, z, z + w, front, rng);
+      makeBuilding(F, P, anchors, s, type, z, z + w, front, rng, ctx);
       // sidewalk in front of the building
       pBox(P, s * (front - 1.25), SY + 0.1, z + w / 2, 2.5, 0.2, w, PAL.sidewalk);
       if (!lampDone && w > 5 && rng() < 0.6) {
@@ -391,24 +466,30 @@ function layoutSide(F, P, anchors, s, rng, gap) {
       z += w;
     }
   }
-  // tall back wall
-  let z = -HALF_L;
+  // tall back wall: crowns of the four masonry types close the view, never two equal side by side
+  let z = -HALF_L, prevT = '';
   while (HALF_L - z > 0.3) {
     let w = 6 + rng() * 6;
     if (HALF_L - z - w < 4) w = HALF_L - z;
     const H = 30 + rng() * 30;
     const floors = Math.round(H / 3.3);
-    const tint = pick(rng() < 0.5 ? PAL.brick : PAL.mid, rng);
+    pick(rng() < 0.5 ? PAL.brick : PAL.mid, rng); // rng order
+    let t = ['W', 'D', 'L', 'B'][Math.floor(ctx.r2() * 4)];
+    if (t === prevT) t = t === 'D' ? 'L' : 'D';
+    prevT = t;
+    const walls = ctx.P[t].walls, tint = hexToInt(walls[Math.floor(ctx.r2() * walls.length)]);
     const n = Math.max(1, Math.round(w / 3.6));
     F.quad('x', s * CITY.backX, -s, z, z + w, SY, SY + floors * 3.3, mulHex(tint, 0.95), {
-      uo: z, us: n / w, vo: SY, vs: 1 / 3.3,
-    });
+      uo: s > 0 ? z : z + w, us: (s * n) / w, vo: SY, vs: 1 / 3.3,
+    }, [TI[t], floors, Math.floor(ctx.r2() * 97), -9]);
     z += w;
   }
 }
 
-function buildVariant(index) {
+// opts = CONFIG.city.facade ({ pal, crown, light }): palette and crown of the Midtown archetypes
+function buildVariant(index, opts = CONFIG.city.facade) {
   const rng = mulberry32(7000 + index * 7919);
+  const ctx = { r2: mulberry32(15015 + index * 104729), P: PALETTES[opts.pal], crown: opts.crown, prev: null };
   const F = new Facade();
   F.buildings = [];
   const P = [], anchors = [];
@@ -420,8 +501,8 @@ function buildVariant(index) {
   addPortalFrame(P, 5);
   for (const x of [-3.6, 3.6]) pBox(P, x, TRACK.deckBottom - 0.35, 0, 0.3, 0.7, SEG_L, CITY_STEEL);
 
-  layoutSide(F, P, anchors, 1, rng, gap);
-  layoutSide(F, P, anchors, -1, rng, gap);
+  layoutSide(F, P, anchors, 1, rng, gap, ctx);
+  layoutSide(F, P, anchors, -1, rng, gap, ctx);
 
   // cars (kept away from the columns)
   const lanes = [-5.4, -1.7, 1.7, 5.4];
@@ -470,6 +551,7 @@ function makeSkyline(atlases) {
 }
 
 // ---------- public API ----------
+export { buildVariant }; // the stage-15 prototype rebuilds variants for its RENK / TAÇ choices
 export function createCitySight(game, portals, chinatown, life, cityShift) {
   const frustum = new THREE.Frustum(), projection = new THREE.Matrix4(), matrix = new THREE.Matrix4();
   const box = new THREE.Box3(), point = new THREE.Vector3();
@@ -542,9 +624,18 @@ export function initCity(game) {
     return t;
   };
   const scale = CONFIG.city.texScale;
+  // 15 Midtown/Dawn: 2048 x 1024 day + 1024 x 512 glow atlas, alpha = class mask (city-tex.js)
+  const dataTex = ({ data, w, h }) => {
+    const t = new THREE.DataTexture(data, w, h);
+    t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+    textures.push(t);
+    return t;
+  };
+  const midtown = paintFacadePixels(CONFIG.city.facade, (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), scale);
   const atlases = {
-    midtown: tex(1024, 1024, drawMidtownAtlas, [0.25, 0.25], true, scale),
-    midtownGlow: tex(512, 512, drawMidtownGlow, [0.25, 0.25], true, scale),
+    midtown: dataTex(midtown.day),
+    midtownGlow: dataTex(midtown.glow),
     chinatown: tex(1024, 1024, drawChinatownAtlas, [0.25, 0.25], true, scale),
     chinatownGlow: tex(512, 512, drawChinatownGlow, [0.25, 0.25], true, scale),
     neon: tex(1024, 1024, drawNeonAtlas, [0.25, 0.25], true, scale),
@@ -574,13 +665,19 @@ export function initCity(game) {
   atlases.shore.generateMipmaps = false; atlases.shore.minFilter = THREE.LinearFilter;
   atlases.bugle.generateMipmaps = false; atlases.bugle.minFilter = THREE.LinearFilter;
   atlases.blimp.generateMipmaps = false; atlases.blimp.minFilter = THREE.LinearFilter;
+  const skyline = makeSkyline(atlases);
   const U = { uWinOn: { value: 0 } };
-  const facadeMat = (day, glow) => {
+  // Midtown glass reflects the skyline's own uTop / uHorizon (the day cycle writes them)
+  const sky = skyline.material.uniforms, light = LIGHTS[CONFIG.city.facade.light], roles = roleRows();
+  const rows = (list) => ({ value: list.map((r) => new THREE.Vector4(r[0], r[1], r[2], r[3])) });
+  const U15 = { uWinOn: U.uWinOn, uSheen: { value: light.sheen }, uWeather: { value: light.weather },
+    uSkyTop: sky.uTop, uSkyHor: sky.uHorizon, uRoleA: rows(roles.A), uRoleB: rows(roles.B), uRoleC: rows(roles.C) };
+  const facadeMat = (day, glow, hook = facadeHook(U)) => {
     const m = toonMaterial(0xffffff, { map: day, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0, vertexColors: true });
-    m.onBeforeCompile = facadeHook(U);
+    m.onBeforeCompile = hook;
     return m;
   };
-  const facades = { midtown: facadeMat(atlases.midtown, atlases.midtownGlow),
+  const facades = { midtown: facadeMat(atlases.midtown, atlases.midtownGlow, facadeHook2(U15)),
     chinatown: facadeMat(atlases.chinatown, atlases.chinatownGlow), neon: facadeMat(atlases.neon, atlases.neonGlow) };
   const plainMat = toonMaterial(0xffffff, { vertexColors: true });
   const materials = { plain: plainMat, glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
@@ -779,7 +876,6 @@ export function initCity(game) {
   const life = createCityLife(game, atlases.blimp, cityShift);
   const afterRender = createCitySight(game, portals, chinatown, life, cityShift);
 
-  const skyline = makeSkyline(atlases);
   const waterMat = new THREE.MeshBasicMaterial({ map: atlases.water, fog: true });
   const water = new THREE.Mesh(new THREE.PlaneGeometry(900, 900, 1, 60).rotateX(-Math.PI / 2), waterMat);
   water.position.set(0, -40, -300); water.matrixAutoUpdate = false; water.updateMatrix();
@@ -853,6 +949,7 @@ export function initCity(game) {
     cityShift,
     skyline,
     variants,
+    facadeUniforms: U15,
     pieces, materials, boards, portals, chinatown, bridgeClamps, life,
     updateIdle,
     afterRender,
