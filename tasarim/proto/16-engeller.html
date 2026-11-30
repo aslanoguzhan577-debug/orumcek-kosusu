@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>16 Engeller — telefon prototipi</title>
+<style>
+  :root { --ink: #12161f; --gold: #ffd23a; --pink: #ff2fa8; }
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font: 700 14px system-ui, -apple-system, sans-serif; color: #fff; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  #ui { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; box-sizing: border-box;
+    padding: 8px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    background: #12161fe6; border-top: 3px solid var(--gold); display: grid; gap: 6px; }
+  #ui[hidden] { display: none; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .opt { display: grid; grid-template-columns: 64px repeat(4, minmax(56px, 1fr)) 1.4fr; gap: 4px; align-items: center; }
+  .opt.three { grid-template-columns: 64px repeat(3, minmax(56px, 1fr)) 2.4fr; }
+  .lab { font-size: 13px; color: var(--gold); letter-spacing: .04em; }
+  .opt small { font-size: 12px; font-weight: 600; color: #cfd6e4; line-height: 1.2; }
+  .vit { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .vit button { font-size: 12px; }
+  button { font: inherit; min-height: 56px; min-width: 56px; color: var(--ink); background: var(--gold); border: 3px solid var(--ink);
+    border-radius: 10px; padding: 0 6px; touch-action: manipulation; }
+  button.on { background: var(--pink); color: #fff; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .foot { display: flex; gap: 8px; align-items: center; }
+  #info { flex: 1; font-size: 12px; font-weight: 600; color: #cfd6e4; line-height: 1.3; }
+  #show { position: fixed; z-index: 6; right: max(8px, env(safe-area-inset-right)); bottom: calc(8px + env(safe-area-inset-bottom)); }
+  /* portrait phone: the label text goes under the buttons so 4 buttons fit at 375 px */
+  @media (max-width: 480px) { .opt, .opt.three { grid-template-columns: 56px repeat(4, 1fr); } .opt.three { grid-template-columns: 56px repeat(3, 1fr); } .opt small { grid-column: 1 / -1; } }
+  /* landscape phone: the panel becomes a right-hand column */
+  @media (orientation: landscape) and (max-height: 540px) {
+    #ui { left: auto; top: 0; width: min(380px, 50vw); border-top: 0; border-left: 3px solid var(--gold); overflow-y: auto; align-content: start;
+      padding-top: max(8px, env(safe-area-inset-top)); }
+    .opt { grid-template-columns: 56px repeat(4, 1fr); }
+    .opt.three { grid-template-columns: 56px repeat(3, 1fr); }
+    .opt small { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<iframe id="g" title="Örümcek Koşusu (prototip)"></iframe>
+<div id="ui">
+  <div class="row" role="group" aria-label="Günün saati">
+    <button data-phase="GÜN" aria-pressed="true" class="on">GÜN</button>
+    <button data-phase="AKŞAM" aria-pressed="false">AKŞAM</button>
+    <button data-phase="GECE" aria-pressed="false">GECE</button>
+  </div>
+  <div class="opt" role="group" aria-label="Malzeme stili" data-key="style"><span class="lab">STİL</span>
+    <button data-v="OYUN" aria-pressed="false">ŞU AN</button><button data-v="A" class="on" aria-pressed="true">A</button><button data-v="B" aria-pressed="false">B</button><button data-v="C" aria-pressed="false">C</button><small></small></div>
+  <div class="opt three" role="group" aria-label="Eylem işareti" data-key="sign"><span class="lab">İŞARET</span>
+    <button data-v="A" aria-pressed="false">A</button><button data-v="B" class="on" aria-pressed="true">B</button><button data-v="C" aria-pressed="false">C</button><small></small></div>
+  <div class="vit" role="group" aria-label="Vitrin: tek engel türü">
+    <button data-show="" class="on" aria-pressed="true">KOŞU</button>
+    <button data-show="low" aria-pressed="false">BARİYER</button><button data-show="high" aria-pressed="false">TABELA</button><button data-show="car" aria-pressed="false">ARABA</button>
+    <button data-show="ramp" aria-pressed="false">RAMPA</button><button data-show="gap" aria-pressed="false">BOŞLUK</button><button data-show="gate" aria-pressed="false">KAPI</button><button data-show="girder" aria-pressed="false">KİRİŞ</button>
+  </div>
+  <div class="foot"><span id="info" aria-live="polite">oyun yükleniyor…</span><button id="freeze" aria-pressed="false">DUR</button><button id="hide">GİZLE</button></div>
+</div>
+<button id="show" hidden>AYAR</button>
+<script type="module">
+// Stage 16 phone prototype (obstacles only): the real game in a frame + the owner's STİL / İŞARET
+// switches and a VİTRİN (freeze + one obstacle type close up), 16-engeller-kit.js. The game is unchanged.
+// The framed game's localStorage/sessionStorage writes are kept in memory (GUARD below), so no
+// save, record or setting of the owner is ever touched. The only network call reads index.html.
+const frame = document.getElementById('g'), info = document.getElementById('info'), ui = document.getElementById('ui'), show = document.getElementById('show');
+const base = new URL('../../', location.href).href;
+const GUARD = '<script>(function(){var P=Storage.prototype,get=P.getItem,mem=new Map();' +
+  'function id(s,k){return (s===window.sessionStorage?"s:":"l:")+k;}' +
+  'P.setItem=function(k,v){mem.set(id(this,k),String(v));};P.removeItem=function(k){mem.set(id(this,k),null);};P.clear=function(){};' +
+  'P.getItem=function(k){var i=id(this,k);return mem.has(i)?mem.get(i):get.call(this,k);};window.__protoWrites=mem;})();<\/script>';
+const html = await (await fetch(base + 'index.html', { cache: 'no-store' })).text();
+frame.srcdoc = html.replace(/<head[^>]*>/i, (m) => `${m}<base href="${base}">${GUARD}`);
+await new Promise((r) => frame.addEventListener('load', r, { once: true }));
+const w = frame.contentWindow;
+for (let i = 0; i < 400 && !(w.game && w.game.ready && w.game.city); i++) await new Promise((r) => setTimeout(r, 100));
+// absolute URLs built here: an import() evaluated inside the frame resolves against the game's base
+const kit = await w.eval(`import(${JSON.stringify(new URL('16-engeller-kit.js', location.href).href)})`);
+const art = await w.eval(`import(${JSON.stringify(new URL('16-engeller-art.js', location.href).href)})`);
+kit.install();
+window.kit = kit; window.gw = w;
+const NAMES = { style: (v) => (v === 'OYUN' ? 'oyundaki hali (karşılaştırma)' : `${v} · ${art.STYLES[v].name}`), sign: (v) => `${v} · ${art.SIGNS[v]}` };
+const press = (group, btn) => { for (const b of group) { const on = b === btn; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } };
+const phaseBtns = [...ui.querySelectorAll('[data-phase]')];
+for (const b of phaseBtns) b.onclick = () => { kit.setPhase(b.dataset.phase); press(phaseBtns, b); };
+for (const row of ui.querySelectorAll('.opt')) {
+  const key = row.dataset.key, btns = [...row.querySelectorAll('button')], small = row.querySelector('small');
+  small.textContent = NAMES[key](kit.K.opts[key]);
+  for (const b of btns) b.onclick = () => { kit.setOpt(key, b.dataset.v); press(btns, b); small.textContent = NAMES[key](b.dataset.v); };
+}
+const fz = document.getElementById('freeze'), vit = [...ui.querySelectorAll('[data-show]')];
+const setFz = (on) => { fz.classList.toggle('on', on); fz.setAttribute('aria-pressed', String(on)); fz.textContent = on ? 'DEVAM' : 'DUR'; };
+fz.onclick = () => { const on = !kit.K.frozen; kit.setFrozen(on); setFz(on); if (!on) press(vit, vit[0]); };
+for (const b of vit) b.onclick = () => { kit.setShow(b.dataset.show || null); press(vit, b); setFz(!!b.dataset.show); };
+document.getElementById('hide').onclick = () => { ui.hidden = true; show.hidden = false; show.focus(); };
+show.onclick = () => { ui.hidden = false; show.hidden = true; };
+const tick = () => {
+  kit.watchTick();
+  const s = kit.stats(), v = kit.K.show ? ' · ' + kit.SHOW_NAMES[kit.K.show] : '';
+  info.textContent = `${kit.K.phase} · ${s.calls} çağrı · ${Math.round(s.triangles / 1000)} bin üçgen${v}`;
+};
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>
