@@ -2875,7 +2875,7 @@ for (const [district, material] of Object.entries(sharedFacade.facades)) {
   checks++; assert.throws(buildPieces, /City anchor count: midtownSign.tabela/, 'builder count mismatch fails at load');
 }
 const artSource = await readFile(new URL('../src/obstacle-art.js', import.meta.url), 'utf8');
-ok(/hullGeometry/.test(artSource) && /this\.hulls/.test(artSource) && /OUTLINE_T/.test(artSource), 'D4: original obstacle outline construction is retained');
+ok(/mergeGeometries\(this\.hulls\)/.test(artSource) && /this\.hulls/.test(artSource) && /OUTLINE_T/.test(artSource), 'D4: original obstacle outline construction is retained');
 ok(artSource.includes('const OUTLINE_COLOR = 0x15171c;') && !/0xffb020|amber|orange.*outline|yellow.*outline/i.test(artSource), 'D4: original ink outline exists without yellow/amber/orange additions');
 class RecipeShape {
   constructor() { this.boxes = []; }
@@ -2902,8 +2902,7 @@ const recipeArt = runInNewContext(
     CONFIG, laneX, girderOffset, ShapeBuilder: RecipeShape, InstancedKind: RecipeKind,
     THREE: { Matrix4: RecipeMatrix, MeshBasicMaterial: class {} },
     toonMaterial: () => ({}), OUTLINE_COLOR: 0x15171c, CAR_COLORS: [],
-    buildLow: emptyShape, buildHigh: emptyShape, buildCarBody: emptyShape, buildCarDetail: emptyShape,
-    buildWagon: emptyShape, buildRamp: emptyShape, buildCoin: emptyShape,
+    lightTransitLenses: m => m, buildTransitShape: emptyShape, buildCarBody: emptyShape, buildCarDetail: emptyShape, buildCoin: emptyShape,
   },
 );
 const recipeExpected = {

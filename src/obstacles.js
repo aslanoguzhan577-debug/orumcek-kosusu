@@ -532,7 +532,7 @@ export class Obstacles {
     art.begin();
     for (const o of this.active) {
       if (o.owner && o.z < 1e5) art.addRow(o.type, o.z, o.length, o.open, -o.z / Math.max(game.state.speed, 1));
-      for (const vis of o.visuals) art.add(vis.art, o.x, 0, o.z - vis.f, o.color);
+      for (const vis of o.visuals) art.add(vis.art, o.x, 0, o.z - vis.f, o.color, o.type === 'wagons');
     }
     for (const patch of this.patches) art.addPatch(patch.z, patch.len);
     for (const c of this.coins) art.addCoin(c.x, c.y, c.z);
