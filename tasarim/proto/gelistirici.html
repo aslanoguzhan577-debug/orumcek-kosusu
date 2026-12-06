@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Geliştirici Paneli</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; font: 600 13px/1.2 system-ui, sans-serif; color: #fff; overflow: hidden; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  #ui { position: fixed; right: max(8px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); width: min(330px, calc(100vw - 16px));
+        max-height: calc(100vh - 16px); overflow-y: auto; background: rgba(20, 16, 22, .9); border: 2px solid #1c1016; border-radius: 14px;
+        padding: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+  #ui.hide { display: none; }
+  h2 { margin: 8px 0 6px; font-size: 12px; letter-spacing: .08em; color: #ffd23a; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { min-height: 44px; padding: 6px 10px; border: 2px solid #1c1016; border-radius: 10px; background: #ffd23a; color: #1c1016;
+           font: 800 13px system-ui, sans-serif; cursor: pointer; flex: 1 1 auto; }
+  button.hero { background: #f4efe6; }
+  button.on { background: #e0263f; color: #fff; }
+  button:active { transform: translateY(1px); }
+  #log { margin-top: 8px; min-height: 18px; color: #bff0ff; font-weight: 600; }
+  #show { position: fixed; right: max(8px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); flex: none; }
+  #wait { position: fixed; inset: 0; display: grid; place-items: center; font-size: 18px; background: #111; }
+</style>
+</head>
+<body>
+<iframe id="g" title="Örümcek Koşusu (geliştirici)"></iframe>
+<div id="wait">Oyun yükleniyor…</div>
+<div id="ui" hidden>
+  <div class="row"><button id="run">KOŞUYU BAŞLAT</button><button id="hide">GİZLE</button></div>
+  <h2>KAHRAMAN (seçince koşu yeniden başlar)</h2>
+  <div class="row" id="heroes"></div>
+  <h2>GÜÇ</h2>
+  <div class="row"><button id="special">ÖZEL GÜÇ / AĞ</button></div>
+  <h2>GÜÇLENDİRİCİLER</h2>
+  <div class="row" id="powers"></div>
+  <h2>TEST</h2>
+  <div class="row"><button id="god">ÖLÜMSÜZ</button><button id="slow">AĞIR ÇEKİM</button></div>
+  <div id="log">Kayıtların korunuyor: bu sayfa hiçbir şey kaydetmez.</div>
+</div>
+<button id="show" hidden>PANEL</button>
+<script type="module">
+// Developer panel (not linked from the game): the real game in a frame, every hero special and
+// power-up one tap away. The frame's storage writes stay in memory (GUARD), so no save is touched.
+const $ = (id) => document.getElementById(id);
+const frame = $('g'), base = new URL('../../', location.href).href;
+const GUARD = '<script>(function(){var P=Storage.prototype,get=P.getItem,mem=new Map();' +
+  'function id(s,k){return (s===window.sessionStorage?"s:":"l:")+k;}' +
+  'P.setItem=function(k,v){mem.set(id(this,k),String(v));};P.removeItem=function(k){mem.set(id(this,k),null);};P.clear=function(){};' +
+  'P.getItem=function(k){var i=id(this,k);return mem.has(i)?mem.get(i):get.call(this,k);};})();<\/script>';
+const html = await (await fetch(base + 'index.html', { cache: 'no-store' })).text();
+frame.srcdoc = html.replace(/<head[^>]*>/i, (m) => `${m}<base href="${base}">${GUARD}`);
+await new Promise((r) => frame.addEventListener('load', r, { once: true }));
+const w = frame.contentWindow;
+while (!(w.game && w.game.ready)) await new Promise((r) => setTimeout(r, 100)); // the panel only works on a ready game
+const g = w.game;
+$('wait').remove(); $('ui').hidden = false;
+const log = (t) => { $('log').textContent = t; };
+
+const HEROES = [['spider', 'Örümcek'], ['mcu', 'MCU'], ['miles', 'Miles'], ['gwen', 'Gwen'], ['raimi', 'Raimi'], ['kitty', 'Kitty'],
+  ['ironman', 'Iron Man'], ['panther', 'Panther'], ['batman', 'Batman'], ['cap', 'Cap'], ['hulk', 'Hulk']];
+const running = () => g.state && !g.state.over && g.player && g.player.state !== 'idle';
+const startRun = () => { if (g.state.over || !running()) (g.state.over ? g.restart() : g.start()); };
+const heroBtns = [];
+for (const [id, name] of HEROES) {
+  const b = document.createElement('button'); b.className = 'hero'; b.textContent = name;
+  b.onclick = () => {
+    g.setSkin(id); g.restart ? g.restart() : g.start();
+    for (const x of heroBtns) x.classList.toggle('on', x === b);
+    log(`${name} seçildi, koşu başladı.`);
+  };
+  heroBtns.push(b); $('heroes').append(b);
+}
+
+// A fresh run starts with the web-swing intro, which locks the controls for a few seconds: keep
+// trying for up to 15 s instead of refusing the tap.
+async function fireWhenFree(name, fire) {
+  startRun();
+  for (let i = 0; i < 75; i++) {
+    let ok;
+    try { ok = fire(); } catch (e) { log(`${name}: hata ${e.message}`); return; }
+    if (ok !== false) { log(`${name} tetiklendi.`); return; }
+    log(`${name}: giriş animasyonu ya da başka bir güç bitince tetiklenecek…`);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  log(`${name}: şu an olmadı (başka bir güç sürüyor); biraz sonra tekrar dene.`);
+}
+$('run').onclick = () => { startRun(); log('Koşu başladı.'); };
+$('special').onclick = () => fireWhenFree('Özel güç / ağ', () => {
+  g.state.webCharges = Math.max(g.state.webCharges || 0, 3);
+  return g.web.tryActivate();
+});
+
+// same module URL as the game's, so this is the game's own event bus (the flash look listens to it)
+const { emit } = await w.eval(`import(${JSON.stringify(base + 'src/events.js')})`);
+const POWERS = [['Ağ Salınışı', () => g.swing.start()],
+  ['Demir Örümcek', () => { g.state.ironCount = Math.max(g.state.ironCount || 0, 1); return g.iron.activate(); }],
+  ['Örümcek Yayı', () => g.spring.start()],
+  ['Mıknatıs', () => g.magnet.start()], ['Örümcek Hissi', () => g.sense.start()], ['Ağ Yemi', () => g.decoy.start()],
+  ['Duvar Koşusu', () => g.wall.start()], ['İz Sürücü', () => g.tracer.start()], ['Bugle', () => g.bugle.start()],
+  // the real use() needs a bought booster in the first 7 s of a run; here only its look is played
+  ['Flaş Fotoğraf', () => { emit('flashBoost', { bonus: 5 }); return true; }], ['İtici', () => g.repulsor.activate()]];
+for (const [name, fire] of POWERS) {
+  const b = document.createElement('button'); b.textContent = name;
+  b.onclick = () => fireWhenFree(name, fire);
+  $('powers').append(b);
+}
+
+let god = null;
+$('god').onclick = (e) => {
+  if (god) { clearInterval(god); god = null; } else god = setInterval(() => g.obstacles?.grace(0.4), 200);
+  e.target.classList.toggle('on', !!god); log(god ? 'Ölümsüz: engeller çarpmaz.' : 'Ölümsüz kapalı.');
+};
+const update = g.update.bind(g); let scale = 1;
+g.update = (dt, ...rest) => update(dt * scale, ...rest);
+$('slow').onclick = (e) => { scale = scale === 1 ? 0.25 : 1; e.target.classList.toggle('on', scale !== 1); log(scale !== 1 ? 'Ağır çekim: 4 kat yavaş.' : 'Normal hız.'); };
+$('hide').onclick = () => { $('ui').classList.add('hide'); $('show').hidden = false; };
+$('show').onclick = () => { $('ui').classList.remove('hide'); $('show').hidden = true; };
+</script>
+</body>
+</html>
