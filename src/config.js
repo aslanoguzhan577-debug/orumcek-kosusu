@@ -131,7 +131,9 @@ export const CONFIG = {
   jumpBufferHeight: 0.6,   // "up" pressed while falling this close to the floor = jump on landing
   coyoteTime: 0.12,        // "up" this soon after running off a roof edge = normal jump, not a web
   slideDuration: 0.7,
-  slideRecover: 0.25,      // s he stands up before the next slide can start (a press in it is remembered)
+  slideChain: 2,           // slides in a row with no stand: a press while sliding chains the next one (two bars)
+  slideRest: 0.25,         // s of standing (or a jump) that starts a fresh chain (= the old stand-up rhythm)
+  slideRecover: 0.4,       // s he must stand after a full chain (a press in it is remembered): no endless spam
 
   // --- Input ---
   input: {

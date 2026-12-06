@@ -82,6 +82,8 @@ export class Player {
     this.sliding = false;
     this.slideTimer = 0;
     this._slideRecover = 0;
+    this._slideChain = 0;   // slides in a row with no real stand between them
+    this._standT = 9;       // s since the last slide ended (9 = long ago)
     this._laneFromX = this.x;
     this._laneT = 1;
     this._prevX = this.x;
@@ -186,8 +188,9 @@ export class Player {
       if (CONFIG.slideAfterDrop) this._slideQueued = true;
       return;
     }
-    // Subway Surfers rhythm: a press while sliding or standing up is only remembered,
-    // so spamming down cannot slide under everything.
+    // A press while sliding is remembered and chains the next slide the moment this one ends
+    // (two bars in a row). After CONFIG.slideChain slides in a row he must stand up for
+    // CONFIG.slideRecover (presses are remembered), so spamming down cannot slide under everything.
     if (this.sliding || this._slideRecover > 0) { this._slideQueued = true; return; }
     this._startSlide();
   }
@@ -202,6 +205,9 @@ export class Player {
 
   _startSlide() {
     const wasSliding = this.sliding;
+    // a real stand (slideRest) or a jump since the last slide starts a fresh chain
+    this._slideChain = this._standT >= CONFIG.slideRest ? 1 : this._slideChain + 1;
+    this._standT = 0;
     this.sliding = true;
     this.slideTimer = CONFIG.slideDuration;
     this._slideRecover = 0;
@@ -255,9 +261,14 @@ export class Player {
     }
 
     // --- slide timer ---
+    if (!this.sliding) this._standT += dt;
     if (this.sliding) {
       this.slideTimer -= dt;
-      if (this.slideTimer <= 0) { this._endSlide(); this._slideRecover = CONFIG.slideRecover; }
+      if (this.slideTimer <= 0) {
+        this._endSlide();
+        if (this._slideChain >= CONFIG.slideChain) this._slideRecover = CONFIG.slideRecover;
+        else if (this._slideQueued && this.grounded) { this._slideQueued = false; this._startSlide(); }
+      }
     } else if (this._slideRecover > 0) {
       this._slideRecover -= dt;
       if (this._slideRecover <= 0) {

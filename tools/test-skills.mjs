@@ -928,9 +928,15 @@ eq(pl.sliding, true, 'down starts a slide');
 pl.handleAction('down');
 pl.handleAction('down');
 eq(pl.slideTimer, CONFIG.slideDuration, 'a press while sliding does not extend the slide');
-let frames = until(() => !pl.sliding);
+// two slide bars in a row: the remembered press chains a second slide with no stand-up gap
+let frames = 0, gap = 0;
+while (pl._slideChain < 2 && frames < 300) { pl.update(DT, true); frames++; }
 ok(Math.abs(frames * DT - CONFIG.slideDuration) <= DT, `the slide lasts exactly slideDuration (${frames} frames)`);
-ok(pl._slideRecover > 0, 'he stands up for slideRecover seconds');
+eq(pl.sliding, true, 'a press while sliding chains the next slide the moment it ends (two bars in a row)');
+eq(pl._slideRecover, 0, 'no stand-up cooldown inside a chain');
+pl.handleAction('down');
+frames = until(() => !pl.sliding);
+ok(pl._slideRecover > 0 && CONFIG.slideChain === 2, `after ${CONFIG.slideChain} slides in a row he must stand up for slideRecover`);
 
 pl.handleAction('down');
 eq(pl.sliding, false, 'a press during the recovery does not start a slide yet');
@@ -939,6 +945,22 @@ eq(pl.sliding, true, 'the remembered press starts the next slide');
 ok(Math.abs(frames * DT - CONFIG.slideRecover) <= DT, `the next slide comes exactly when the recovery ends (${frames} frames)`);
 
 pl.reset();
+// the old rhythm (stand slideRest between slides) never meets the recovery: every slide starts a fresh chain
+pl.reset();
+for (let i = 0; i < 4; i++) {
+  pl.handleAction('down');
+  ok(pl.sliding, `rhythm slide ${i + 1} starts at once`);
+  until(() => !pl.sliding);
+  eq(pl._slideRecover, 0, `rhythm slide ${i + 1}: no recovery after a single slide`);
+  for (gap = 0; gap * DT < CONFIG.slideRest + DT / 2; gap++) pl.update(DT, true);
+}
+// mashing down every frame cannot keep him low: he must stand at least slideRecover per chain
+pl.reset();
+let low = 0, stood = 0;
+for (let i = 0; i < 600; i++) { pl.handleAction('down'); pl.update(DT, true); if (pl.sliding) low++; else stood++; }
+const spamStand = CONFIG.slideRecover / (CONFIG.slideChain * CONFIG.slideDuration + CONFIG.slideRecover);
+ok(stood / 600 >= 0.9 * spamStand, `spamming down still stands up ${(stood / 600 * 100).toFixed(0)}% of the time`);
+
 pl.handleAction('down');
 until(() => !pl.sliding);
 pl.handleAction('down');
@@ -1930,6 +1952,8 @@ const { runInNewContext } = await import('node:vm');
   }
   const daySource = await readFile(new URL('../src/daycycle.js', import.meta.url), 'utf8');
   ok(!/NIGHT\.rim|ffb020|rims|outline.*setHex/.test(daySource), 'R7: no rim normalisation or outline tint/write path');
+  const transitSource = await readFile(new URL('../src/transit-art.js', import.meta.url), 'utf8');
+  ok(/totalEmissiveRadiance = emissive \* diffuseColor\.rgb/.test(transitSource), 'obstacle emission is multiplied by the vertex colour (white emissive greys obstacles at night and in tunnels)');
   ok(!('rim' in CONFIG.city.tunnelLook) && !('rim' in CONFIG.city.phase.NIGHT), 'R7: obsolete outline controls removed');
   const track = { emissive: c().setHex(0x123456), emissiveIntensity: 0.07 }, facade = { color: c(), emissiveMap: {} }, plain = { color: c() };
   const wetClock = createDayCycle({ ...options, tinted: [facade,plain], track });

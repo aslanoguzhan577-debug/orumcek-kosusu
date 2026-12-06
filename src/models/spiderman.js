@@ -701,7 +701,7 @@ export function createSpiderCharacter(look, extras = {}) {
   let state = 'idle';
   // move: which jump this is (spider heroes rotate through JUMP_MOVES; others always flip)
   const ctx = { t: 0, st: 0, phase: 0, dt: 0, speed: CONFIG.startSpeed, land: 9, pop: 9,
-    move: 0, jumps: 0, rollDir: 1, acrobat: !!extras.acrobat };
+    move: 0, jumps: 0, rollDir: 1, slideMove: 0, slides: 0, surfDir: 1, acrobat: !!extras.acrobat };
 
   function setState(name) {
     if (name === state) return;
@@ -711,6 +711,10 @@ export function createSpiderCharacter(look, extras = {}) {
     if (name === 'jump') {
       ctx.move = ctx.acrobat ? JUMP_MOVES[ctx.jumps++ % JUMP_MOVES.length] : 0;
       if (ctx.move === 1) ctx.rollDir = -ctx.rollDir; // cartwheels alternate sides
+    }
+    if (name === 'slide') {
+      ctx.slideMove = ctx.acrobat ? SLIDE_MOVES[ctx.slides++ % SLIDE_MOVES.length] : 0;
+      if (ctx.slideMove === 1) ctx.surfDir = -ctx.surfDir; // surf stance alternates sides
     }
     // leaving a flip / roll past half a turn: finish it forward instead of unwinding it
     if (blend.out.flip < -Math.PI) blend.out.flip += Math.PI * 2;
@@ -892,6 +896,29 @@ const SLIDE_SKID = {
   armRX: 0.95, armRY: 0, armRZ: 1.35, elbowR: 0.55,
   armLX: 0.15, armLY: 0, armLZ: -2.45, elbowL: 0.45,
 };
+// Spider heroes (extras.acrobat) rotate their slides: 0 crouch-skate, 1 web-surf, 2 belly dive.
+const SLIDE_MOVES = [0, 1, 2];
+// web-surf: rides the slide sideways like a board, arms out front and back for balance, low.
+// dir = 1: right side leading (as the skid), -1: mirrored. Filled into one reused object.
+const _surf = {};
+function slideSurf(dir) {
+  Object.assign(_surf, SLIDE_CROUCH, {
+    rootSquash: 0.88, twist: 0.8 * dir, pelvisX: -0.16 * dir, pelvisRZ: 0.05 * dir, spineRZ: -0.08 * dir,
+    headRY: -0.62 * dir, headRZ: 0.1 * dir,
+  });
+  const lead = { X: 0.55, Z: 1.35, Y: 0, E: 0.25 }, rear = { X: -0.25, Z: 1.55, Y: 0, E: 0.35 };
+  const [r, l] = dir > 0 ? [lead, rear] : [rear, lead];
+  _surf.armRX = r.X; _surf.armRZ = r.Z; _surf.armRY = r.Y; _surf.elbowR = r.E;
+  _surf.armLX = l.X; _surf.armLZ = -l.Z; _surf.armLY = -l.Y; _surf.elbowL = l.E;
+  return _surf;
+}
+// belly dive: flat on his front, arms stretched ahead, legs together behind, chin up to see
+const SLIDE_DIVE = {
+  rootSquash: 0.95, flip: -1.32, lift: -0.42, pelvisY: 0, pelvisZ: 0, pelvisRX: 0, spineRX: 0.12,
+  neckOut: 0.15, headRX: -1.2, twist: 0,
+  armLX: 2.85, armRX: 2.85, armLZ: -0.3, armRZ: 0.3, armLY: 0, armRY: 0, elbowL: 0.12, elbowR: 0.12,
+  legLX: -0.12, legRX: -0.12, legLZ: -0.08, legRZ: 0.08, kneeL: -0.15, kneeR: -0.15,
+};
 
 // Fills P from timed key poses [[time, pose], ...]: smooth (smoothstep) between keys,
 // holds the last one. Keys a pose does not list stay at P's current value.
@@ -975,7 +1002,23 @@ function spiderPose(state, P, ctx) {
       }
       break;
     }
-    case 'slide': { // spider crouch-skate: skids in sideways, slaps a hand down, swings square
+    case 'slide': {
+      if (ctx.slideMove === 1) { // web-surf: drops straight into the sideways stance and rides it
+        const sway = Math.sin(t * 5.5);
+        keyframes(P, st, [[0, SLIDE_SKID], [0.1, slideSurf(ctx.surfDir)]]);
+        P.pelvisRZ += 0.06 * sway; P.spineRZ -= 0.05 * sway; P.headRZ -= 0.08 * sway;
+        P.armRZ += 0.12 * sway; P.armLZ += 0.12 * sway;           // arms see-saw for balance
+        P.pelvisY += 0.006 * Math.sin(t * 62);                     // track buzz
+        break;
+      }
+      if (ctx.slideMove === 2) { // belly dive: launches flat, glides with arms ahead, a little kick
+        keyframes(P, st, [[0, JUMP_SQUASH], [0.06, SLIDE_DIVE]]);
+        const kick = Math.sin(t * 11);
+        P.legLX += 0.12 * kick; P.legRX -= 0.12 * kick;
+        P.pelvisY += 0.006 * Math.sin(t * 62);
+        break;
+      }
+      // spider crouch-skate: skids in sideways, slaps a hand down, swings square
       // into a low spider crouch and skates on hands and feet, then pops up (POP_T)
       keyframes(P, st, [[0, SLIDE_SKID], [0.08, SLIDE_SKID], [0.2, SLIDE_CROUCH]]);
       const g = Math.min(1, Math.max(0, (st - 0.16) / 0.14));  // glide fades in after the swing

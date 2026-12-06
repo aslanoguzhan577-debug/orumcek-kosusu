@@ -19,6 +19,7 @@ export function lightTransitLenses(material) {
       #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
         float peak = max(1.0, max(vColor.r, max(vColor.g, vColor.b)));
         diffuseColor.rgb /= peak;
+        totalEmissiveRadiance = emissive * diffuseColor.rgb; // own-colour glow: white emissive greyed every obstacle at night and in the tunnel
         totalEmissiveRadiance += (vColor.rgb / peak) * (peak - 1.0);
       #endif`);
   };
