@@ -28,11 +28,13 @@ import { game, jumpScale } from '../game.js';
 import { laneX } from '../world.js';
 import { createSensePickup } from '../pickup-art.js';
 import { getEffectiveSkillDuration } from '../shop.js';
+import { inkColor } from './web.js';
 
 const S = CONFIG.sense;
 const O = CONFIG.obstacles;
 const HZ = CONFIG.playerDepth / 2 - 0.05; // the player's z half span used by obstacles._collide
 const _pos = new THREE.Vector3();
+const TINGLE = [inkColor(0xffe14a), inkColor(0xff3b30)];
 
 function rampTop(p, f) {
   const t = (f - p.f0) / (p.f1 - p.f0);
@@ -210,6 +212,9 @@ export class SensePowerup {
     this.here = new PartList();
     this.there = new PartList();
     this.dodges = 0; // handy for tests
+    this.danger = 0;     // visual only: 0..1 how close the nearest hit is (the tingle grows with it)
+    this._burst = 9;     // s since the last dodge
+    this._fxT = 0;
 
     obstacles.registerPickup('sense', {
       create: () => {
@@ -250,6 +255,9 @@ export class SensePowerup {
   update(dt) {
     const st = game.state;
     if (st.senseTime <= 0 || game.halted) return;
+    this._fxT += dt;
+    this._burst += dt;
+    this.danger = Math.max(0, this.danger - dt * 2.5);
     st.senseTime = Math.max(0, st.senseTime - dt);
     if (st.senseTime <= 0) emit('senseOff');
   }
@@ -262,6 +270,7 @@ export class SensePowerup {
     const active = this.obstacles.active;
     const here = this.here.collect(active, p.lane, v, S.lookAhead);
     const tHit = simulate(p, here, null, 0, S.lookAhead);
+    if (tHit !== Infinity) this.danger = Math.max(this.danger, 1 - tHit / S.lookAhead);
     if (tHit === Infinity) return; // nothing to dodge, or he already did the right thing
 
     // what is it?
@@ -352,6 +361,31 @@ export class SensePowerup {
     else if (jumpable(p)) p.handleAction('up');
     else return;
     this.dodges++;
+    this._burst = 0;
     emit('senseDodge', { action, position: _pos.set(p.x, p.y, 0).clone() }); // the player's position
+  }
+
+  // The tingle: three wavy ink lines either side of his head, redrawn on twos (12 fps) like a
+  // comic. Calm at a hum, longer, faster and red as a hit nears; a dodge flings them wide.
+  drawInk(ink) {
+    if (game.state.senseTime <= 0) return;
+    const p = this.player;
+    const hy = p.y + (p.sliding ? CONFIG.slideHeight * 0.6 : CONFIG.playerHeight * 0.78);
+    const tq = ink.calm ? 0 : Math.floor(this._fxT * 12) / 12;
+    const burst = Math.max(0, 1 - this._burst / 0.3);
+    const heat = Math.min(1, 0.25 + this.danger * 0.75 + burst);
+    for (let side = -1; side <= 1; side += 2) {
+      for (let k = 0; k < 3; k++) {
+        const a = (k - 1) * 0.5 + (ink.calm ? 0 : Math.sin(tq * 9 + k) * 0.06);
+        const cx = Math.cos(a) * side, cy = Math.sin(a);
+        const r0 = 0.44 + 0.25 * burst, len = 0.22 + 0.36 * heat + 0.3 * burst;
+        const amp = 0.04 + 0.05 * heat, w = 0.03 + 0.025 * heat;
+        ink.move(p.x + cx * r0, hy + cy * r0, -0.05, w * 0.5, TINGLE[heat > 0.7 && k !== 1 ? 1 : 0]);
+        for (let i = 1; i <= 6; i++) {
+          const f = i / 6, r = r0 + len * f, z = (i % 2 ? 1 : -1) * amp * (1 - 0.3 * f);
+          ink.to(p.x + cx * r - cy * z, hy + cy * r + cx * z, -0.05, w * (1 - 0.55 * f));
+        }
+      }
+    }
   }
 }

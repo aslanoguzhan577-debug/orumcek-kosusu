@@ -185,8 +185,15 @@ function addGear(parts) {
   }
 }
 
+// Shield Surf block (hero-specials.js sets fx.throwK 0..1): the throwing arm snaps out after the shield
+const THROW = { armRX: 1.55, armRY: 0, armRZ: 0.15, elbowR: 0.05, armLX: -0.5, armLZ: -0.5, spineRY: -0.35, headRY: 0.2 };
+
 export function createCap() {
-  const m = createSpiderCharacter(CAP_LOOK, { build: addGear });
+  const fx = { throwK: 0 };
+  const m = createSpiderCharacter(CAP_LOOK, {
+    build: addGear,
+    pose(state, P) { if (fx.throwK > 0.001) for (const k in THROW) P[k] += (THROW[k] - P[k]) * fx.throwK; },
+  });
   m.root.name = 'cap';
-  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
+  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR, fx };
 }

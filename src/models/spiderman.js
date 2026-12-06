@@ -1041,25 +1041,27 @@ function spiderPose(state, P, ctx) {
     }
     case 'web': { // right arm shoots up-out (clear of the big head), left arm out, legs tucked
       const pull = Math.sin(t * 6) * 0.04;
+      const catchT = Math.min(1, st / 0.22);
+      const catchPull = Math.sin(Math.PI * catchT);
       P.pelvisY = 0.06;
       P.pelvisRX = 0.05;
       P.spineRX = 0.06;
-      P.spineRY = -0.15;
-      P.spineRZ = 0.2;
+      P.spineRY = -0.15 - 0.32 * catchPull;
+      P.spineRZ = 0.2 + 0.18 * catchPull;
       P.headRX = 0.3;
       P.headRY = 0.2;
       P.headRZ = 0.4;                          // head leans away from the shooting arm
       P.armRX = 0.2 + pull;                    // up past the side of the head, a little forward
-      P.armRZ = 2.25;
+      P.armRZ = 2.35 + 0.36 * catchPull;
       P.armRY = 0;
-      P.elbowR = 0.05;
+      P.elbowR = 0.05 + 0.62 * (1 - catchT);
       P.armLX = 0.35;
       P.armLZ = -1.3 - pull;
-      P.legLX = 1.2;
+      P.legLX = 1.2 + 0.48 * catchPull;
       P.kneeL = -1.75;
       P.legLZ = -0.45;
       P.legRX = 0.5;
-      P.kneeR = -1.3;
+      P.kneeR = -0.75 - 0.55 * catchPull;
       P.legRZ = 0.2;
       break;
     }
@@ -1098,8 +1100,8 @@ function spiderPose(state, P, ctx) {
       P.legLX = 0.25;
       P.legRX = 0.05;
       P.kneeL = -0.85 + 0.08 * Math.sin(t * 1.8);
-      P.kneeR = -0.15;
-      P.headRZ = 0.3;
+      P.kneeR = -0.15 - 0.1 * Math.max(0, Math.sin(t * 3.5));   // happy little foot kick with the bob
+      P.headRZ = 0.3 + 0.07 * Math.sin(t * 3.5);                 // head sways in time with the heart's bob
       P.headRX = -0.1;
       break;
     }

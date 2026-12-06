@@ -150,7 +150,7 @@ export class SwingPowerup {
       this._anchor.z = -(S.anchorAhead + (v * S.arcTime) / 2);
       emit('swingArc', { side });
     }
-    this.web.drawLineTo(this._anchor);
+    this.web.drawLineTo(this._anchor, this.time % S.arcTime);
     this._coins(dt, v);
   }
 

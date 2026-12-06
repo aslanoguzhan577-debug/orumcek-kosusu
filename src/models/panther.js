@@ -132,9 +132,35 @@ function addEars(parts) {
   attach(parts.headMesh, ears);
 }
 
+// Kinetic release (skillBlackPanther.js drives root.userData.fx): crouch = coiled low, arms
+// crossed over the chest, head down; release = chest up, arms flung wide and back. On top of
+// whatever he is doing (run, jump, slide).
+function kineticPose(P, fx) {
+  const c = fx.crouch, r = fx.release;
+  if (c > 0) {
+    const k = 1 - c;
+    P.pelvisY -= 0.12 * c; P.spineRX -= 0.3 * c; P.headRX += 0.3 * c;
+    P.kneeL -= 0.9 * c; P.kneeR -= 0.9 * c; P.legLX += 0.45 * c; P.legRX += 0.45 * c;
+    P.armLX = P.armLX * k + 1.35 * c; P.armRX = P.armRX * k + 1.35 * c;
+    P.armLZ = P.armLZ * k + 0.55 * c; P.armRZ = P.armRZ * k - 0.55 * c;
+    P.armLY *= k; P.armRY *= k;
+    P.elbowL = P.elbowL * k + 1.7 * c; P.elbowR = P.elbowR * k + 1.7 * c;
+  }
+  if (r > 0) {
+    const k = 1 - r;
+    P.spineRX += 0.4 * r; P.headRX -= 0.3 * r; P.pelvisY += 0.04 * r;
+    P.armLX = P.armLX * k - 0.35 * r; P.armRX = P.armRX * k - 0.35 * r;
+    P.armLZ = P.armLZ * k - 1.45 * r; P.armRZ = P.armRZ * k + 1.45 * r;
+    P.armLY *= k; P.armRY *= k;
+    P.elbowL = P.elbowL * k + 0.12 * r; P.elbowR = P.elbowR * k + 0.12 * r;
+  }
+}
+
 export function createPanther() {
-  const m = createSpiderCharacter(PANTHER_LOOK, { build: addEars });
+  const fx = { crouch: 0, release: 0 };
+  const m = createSpiderCharacter(PANTHER_LOOK, { build: addEars, pose: (state, P) => kineticPose(P, fx) });
   m.root.name = 'panther';
+  m.root.userData.fx = fx;
   return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
 }
 

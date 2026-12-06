@@ -169,16 +169,40 @@ function addExtras(parts, st) {
   }
 }
 
+// heavy superhero landing after the Night Glide: left knee up, right knee and right fist down,
+// left arm flung out behind, chest low, eyes up the track
+const CROUCH = {
+  rootSquash: 0.86, pelvisY: -0.3, pelvisRX: -0.25, spineRX: -0.5, headRX: -0.35,
+  legLX: 1.35, kneeL: -2.0, legRX: 0.25, kneeR: -1.7, legLZ: -0.12, legRZ: 0.12,
+  armRX: 1.15, armRZ: 0.3, elbowR: 0.15, armLX: -0.5, armLZ: -1.15, elbowL: 0.35,
+};
+const CROUCH_T = 0.62;
+
 export function createBatman() {
-  const st = { len: 1, on: true };
+  // fx: written by skillBatman.js. tuck 0..1 = wing pump while gliding, land = seconds since touchdown
+  const st = { len: 1, on: true }, fx = { tuck: 0, land: 9 };
   const m = createSpiderCharacter(BAT_LOOK, {
     build: (parts) => addExtras(parts, st),
+    pose(state, P, ctx) {
+      if (state === 'glide') { // arms sweep back with the cape on a wing pump
+        const k = fx.tuck;
+        P.armLZ += 0.4 * k; P.armRZ -= 0.4 * k; P.armLX -= 0.55 * k; P.armRX -= 0.55 * k; P.headRX -= 0.15 * k;
+      }
+      fx.land += ctx.dt;
+      if (fx.land < CROUCH_T && (state === 'run' || state === 'idle')) {
+        const u = fx.land / CROUCH_T, w = u < 0.1 ? u / 0.1 : u < 0.5 ? 1 : 1 - (u - 0.5) / 0.5;
+        const e = w * w * (3 - 2 * w);
+        for (const k in CROUCH) P[k] += (CROUCH[k] - P[k]) * e;
+      }
+    },
     apply(pose, ctx, state) {
       const tuck = state === 'slide' || state === 'roll';
       st.len += ((tuck ? 0.45 : 1) - st.len) * Math.min(1, ctx.dt * 14);
       const f = THREE.MathUtils.clamp((ctx.speed - 11) / 17, 0, 1);
       const air = state === 'jump' || state === 'web' || state === 'fall' ? 1.6 : 1;
-      const out = (0.05 + 0.07 * f) * (tuck ? 0.3 : air);
+      // the cape comes back after the glider folds (0.22 s) with a swing that settles
+      const s = fx.land - 0.22, settle = s > 0 && s < 1.4 ? 0.32 * Math.exp(-s * 3.2) * (0.55 + 0.45 * Math.cos(s * 10)) : 0; // never swings into his legs
+      const out = (0.05 + 0.07 * f) * (tuck ? 0.3 : air) + settle;
       const arr = st.pos.array;
       if (st.on) capeShape(arr, st.start, st.base, st.len, out, ctx.phase, st.nor.array);
       else for (let i = st.start * 3, e = (st.start + st.base.length / 3) * 3; i < e; i += 3) { arr[i] = 0; arr[i + 1] = 0.2; arr[i + 2] = 0; }
@@ -187,5 +211,5 @@ export function createBatman() {
     },
   });
   m.root.name = 'batman';
-  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
+  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR, fx };
 }

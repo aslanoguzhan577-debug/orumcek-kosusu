@@ -29,8 +29,10 @@ import { game } from '../game.js';
 import { laneX } from '../world.js';
 import { createTracerPickup, createTracerDrone, createTracerRibbon } from '../pickup-art.js';
 import { getEffectiveSkillDuration } from '../shop.js';
+import { inkColor } from './web.js';
 
 const T = CONFIG.tracer;
+const TEAL_PALE = inkColor(0xb8fff2);
 // the longest strip there can be: behind the player, under the drone, and leadTime seconds ahead
 const RIB = Math.ceil((T.ahead + CONFIG.topSpeed * T.leadTime + T.ribbonTail) / T.ribbonSpacing) + 1;
 
@@ -45,6 +47,8 @@ export class TracerPowerup {
     this._segs = [];            // [{ d0, d1, lane }] the generator's route, block by block
     this._lastA = -Infinity;    // catches the generator being reset for a new run
     this._lastPickupD = -Infinity;
+    this._droneX = 0;           // visual only: the drone glides (and banks) between lanes
+    this._flow = 0;             // thread weave phase (s)
 
     this.drone = createTracerDrone();
     this.drone.root.visible = false;
@@ -76,6 +80,7 @@ export class TracerPowerup {
     this.active = true;
     this._onTime = 0;
     this.onStrip = true;
+    this._droneX = NaN;          // first frame: straight into the route lane
     game.state.tracerTime = dur;
     emit('tracerOn', { duration: dur });
   }
@@ -151,6 +156,21 @@ export class TracerPowerup {
 
   _here(p) { return { x: p.x, y: p.y + 1.7, z: 0 }; }
 
+  // The drone spins the strip: a silk thread from its spinneret weaves edge to edge onto the trace
+  // under it (the strip's own texture already carries the flowing chevrons).
+  drawInk(ink) {
+    if (!this.active || !this._segs.length) return;
+    const d = game.world.distance, t = this._flow, half = T.ribbonWidth / 2;
+    const dr = this.drone.root.position;
+    const weave = ink.calm ? 0 : Math.sin(t * 7) * half * 0.8;
+    const bx = laneX(this._laneAt(d + T.ahead - 0.8)) + weave, bz = -T.ahead + 0.8;
+    ink.move(dr.x, dr.y - 0.22, dr.z, 0.025, TEAL_PALE);
+    for (let i = 1; i <= 10; i++) {
+      const f = i / 10, sway = Math.sin(f * Math.PI) * 0.12 * Math.sin(t * 5);
+      ink.to(dr.x + (bx - dr.x) * f + sway, dr.y - 0.22 + (0.17 - dr.y + 0.22) * f, dr.z + (bz - dr.z) * f, 0.025 + 0.03 * f);
+    }
+  }
+
   // The strip, from ribbonTail metres behind him to leadTime seconds of track ahead.
   // shortcut: relaid every frame (RIB <= ~45 stamps) — cheap next to the world; batch the
   // matrices in pickup-art.js if the count ever has to grow with the view distance.
@@ -159,8 +179,12 @@ export class TracerPowerup {
     while (this._segs.length > 1 && this._segs[1].d0 < cut) this._segs.shift();
 
     this.drone.root.visible = true;
-    this.drone.root.position.set(laneX(this._laneAt(d + T.ahead)), T.height, -T.ahead);
+    const goal = laneX(this._laneAt(d + T.ahead));
+    this._droneX = Number.isNaN(this._droneX) ? goal : this._droneX + (goal - this._droneX) * (1 - Math.exp(-9 * dt));
+    this.drone.root.position.set(this._droneX, T.height, -T.ahead);
+    this.drone.root.rotation.z = Math.max(-0.5, Math.min(0.5, (this._droneX - goal) * 0.45)); // leans into the turn
     this.drone.update(dt);
+    this._flow += dt;
 
     let n = 0, px = null, pz = null;
     for (let dd = d + T.ahead + v * T.leadTime; dd >= d - T.ribbonTail && n < RIB; dd -= T.ribbonSpacing) {

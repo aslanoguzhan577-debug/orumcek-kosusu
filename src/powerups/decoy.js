@@ -24,9 +24,13 @@ import { emit } from '../events.js';
 import { game } from '../game.js';
 import { createDecoyPickup, createDecoyDummy } from '../pickup-art.js';
 import { getEffectiveSkillDuration } from '../shop.js';
+import { inkColor } from './web.js';
 
 const D = CONFIG.decoy;
 const FALL = 0.7;               // s the used-up doll takes to topple over and go out of sight
+const POP = 0.38;               // s the doll takes to burst out of its silk ball (visual only)
+const GUYS = [[-0.8, -0.5], [0.8, -0.5], [-0.7, 0.6], [0.7, 0.6]]; // guy-line feet around the doll (x, z)
+const SILK = inkColor(0xf7fbff);
 
 export class DecoyPowerup {
   constructor({ player, obstacles, chaser, scene }) {
@@ -42,6 +46,7 @@ export class DecoyPowerup {
     scene.add(this.dummy.root);
     this._z = 0;
     this._fall = 0;
+    this._pop = POP;
 
     obstacles.registerPickup('decoy', {
       create: () => {
@@ -75,9 +80,11 @@ export class DecoyPowerup {
     this.active = true;
     this.spare = 1;
     this._fall = 0;
+    this._pop = 0;
     game.state.decoyTime = dur;
     this._z = 2.4;                                   // just behind him, in the lane he stands in
     this.dummy.root.position.set(p.x, p.y, this._z);
+    this.dummy.root.scale.setScalar(0.25);
     this.dummy.root.visible = true;
     const lured = !!(this.chaser && this.chaser.isNear);
     if (lured) this.chaser._dropBack();
@@ -123,6 +130,15 @@ export class DecoyPowerup {
     if (this._z > D.behind) { this.dummy.root.visible = false; return; }
     this.dummy.root.position.z = this._z;
     this.dummy.update(dt);
+    if (this._pop < POP) {
+      // out of a silk ball: squashed wide, stretched tall, a wobble, then still
+      this._pop = Math.min(POP, this._pop + dt);
+      const k = this._pop / POP, s = 1 - (1 - k) ** 3 * 0.75;
+      const wob = Math.sin(k * Math.PI * 3) * (1 - k) * 0.35;
+      const sc = this.dummy.root.scale;
+      sc.x = sc.z = s * (1 - wob * 0.5);
+      sc.y = s * (1 + wob);
+    }
     if (this._fall > 0) {
       this._fall -= dt;
       this.dummy.lean.rotation.x -= (1 - Math.max(0, this._fall) / FALL) * 1.4; // falls onto his back
@@ -136,5 +152,21 @@ export class DecoyPowerup {
     const st = game.state;
     st.decoyTime = Math.max(0, st.decoyTime - dt);
     if (st.decoyTime <= 0) this._stop(false);
+  }
+
+  // Four silk guy-lines pin the doll to the deck; they shoot out as it pops and snap when it is used.
+  drawInk(ink) {
+    const r = this.dummy.root;
+    if (!r.visible || this._fall > 0) return;
+    const k = Math.min(1, this._pop / POP), top = r.position.y + 0.95 * r.scale.y;
+    for (const [gx, gz] of GUYS) {
+      const fx = r.position.x + gx * k, fz = r.position.z + gz * k;
+      ink.move(r.position.x, top, r.position.z, 0.02, SILK);
+      for (let i = 1; i <= 5; i++) {
+        const f = i / 5;
+        ink.to(r.position.x + (fx - r.position.x) * f, top + (r.position.y + 0.03 - top) * f - Math.sin(Math.PI * f) * 0.08,
+          r.position.z + (fz - r.position.z) * f, 0.02 - 0.008 * f);
+      }
+    }
   }
 }

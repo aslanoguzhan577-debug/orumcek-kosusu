@@ -4,20 +4,26 @@
 // glides pitched forward, lands over the last 1.0 s; stumble immunity; a hit is absorbed
 // (lane cleared, 1.5 s grace) and ends the glide.
 // Look ("comic + vinyl", vfxCore.js; everything built at load, pooled, no lights):
-//   * the Bat-Signal lights up on the clouds when he takes off, a searchlight sweeping up to it;
-//   * a big toon bat-wing glider cape (navy satin, cool moonlit rim, yellow bat emblem on the
-//     back) that unfurls with a snap and ripples in the wind;
-//   * two thick wind ribbons peel off the wingtips;
-//   * a swarm of real-size bat silhouettes flaps out of the cape and away ahead of him;
+//   * take-off: the hanging cape unfurls like cloth, a wave running from his spine out to the
+//     wingtips with an overshoot snap, then a ripple that dies down; a flurry of bats; the
+//     Bat-Signal pops onto the clouds, a searchlight sweeping up to it;
+//   * the glide: a big toon bat-wing cape (navy satin, cool moonlit rim, yellow emblem) with
+//     travelling ripples and a slow wing pump every ~3 s (his arms sweep back with it,
+//     models/batman.js); wind streaks and dusky mist tear past; two wingtip ribbons whip;
+//   * the landing: the wings fold back into a hanging cape (tips first), a heavy crouched
+//     superhero landing, a dark dust ring and an ink ground ring, the cape swings and settles;
 //   * a hit: freeze frame, yellow comic panel, KAPOW!, a burst of bats, the cape folds away.
+// prefers-reduced-motion: no camera kicks or shakes, fewer streaks and bats.
 
 import * as THREE from 'three';
 import { emit } from '../events.js';
 import { game } from '../game.js';
 import { toonMaterial } from '../models/toon.js';
 import {
-  ToonPool, canvasTex, chunkBurst, sparkBurst, sticker, impactFrame, hitStop, kick, sfx,
+  ToonPool, canvasTex, chunkBurst, puffBurst, sparkBurst, spark, groundRing, sticker, impactFrame, hitStop, kick, sfx,
 } from '../vfxCore.js';
+
+export const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export const BATMAN_GLIDE_TIME = 8;
 export const FLY_ALTITUDE = 3.6;
@@ -31,6 +37,8 @@ const CAPE_LENGTH = 1.1; // centre drop along the sheet; longer would dip into w
 const CAPE_TILT = 0.42; // the sheet trails back ~24 deg; steeper faces the key light and loses the dark navy
 const CAPE_COS = Math.cos(CAPE_TILT), CAPE_SIN = Math.sin(CAPE_TILT);
 const NAVY = 0x23263a, YELLOW = 0xf4c922, BAT = 0x17171f;
+const MIST = [0xc9d2ea, 0xb4bfdc, 0xe2e8f6]; // pale moonlit cloud wisps (darker read as floating rocks)
+const DUST = [0x8a90a8, 0x6d7390, 0xa9aec2];
 const TRAIL_N = 12;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 const _v = new THREE.Vector3(), _s = new THREE.Vector3(), _d = new THREE.Vector3(), _side = new THREE.Vector3(), _view = new THREE.Vector3();
@@ -38,6 +46,85 @@ const _v = new THREE.Vector3(), _s = new THREE.Vector3(), _d = new THREE.Vector3
 function smoothstep(t) {
   const c = Math.max(0, Math.min(1, t));
   return c * c * (3 - 2 * c);
+}
+
+// ease with a ~10 % overshoot: a cloth edge snapping taut
+export function snapOpen(x) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const a = x - 1;
+  return 1 + 2.7 * a * a * a + 1.7 * a * a;
+}
+
+/** World-space trail ribbons (1 draw call for all of them): camera-facing strips that taper to
+ * the tail, scroll with the world and can whip in the wind. Used by Batman, Kitty and Raimi.
+ * colors (optional): [[headHex, tailHex], ...] per ribbon, for a vertexColors material. */
+export class TrailRibbons {
+  constructor(scene, count, n, material, width, colors = null) {
+    this.count = count; this.n = n; this.width = width;
+    this.len = 0; this.t = 0; this.whip = 0; this.whipFreq = 14;
+    this.T = new Float32Array(count * n * 3);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * n * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    if (colors) {
+      const c = new Float32Array(count * n * 2 * 3), a = new THREE.Color(), b = new THREE.Color();
+      for (let r = 0; r < count; r++) for (let i = 0; i < n; i++) {
+        a.set(colors[r][0]).lerp(b.set(colors[r][1]), i / (n - 1));
+        for (let s = 0; s < 2; s++) c.set([a.r, a.g, a.b], ((r * n + i) * 2 + s) * 3);
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    }
+    const idx = [];
+    for (let r = 0; r < count; r++) for (let i = 0; i < n - 1; i++) {
+      const a = (r * n + i) * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    g.setIndex(idx);
+    this.mesh = new THREE.Mesh(g, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.mesh.renderOrder = 6;
+    scene.add(this.mesh);
+  }
+
+  reset() { this.len = 0; this.mesh.visible = false; }
+
+  // heads: one {x, y, z} per ribbon (the newest point); older points are left in the world
+  step(dt, dz, heads, cam) {
+    const T = this.T, n = this.n;
+    this.t += dt;
+    for (let r = 0; r < this.count; r++) {
+      for (let i = n - 1; i > 0; i--) {
+        const a = (r * n + i) * 3, b = a - 3;
+        T[a] = T[b]; T[a + 1] = T[b + 1]; T[a + 2] = T[b + 2] + dz;
+      }
+      const a = r * n * 3, h = heads[r];
+      T[a] = h.x; T[a + 1] = h.y; T[a + 2] = h.z;
+    }
+    this.len = Math.min(n, this.len + 1);
+    const pos = this.mesh.geometry.attributes.position;
+    const d = _d, side = _side, view = _view, p = _s;
+    for (let r = 0; r < this.count; r++) {
+      for (let i = 0; i < n; i++) {
+        const j = Math.min(i, this.len - 1);
+        const c = (r * n + j) * 3;
+        p.set(T[c], T[c + 1], T[c + 2]);
+        const nx = (r * n + Math.min(j + 1, this.len - 1)) * 3, m = (r * n + Math.max(j - 1, 0)) * 3;
+        d.set(T[nx] - T[m], T[nx + 1] - T[m + 1], T[nx + 2] - T[m + 2]);
+        view.subVectors(cam, p).normalize();
+        side.crossVectors(d, view);
+        if (side.lengthSq() < 1e-10) side.set(1, 0, 0); else side.normalize();
+        const f = i / (n - 1);
+        const w = this.width * (1 - f) * (p.z > 2.5 ? 0 : 1); // tapers, never near the lens
+        const o = this.whip * f * Math.sin(i * 0.9 - this.t * this.whipFreq + r * 1.7); // wind whip grows to the tail
+        const v = (r * n + i) * 2;
+        pos.setXYZ(v, p.x + side.x * (o + w), p.y + side.y * (o + w), p.z + side.z * (o + w));
+        pos.setXYZ(v + 1, p.x + side.x * (o - w), p.y + side.y * (o - w), p.z + side.z * (o - w));
+      }
+    }
+    pos.needsUpdate = true;
+    this.mesh.visible = this.len > 2;
+  }
 }
 
 export const BAT_SVG_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60" width="100%" height="100%" fill="currentColor">
@@ -147,8 +234,8 @@ export class BatmanSkill {
     this.timeRemaining = this.maxTime;
     this.progress = 1.0;
     this._origCapes = [];
-    this._unfurl = -1;
-    this._fold = -1;
+    this._unfurl = -1;   // seconds since the cape started to open (-1: not opening)
+    this._fold = -1;     // seconds since it started to fold away
     this._batT = 0;
     this._signalT = -1;
 
@@ -160,22 +247,15 @@ export class BatmanSkill {
     this._buildCape();
     player.root.add(this.capeGroup);
 
-    // wingtip wind ribbons: two tapered strips in world space (1 draw call)
-    this.trail = new Float32Array(2 * TRAIL_N * 3);
-    this.trailCount = 0;
-    const tg = new THREE.BufferGeometry();
-    tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2 * TRAIL_N * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    const idx = [];
-    for (let r = 0; r < 2; r++) for (let i = 0; i < TRAIL_N - 1; i++) {
-      const a = (r * TRAIL_N + i) * 2;
-      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-    tg.setIndex(idx);
-    this.ribbons = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: 0xeef3ff, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-    this.ribbons.frustumCulled = false;
-    this.ribbons.visible = false;
-    this.ribbons.renderOrder = 6;
-    scene.add(this.ribbons);
+    // wingtip wind ribbons: two tapered strips in world space (1 draw call), whipping in the wind
+    this.trail = new TrailRibbons(scene, 2, TRAIL_N, new THREE.MeshBasicMaterial({ color: 0xe8eeff, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, fog: false }), 0.085);
+    this.trail.whip = 0.09;
+    this.ribbons = this.trail.mesh;
+    this._heads = [new THREE.Vector3(), new THREE.Vector3()];
+    this._open = -1;     // unfurl clock (take-off)
+    this._wind = 0;      // wind streak / mist spawn clocks
+    this._mist = 0;
+    this._landPending = false;
 
     // bat swarm (1 draw call)
     const shape = new THREE.Shape(BAT_PTS.map(([x, y]) => new THREE.Vector2((x - 50) / 96, (28 - y) / 96)));
@@ -206,6 +286,8 @@ export class BatmanSkill {
     const geo = new THREE.PlaneGeometry(1, 1, cols, rows);
     this.capeGeo = geo;
     const base = new Float32Array(total * 3);
+    const closed = new Float32Array(total * 3), au_ = new Float32Array(total), v_ = new Float32Array(total);
+    this.capeClosed = closed; this.capeAu = au_; this.capeV = v_;
     const pos = geo.attributes.position;
     const tipH = 0.36;
     for (let i = 0; i < total; i++) {
@@ -222,6 +304,11 @@ export class BatmanSkill {
       // static billow of the wing panels (away from him) and a little dihedral at the tips
       const bz = -h * CAPE_SIN + 0.08 * Math.sin(v * Math.PI) * smoothstep((au - 0.15) / 0.55) - 0.1 * au * au;
       base[i * 3] = bx; base[i * 3 + 1] = by; base[i * 3 + 2] = bz;
+      // closed: a cape hanging down his back (well behind it), what the unfurl starts from
+      closed[i * 3] = u * 0.34 * (1 + 0.25 * v);
+      closed[i * 3 + 1] = -0.06 - v * 0.95;
+      closed[i * 3 + 2] = 0.05 + 0.14 * v;
+      au_[i] = au; v_[i] = v;
       pos.setXYZ(i, bx, by, bz);
     }
     pos.setUsage(THREE.DynamicDrawUsage);
@@ -252,23 +339,37 @@ export class BatmanSkill {
     this.active = true;
     this.timeAlive = 0;
     this.currentFlyOffset = 0;
-    this.trailCount = 0;
+    this.trail.reset();
     this._unfurl = 0;
     this._fold = -1;
     this._signalT = 0;
+    this._landPending = false;
+    const fx = this._fx();
+    if (fx) fx.land = 9;
 
     this.capeGroup.visible = true;
-    this.capeGroup.scale.set(1, 0.2, 1);
+    this.capeGroup.scale.set(1, 1, 1);
     this._hideDefaultCape();
+    this._updateCape(0, 0);
     this.player.clearOverride();
     this.obstacles.grace(0.4);
     if (this.chaser && this.chaser.isNear && typeof this.chaser._dropBack === 'function') this.chaser._dropBack();
 
     // the cape snaps open with a flurry of bats
     const p = this.player;
-    for (let i = 0; i < 12; i++) this._spawnBat(p, i % 2 ? 1 : -1, 1.4);
-    kick(0.3);
-    this.cameraRig.shake(0.1, 0.25);
+    for (let i = 0; i < (REDUCED_MOTION ? 6 : 14); i++) this._spawnBat(p, i % 2 ? 1 : -1, 1.4);
+    puffBurst({ x: p.x, y: p.floorY + 0.05, z: 0 }, { n: 7, ring: true, radius: 0.5, speed: 3.4, size: 0.55, rise: 0.5, colors: DUST, scroll: false });
+    // the Bat-Signal goes up in the sky band at the top of the portrait view, wherever the camera is
+    const cam = this.cameraRig.camera;
+    if (cam) {
+      cam.updateMatrixWorld();
+      _d.set(0.1, 0.86, 0.5).unproject(cam).sub(cam.position).normalize();
+      this.signal.position.copy(cam.position).addScaledVector(_d, 110);
+    }
+    if (!REDUCED_MOTION) {
+      kick(0.3);
+      this.cameraRig.shake(0.1, 0.25);
+    }
 
     emit('batmanGlideStart', { duration: this.maxTime });
     emit('specialOn', { mode: 'batman', duration: this.maxTime });
@@ -320,7 +421,8 @@ export class BatmanSkill {
     const dz = running ? game.state.speed * dt : 0;
     this.bats.update(dt, dz);
     this._updateSignal(dt);
-    this._updateCapeOpen(dt);
+    if (this._landPending && this.currentFlyOffset <= 0.001) this._land();
+    if (this.capeGroup.visible && !game.halted) this._updateCape(dt, time);
     if (!this.active || game.halted) { if (!this.active) this.ribbons.visible = false; return; }
 
     const remaining = Math.max(0, this.maxTime - this.elapsed);
@@ -336,12 +438,51 @@ export class BatmanSkill {
     else if (remaining < this.LANDING_TIME) pitchBlend = smoothstep(remaining / this.LANDING_TIME);
     this.player.root.rotation.x = THREE.MathUtils.lerp(this.player.root.rotation.x, GLIDE_PITCH_ANGLE * pitchBlend, Math.min(1, dt * 11));
 
-    this._updateCapePhysics(time);
-    this._updateRibbons(dz);
+    this._updateRibbons(dt, dz);
+    this._updateWind(dt);
     this._batT -= dt;
     if (this._batT <= 0) {
-      this._batT = 0.16;
+      this._batT = REDUCED_MOTION ? 0.4 : 0.16;
       this._spawnBat(this.player, Math.random() < 0.5 ? -1 : 1);
+    }
+  }
+
+  _fx() { return this.player && this.player.model && this.player.model.fx; }
+
+  // wind streaks rush past him toward the lens and dusky mist tears by: the sense of speed up high
+  _updateWind(dt) {
+    const p = this.player, lift = Math.min(1, this.currentFlyOffset / 2);
+    if (lift <= 0) return;
+    this._wind -= dt;
+    while (this._wind <= 0) {
+      this._wind += REDUCED_MOTION ? 0.09 : 0.035;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      spark(p.x + side * (0.7 + Math.random() * 2.2), p.y + (Math.random() - 0.3) * 2.4, -9 - Math.random() * 5,
+        0, 0, 30 + Math.random() * 10, 0.3, 0.022 + Math.random() * 0.02, Math.random() < 0.3 ? 0x9fb4e6 : 0xe4ebff, false);
+    }
+    this._mist -= dt;
+    if (this._mist <= 0) {
+      this._mist = REDUCED_MOTION ? 0.4 : 0.16;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      puffBurst({ x: p.x + side * (1.3 + Math.random() * 2), y: p.y - 0.6 + Math.random() * 1.8, z: -7 - Math.random() * 4 },
+        { n: 1, size: 0.7 + Math.random() * 0.6, speed: 0.3, rise: 0.1, life: 0.75, drag: 1, vz: 9, colors: MIST });
+    }
+  }
+
+  // touchdown after the glide: heavy crouched landing, dust and an ink ring
+  _land() {
+    this._landPending = false;
+    const p = this.player;
+    const fx = this._fx();
+    if (fx) fx.land = 0;
+    const at = { x: p.x, y: p.floorY + 0.05, z: 0 };
+    puffBurst(at, { n: REDUCED_MOTION ? 5 : 9, ring: true, radius: 0.55, speed: 3.8, size: 0.6, rise: 0.45, colors: DUST, scroll: false });
+    groundRing(at, { r0: 0.3, r1: 2.4, width: 0.3, life: 0.36, color: 0x3a4266, edge: 0x9fb4e6 });
+    chunkBurst(at, { n: 5, force: 4.5, size: 0.14, colors: [0x5c6070, 0x2a2d3a] });
+    for (let i = 0; i < 4; i++) this._spawnBat(p, i % 2 ? 1 : -1, 0.8);
+    if (!REDUCED_MOTION) {
+      kick(0.22);
+      this.cameraRig.shake(0.12, 0.2);
     }
   }
 
@@ -365,87 +506,63 @@ export class BatmanSkill {
     if (a <= 0 && t > 1) this._signalT = -1;
   }
 
-  _updateCapeOpen(dt) {
-    const g = this.capeGroup;
-    if (this._unfurl >= 0) {
-      this._unfurl += dt;
-      const t = this._unfurl;
-      const y = t < 0.12 ? 0.2 + (t / 0.12) * 0.95 : t < 0.26 ? 1.15 - ((t - 0.12) / 0.14) * 0.15 : 1;
-      g.scale.set(t < 0.12 ? 0.7 + t * 2.5 : 1, y, 1);
-      if (t > 0.26) this._unfurl = -1;
-    }
+  // the cape, every frame it shows: opening wave (spine -> tips), steady ripple + wing pump,
+  // folding wave (tips -> spine) back into a hanging cape, then the model's cape returns
+  _updateCape(dt, time) {
+    let mode = 0; // 0 steady, 1 opening, 2 folding
+    if (this._unfurl >= 0) { this._unfurl += dt; mode = 1; if (this._unfurl > 0.34) { this._unfurl = -1; mode = 0; } }
     if (this._fold >= 0) {
-      this._fold += dt;
-      const k = Math.max(0, 1 - this._fold / 0.25);
-      g.scale.set(0.3 + 0.7 * k, k, 1);
-      if (k <= 0) {
+      this._fold += dt; mode = 2;
+      if (this._fold > 0.26) {
         this._fold = -1;
-        g.visible = false;
-        g.scale.set(1, 1, 1);
+        this.capeGroup.visible = false;
         this._restoreDefaultCape();
+        return;
       }
     }
-  }
-
-  // rigid near his back; the flutter grows toward the hem and the tips, the slow billow only pushes away from him
-  _updateCapePhysics(time) {
+    const U = this._unfurl, F = this._fold;
     const pos = this.capeGeo.attributes.position;
-    const arr = pos.array, base = this.capeBasePositions;
-    const cols = CAPE_SEGMENTS_X, rows = CAPE_SEGMENTS_Y;
+    const arr = pos.array, base = this.capeBasePositions, closed = this.capeClosed, AU = this.capeAu, V = this.capeV;
+    // ripple energy: a big shiver right after the snap, dying to the steady flutter
+    const since = this.active ? this.elapsed : 1;
+    const energy = 1 + 1.8 * Math.exp(-Math.max(0, since - 0.2) * 5);
     const breathe = 0.5 + 0.5 * Math.sin(time * 1.8), flap = Math.sin(time * 7.0);
+    // wing pump every ~3 s: the wings sweep back a little, then spread (silent, predatory)
+    const pump = this.active ? Math.pow(Math.max(0, Math.sin(time * 2.1 - 1.2)), 6) : 0;
+    const fx = this._fx();
+    if (fx) fx.tuck = pump;
     for (let i = 0; i < pos.count; i++) {
       const i3 = i * 3;
-      const bx = base[i3];
-      const iy = Math.floor(i / (cols + 1)), ix = i % (cols + 1);
-      const au = Math.abs((ix / cols) * 2 - 1), v = iy / rows;
+      const au = AU[i], v = V[i], bx = base[i3];
       const e = Math.max(v, au), w = e * e * e;
+      let o = 1;
+      if (mode === 1) o = snapOpen((U - au * 0.12) / 0.16);
+      else if (mode === 2) o = 1 - smoothstep((F - (1 - au) * 0.08) / 0.17);
       const billow = 0.07 * breathe * Math.sin(v * Math.PI) * smoothstep((au - 0.15) / 0.55);
-      const flutter = w * (0.05 * Math.sin(bx * 4.2 - time * 13.0 + v * 4.0) + 0.022 * Math.sin(bx * 9.5 + time * 21.0 - v * 6.0));
-      arr[i3 + 1] = base[i3 + 1] + au * au * au * 0.045 * flap + w * 0.015 * Math.sin(time * 17.0 + bx * 6.0);
-      arr[i3 + 2] = base[i3 + 2] + billow + flutter;
+      const flutter = energy * w * (0.05 * Math.sin(bx * 4.2 - time * 13.0 + v * 4.0) + 0.022 * Math.sin(bx * 9.5 + time * 21.0 - v * 6.0));
+      const ox = bx * (1 - 0.13 * pump);
+      const oy = base[i3 + 1] + au * au * au * 0.045 * flap + w * 0.015 * energy * Math.sin(time * 17.0 + bx * 6.0);
+      const oz = base[i3 + 2] + billow + flutter + 0.12 * pump * au * au;
+      arr[i3] = closed[i3] + (ox - closed[i3]) * o;
+      arr[i3 + 1] = closed[i3 + 1] + (oy - closed[i3 + 1]) * o;
+      arr[i3 + 2] = closed[i3 + 2] + (oz - closed[i3 + 2]) * o;
     }
     pos.needsUpdate = true;
     this.capeGeo.computeVertexNormals();
+    // the emblem rides the sheet's centre; it pops on once the wings are out
+    const eo = mode === 1 ? snapOpen((U - 0.1) / 0.14) : mode === 2 ? 1 - smoothstep(F / 0.1) : 1;
+    this.emblemMesh.scale.setScalar(Math.max(0.001, eo));
   }
 
-  // wingtip ribbons: new head points at the wingtips, older points left in the world
-  _updateRibbons(dz) {
-    const T = this.trail;
-    for (let r = 0; r < 2; r++) {
-      for (let i = TRAIL_N - 1; i > 0; i--) {
-        const a = (r * TRAIL_N + i) * 3, b = (r * TRAIL_N + i - 1) * 3;
-        T[a] = T[b]; T[a + 1] = T[b + 1]; T[a + 2] = T[b + 2] + dz;
-      }
-    }
+  // wingtip ribbons: the heads ride the two top corner vertices of the sheet (they follow the unfurl)
+  _updateRibbons(dt, dz) {
     this.capeGroup.updateWorldMatrix(true, false);
-    const tip = _v;
+    const arr = this.capeGeo.attributes.position.array;
     for (let r = 0; r < 2; r++) {
-      // the wingtip point of _buildCape (h ~ 0.34 up the sheet)
-      this.capeGroup.localToWorld(tip.set((r ? 1 : -1) * 1.4 * this.capeGroup.scale.x, 0.31 * this.capeGroup.scale.y, -0.24));
-      const a = r * TRAIL_N * 3;
-      T[a] = tip.x; T[a + 1] = tip.y; T[a + 2] = tip.z;
+      const k = (r ? CAPE_SEGMENTS_X : 0) * 3;
+      this.capeGroup.localToWorld(this._heads[r].set(arr[k], arr[k + 1], arr[k + 2]));
     }
-    this.trailCount = Math.min(TRAIL_N, this.trailCount + 1);
-    const pos = this.ribbons.geometry.attributes.position;
-    const cam = this.cameraRig.camera.position;
-    const d = _d, side = _side, view = _view, p = _s;
-    for (let r = 0; r < 2; r++) {
-      for (let i = 0; i < TRAIL_N; i++) {
-        const j = Math.min(i, this.trailCount - 1);
-        const c = (r * TRAIL_N + j) * 3;
-        p.set(T[c], T[c + 1], T[c + 2]);
-        const n = (r * TRAIL_N + Math.min(j + 1, this.trailCount - 1)) * 3, m = (r * TRAIL_N + Math.max(j - 1, 0)) * 3;
-        d.set(T[n] - T[m], T[n + 1] - T[m + 1], T[n + 2] - T[m + 2]);
-        view.subVectors(cam, p).normalize();
-        side.crossVectors(d, view).normalize();
-        const w = 0.13 * (1 - i / (TRAIL_N - 1)) * (p.z > 2.5 ? 0 : 1); // tapers, never near the lens
-        const v = (r * TRAIL_N + i) * 2;
-        pos.setXYZ(v, p.x + side.x * w, p.y + side.y * w, p.z + side.z * w);
-        pos.setXYZ(v + 1, p.x - side.x * w, p.y - side.y * w, p.z - side.z * w);
-      }
-    }
-    pos.needsUpdate = true;
-    this.ribbons.visible = this.trailCount > 2;
+    this.trail.step(dt, dz, this._heads, this.cameraRig.camera.position);
   }
 
   absorbHit(hit) {
@@ -461,12 +578,14 @@ export class BatmanSkill {
     }
     hitStop(0.08);
     impactFrame({ at: new THREE.Vector3(p.x, p.y + 0.9, 0), bg: YELLOW, dot: 0xd9a800, line: 0x1c2440 });
-    sticker('kapow', new THREE.Vector3(p.x + (p.x > 0.5 ? -1.2 : 1.2), p.y + 2.3, -1.4), { follow: p.root, life: 0.85 });
+    sticker('kapow', new THREE.Vector3(p.x > 0.5 ? -1.2 : 1.2, 2.3, -1.4), { follow: p.root, life: 0.85 });
     chunkBurst(hitPos, { n: 10, force: 9, size: 0.24, colors: [0x2a2d3a, 0xc9c3d6, YELLOW] });
     sparkBurst(hitPos, { n: 12, speed: 8, colors: [YELLOW, 0xffffff] });
-    for (let i = 0; i < 14; i++) this._spawnBat(p, i % 2 ? 1 : -1, 1.8);
-    kick(0.4);
-    this.cameraRig.shake(0.24, 0.35);
+    for (let i = 0; i < (REDUCED_MOTION ? 6 : 14); i++) this._spawnBat(p, i % 2 ? 1 : -1, 1.8);
+    if (!REDUCED_MOTION) {
+      kick(0.4);
+      this.cameraRig.shake(0.24, 0.35);
+    }
     sfx('crash', { position: hitPos.clone() });
     emit('batmanCloakSweep', { position: hitPos.clone() });
     this.obstacles.grace(1.5);
@@ -481,7 +600,10 @@ export class BatmanSkill {
     this.timeRemaining = 0;
     this._fold = 0; // folds away, then the model's own cape comes back
     this._unfurl = -1;
-    this.ribbons.visible = false;
+    this._landPending = true; // heavy landing once he is down (now on expiry, after the drop on a hit)
+    const fx = this._fx();
+    if (fx) fx.tuck = 0;
+    this.trail.reset();
     this.player.root.rotation.x = 0;
     this.obstacles.grace(1.5);
     emit('batmanGlideEnd', { expired });
@@ -509,11 +631,14 @@ export class BatmanSkill {
   reset() {
     this.deactivate(false);
     this._fold = this._unfurl = this._signalT = -1;
+    this._landPending = false;
+    const fx = this._fx();
+    if (fx) { fx.land = 9; fx.tuck = 0; }
     this.capeGroup.visible = false;
     this.capeGroup.scale.set(1, 1, 1);
     this._restoreDefaultCape();
     this.currentFlyOffset = 0;
-    this.ribbons.visible = false;
+    this.trail.reset();
     this.signal.visible = this.beam.visible = false;
     this.bats.clear();
   }

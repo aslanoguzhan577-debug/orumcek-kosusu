@@ -23,9 +23,103 @@ import { HeroSpecials } from './hero-specials.js';
 
 const W = CONFIG.web;
 const _from = new THREE.Vector3();
-const _to = new THREE.Vector3();
-const _dir = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0);
+const _hand = new THREE.Vector3();
+const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+const OLD_ROPE = 0.32; // s the swing's released rope whips and falls before it is gone
+
+// sRGB hex -> the packed linear bytes the ink's vertex colours need (once, at load).
+export function inkColor(hex) {
+  const c = new THREE.Color(hex);
+  return (Math.round(c.r * 255) << 16) | (Math.round(c.g * 255) << 8) | Math.round(c.b * 255);
+}
+const SILK = inkColor(0xf6fcff), SILK_BLUE = inkColor(0x8fd8ff);
+
+// Continuous camera-facing brush strokes. All spider powers share this one opaque ink pass.
+// Positions and the narrow dark selvedge are baked into the same strip, including on bends.
+export class SpiderInk {
+  constructor(scene) {
+    const capacity = 900; // segments: ~5.4k triangles at most, one draw call for every spider power
+    const geo = new THREE.BufferGeometry();
+    this.positions = new THREE.BufferAttribute(new Float32Array(capacity * 24), 3).setUsage(THREE.DynamicDrawUsage);
+    this.colors = new THREE.BufferAttribute(new Uint8Array(capacity * 24), 3, true).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', this.positions);
+    geo.setAttribute('color', this.colors);
+    const indices = [];
+    for (let i = 0; i < capacity; i++) {
+      for (let j = 0; j < 3; j++) {
+        const k = i * 8 + j;
+        indices.push(k, k + 1, k + 4, k + 4, k + 1, k + 5);
+      }
+    }
+    geo.setIndex(indices);
+    geo.setDrawRange(0, 18); // one degenerate stroke uploads both buffers during warm-up
+    this.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }));
+    this.mesh.name = 'spider-ink';
+    this.mesh.visible = false;
+    this.mesh.frustumCulled = false;
+    scene.add(this.mesh);
+    const previous = scene.onBeforeRender;
+    scene.onBeforeRender = (renderer, stage, camera, target) => {
+      previous.call(scene, renderer, stage, camera, target);
+      if (!game.ready) return;
+      this.count = 0;
+      this.camera = camera.position;
+      this.calm = !!calm?.matches;
+      this.time = game.state.time || 0;
+      for (const power of game.systems) {
+        // a bad stroke from one power must never stop the render loop: skip that power's ink this frame
+        try { power.drawInk?.(this); } catch (err) { if (!this._warned) { this._warned = true; console.error('SpiderInk', err); } }
+      }
+      this.mesh.visible = this.count > 0;
+      if (this.count) {
+        geo.setDrawRange(0, this.count * 18);
+        for (const a of [this.positions, this.colors]) {
+          a.clearUpdateRanges();
+          a.addUpdateRange(0, this.count * 24);  // upload only the strokes drawn this frame
+          a.needsUpdate = true;
+        }
+      }
+    };
+  }
+
+  move(x, y, z, width, color) {
+    this.x = x; this.y = y; this.z = z; this.width = width;
+    this.color = color; // packed linear RGB bytes
+    this.first = true;
+  }
+
+  to(x, y, z, width) {
+    const dx = x - this.x, dy = y - this.y, dz = z - this.z;
+    const cx = this.camera.x - x, cy = this.camera.y - y, cz = this.camera.z - z;
+    let nx = dy * cz - dz * cy, ny = dz * cx - dx * cz, nz = dx * cy - dy * cx;
+    const len = Math.hypot(nx, ny, nz);
+    if (len < 1e-7 || this.count * 8 >= this.positions.count) return;
+    nx /= len; ny /= len; nz /= len;
+    const start = this.count * 24;
+    if (this.first) this._edge(start, this.x, this.y, this.z, this.width, nx, ny, nz);
+    else this.positions.array.copyWithin(start, start - 12, start);
+    this._edge(start + 12, x, y, z, width, nx, ny, nz);
+    const c = this.color, rgb = this.colors.array;
+    for (let i = 0; i < 8; i++) {
+      const k = start + i * 3;
+      const paint = i % 4 === 0 || i % 4 === 3 ? 0x070a18 : c;
+      rgb[k] = paint >> 16; rgb[k + 1] = (paint >> 8) & 255; rgb[k + 2] = paint & 255;
+    }
+    this.x = x; this.y = y; this.z = z; this.width = width;
+    this.first = false;
+    this.count++;
+  }
+
+  _edge(start, x, y, z, width, nx, ny, nz) {
+    const p = this.positions.array;
+    for (let i = 0; i < 4; i++) {
+      const k = start + i * 3, r = width * EDGE[i];
+      p[k] = x + nx * r; p[k + 1] = y + ny * r; p[k + 2] = z + nz * r;
+    }
+  }
+}
+
+const EDGE = [-1, -0.64, 0.64, 1];
 
 export class WebPowerup {
   constructor({ scene, player, obstacles, cameraRig, chaser }) {
@@ -61,20 +155,10 @@ export class WebPowerup {
     // Airborne up triggers special skill or web zip
     player.hooks.onAirUp = () => this.tryActivate();
 
-    // --- web line: white core + dark rim, a unit cylinder stretched hand -> anchor ---
-    const geo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0);
-    this.line = new THREE.Group();
-    this.line.name = 'web-line';
-    const core = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
-    core.scale.set(W.lineRadius, 1, W.lineRadius);
-    const rim = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x1d2433, side: THREE.BackSide, fog: false }));
-    rim.scale.set(W.lineRadius * 1.9, 1, W.lineRadius * 1.9);
-    this.line.add(core, rim);
-    this.line.visible = false;
-    this.line.frustumCulled = false;
-    core.frustumCulled = false;
-    rim.frustumCulled = false;
-    scene.add(this.line);
+    this.ink = new SpiderInk(scene);
+    this.line = { visible: false };
+    this.arcAge = 1;
+    this.old = { a: new THREE.Vector3(), end: new THREE.Vector3(), t: OLD_ROPE }; // the swing's released rope
 
     this.reset();
   }
@@ -166,21 +250,36 @@ export class WebPowerup {
     this.anchor.set(side * W.anchorSide, p.y + W.anchorHeight, -W.anchorAhead);
     this._handPosition(_from);
     this.line.visible = true;
-    this._updateLine();
     if (this.cameraRig) this.cameraRig.setTilt(true);
     emit('web', { from: _from.clone(), to: this.anchor.clone() });
     return true;
   }
 
   // Intro clip (intro.js): draw / hide the web line to any anchor.
-  drawLineTo(anchor) {
+  drawLineTo(anchor, arcAge = 1) {
+    // swing: a new arc fires a new rope; the old one is let go at the hand and whips away
+    const dt = Math.max(0, arcAge < this.arcAge ? arcAge : arcAge - this.arcAge);
+    if (this.line.visible && arcAge < this.arcAge - 1e-6) {
+      this._handPosition(_hand);
+      this.old.a.copy(this.anchor);
+      this.old.end.copy(_hand);
+      this.old.t = 0;
+    }
+    if (this.old.t < OLD_ROPE) {
+      const v = game.state.speed || 0;
+      this.old.t += dt;
+      this.old.a.z += v * dt;                       // the facade scrolls with the world
+      this.old.end.z += v * dt;
+      this.old.end.y -= 16 * this.old.t * dt;        // the free end drops
+    }
     this.anchor.copy(anchor);
+    this.arcAge = arcAge;
     this.line.visible = true;
-    this._updateLine();
   }
 
   hideLine() {
     this.line.visible = false;
+    this.old.t = OLD_ROPE;
   }
 
   _endZip() {
@@ -285,7 +384,6 @@ export class WebPowerup {
     if (z.time > W.lineMaxTime) this.line.visible = false;
     if (this.line.visible) {
       this.anchor.z += game.state.speed * dt; // the building scrolls with the world
-      this._updateLine();
     }
   }
 
@@ -298,12 +396,42 @@ export class WebPowerup {
     return root.localToWorld(out.set(W.handOffset[0], W.handOffset[1], W.handOffset[2]));
   }
 
-  _updateLine() {
+  drawInk(ink) {
+    const o = this.old;
+    if (o.t < OLD_ROPE && !ink.calm) {
+      // the let-go rope: anchored above, its free end whipping in an S as it falls and thins
+      const k = o.t / OLD_ROPE, w = W.lineRadius * 1.6 * (1 - k);
+      const dx = o.end.x - o.a.x, dy = o.end.y - o.a.y, dz = o.end.z - o.a.z;
+      ink.move(o.end.x, o.end.y, o.end.z, w * 0.5, SILK);
+      for (let i = 1; i <= 16; i++) {
+        const f = 1 - i / 16;                       // from the free end up to the anchor
+        const whip = Math.sin(f * 9 - o.t * 26) * f * f * 0.9 * (1 - k);
+        ink.to(o.a.x + dx * f + whip, o.a.y + dy * f - Math.sin(Math.PI * f) * 1.2 * k, o.a.z + dz * f, w);
+      }
+    }
+    if (!this.line.visible) return;
     this._handPosition(_from);
-    _dir.subVectors(this.anchor, _from);
-    const len = _dir.length();
-    this.line.position.copy(_from);
-    this.line.quaternion.setFromUnitVectors(_up, _dir.divideScalar(len));
-    this.line.scale.set(1, len, 1);
+    const age = this.zip ? this.zip.time : this.arcAge;
+    const travel = ink.calm ? 1 : Math.min(1, 0.025 + age / 0.095);
+    const snap = ink.calm ? 0 : Math.max(0, 1 - age / 0.34);
+    const loose = !this.zip && age < CONFIG.swing.arcTime ? (age / CONFIG.swing.arcTime) ** 4 : 0;
+    const release = this.zip ? Math.min(1, Math.max(0, (W.lineMaxTime - age) / 0.14)) : 1;
+    const dx = this.anchor.x - _from.x, dy = this.anchor.y - _from.y, dz = this.anchor.z - _from.z;
+    const side = dx < 0 ? -1 : 1;
+    for (let strand = 0; strand < 2; strand++) {
+      const width = W.lineRadius * (strand ? 0.75 : 2.15) * release;
+      ink.move(_from.x, _from.y, _from.z, width, strand ? SILK_BLUE : SILK);
+      for (let i = 1; i <= 38; i++) {
+        // Spend samples near the wrist: the anchor itself is usually above the portrait frame.
+        const f = (i / 38) ** 1.65, u = travel * f;
+        const envelope = Math.sin(Math.PI * f) * Math.exp(-4 * f);
+        const angle = 32 * f - age * 9 + strand * Math.PI;
+        const coil = envelope * (0.32 + snap * 2.6) * (ink.calm ? 0.3 : 1);
+        const x = _from.x + dx * u + side * (Math.sin(angle) * coil + loose * envelope * 2);
+        const y = _from.y + dy * u - loose * envelope * 0.8;
+        const z = _from.z + dz * u + Math.cos(angle) * coil;
+        ink.to(x, y, z, width * (1 - 0.52 * f));
+      }
+    }
   }
 }

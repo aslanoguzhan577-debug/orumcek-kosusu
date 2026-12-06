@@ -21,8 +21,12 @@ import { emit } from '../events.js';
 import { game } from '../game.js';
 import { createMagnetPickup } from '../pickup-art.js';
 import { getEffectiveSkillDuration } from '../shop.js';
+import { inkColor } from './web.js';
 
 const M = CONFIG.magnet;
+const CURL = 0.9;              // m a coin swings out to its own side before it homes in (visual only)
+const TAIL = 7, TAIL_DT = 0.055;
+const GOLD = inkColor(0xffd23a), GOLD_PALE = inkColor(0xfff2a0);
 
 export class MagnetPowerup {
   constructor({ player, obstacles }) {
@@ -94,10 +98,7 @@ export class MagnetPowerup {
         this._land(i, false);
         continue;
       }
-      const e = c.t * c.t * (3 - 2 * c.t);
-      c.x = c.sx + (p.x - c.sx) * e;
-      c.y = c.sy + (p.y + M.chest - c.sy) * e + M.arc * Math.sin(Math.PI * c.t);
-      c.z = c.sz * (1 - e);
+      this._at(c, c.t, p);
     }
 
     if (game.state.magnetTime <= 0) return;
@@ -111,6 +112,8 @@ export class MagnetPowerup {
       c.sy = c.y;
       c.sz = c.z;
       c.t = 0;
+      const dx = c.x - p.x;
+      c.curl = Math.abs(dx) > 0.3 ? Math.sign(dx) : (fly.length % 2 ? 1 : -1); // out to its own side
       fly.push(c);
       emit('magnetCoin', { position: new THREE.Vector3(c.x, c.y, c.z) }); // fx streak over flyTime
     }
@@ -127,6 +130,31 @@ export class MagnetPowerup {
       fly[j] = fly[fly.length - 1];
       fly.pop();
       this.obstacles._coinPool.push(c);
+    }
+  }
+
+  // Where flying coin c is at flight time t (0..1): the smoothstep blend plus the upward bow, and a
+  // swing out to its own side that is back to zero on arrival, so it still lands on his chest.
+  _at(c, t, p, out = c) {
+    const e = t * t * (3 - 2 * t);
+    out.x = c.sx + (p.x - c.sx) * e + (c.curl || 0) * CURL * Math.sin(Math.PI * t) * (1 - t);
+    out.y = c.sy + (p.y + M.chest - c.sy) * e + M.arc * Math.sin(Math.PI * t);
+    out.z = c.sz * (1 - e);
+    return out;
+  }
+
+  // A tapering gold comet tail behind every coin in the air, along the curve it really flew.
+  drawInk(ink) {
+    const fly = this.flying, p = this.player, q = this._q || (this._q = {});
+    for (let i = 0; i < Math.min(fly.length, 24); i++) {
+      const c = fly[i];
+      for (let j = 0; j <= TAIL; j++) {
+        const t = Math.max(0, c.t - j * TAIL_DT / M.flyTime);
+        this._at(c, t, p, q);
+        const w = 0.075 * (1 - j / TAIL);
+        if (j === 0) ink.move(q.x, q.y, q.z, w, i % 3 ? GOLD : GOLD_PALE);
+        else ink.to(q.x, q.y, q.z, w);
+      }
     }
   }
 }

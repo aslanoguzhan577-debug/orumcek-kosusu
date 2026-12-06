@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { events } from './events.js';
-import { INK, groundRing, burst, sticker, impactFrame, chunkBurst, puffBurst as eventPuff, sparkBurst as eventSparks, hitStop, edgeLines } from './vfxCore.js';
+import { INK, groundRing, burst, sticker, impactFrame, chunkBurst, puffBurst as eventPuff, sparkBurst as eventSparks, hitStop, edgeLines, ComicMarks, canvasTex, rigOf } from './vfxCore.js';
 import { laneX } from './world.js';
 
 const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -242,6 +242,270 @@ class Particles {
       this.dirty = alive > 0;
     }
   }
+}
+
+// ---------- 18: limb smears ----------
+// Spider-Verse motion smears: short ribbons that follow the real hands / feet / chest of the hero
+// (so a front flip draws a circle with the feet, a cartwheel a wheel, the web leap a long reach).
+// Points are kept relative to the hero (his own rise and fall draws nothing, only the limbs'
+// swing does) and each point's ink follows how fast the limb moved there (a slow limb leaves no
+// stilt). Hero colour core, white highlight at the head, ink edges, the tail splits into
+// dry-brush bristles. All trails share one mesh (1 draw call); points drift back a little.
+const SMEAR_VERT = /* glsl */`
+attribute vec4 aColor;
+attribute vec2 aUv;
+varying vec4 vColor;
+varying vec2 vUv;
+void main() {
+  vColor = aColor; vUv = aUv;
+  gl_Position = projectionMatrix * viewMatrix * curveWorld(modelMatrix * vec4(position, 1.0));
+}`;
+const SMEAR_FRAG = /* glsl */`
+precision mediump float;
+varying vec4 vColor;
+varying vec2 vUv;
+void main() {
+  float s = abs(vUv.y), along = vUv.x;
+  // dry-brush tail: the ribbon splits into four bristles that thin out
+  float b = fract((vUv.y * 0.5 + 0.5) * 4.0);
+  if (along > 0.55 && abs(b - 0.5) > 0.5 - (along - 0.55) * 1.05) discard;
+  float w = max(fwidth(s), 0.002);
+  float a = clamp((1.0 - s) / w, 0.0, 1.0) * vColor.a;
+  if (a < 0.01) discard;
+  vec3 col = mix(vec3(1.0), vColor.rgb, smoothstep(0.12, 0.34, s + along * 0.55));
+  col = mix(col, vec3(0.11, 0.063, 0.086), smoothstep(0.62, 0.7, s));
+  gl_FragColor = vec4(col, a);
+}`;
+
+export class Smears {
+  constructor(trails, pts) {
+    this.P = pts;
+    this.list = Array.from({ length: trails }, () => ({ on: false, n: 0, p: new Float32Array(pts * 3), k: new Float32Array(pts), r: 1, g: 1, b: 1, w: 0.08, a: 0, limb: 0 }));
+    const V = trails * pts * 2;
+    const g = new THREE.BufferGeometry();
+    const dyn = (k) => new THREE.BufferAttribute(new Float32Array(V * k), k).setUsage(THREE.DynamicDrawUsage);
+    this.pos = dyn(3); this.uv = dyn(2); this.col = dyn(4);
+    g.setAttribute('position', this.pos); g.setAttribute('aUv', this.uv); g.setAttribute('aColor', this.col);
+    const idx = [];
+    for (let v = 0; v < V; v += 2) if ((v / 2) % pts !== pts - 1) idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+    g.setIndex(idx);
+    g.setDrawRange(0, 0);
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      vertexShader: SMEAR_VERT, fragmentShader: SMEAR_FRAG,
+      transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.mesh.renderOrder = 6;
+    this.mesh.name = 'fx-smears';
+    this.drift = 0.2;       // share of the street speed the old points move back with
+  }
+
+  // a free trail (or the faintest one) starts empty and emitting
+  start(hex, width, limb, alpha = 1) {
+    let t = this.list[0];
+    for (const x of this.list) { if (!x.on && x.a <= 0) { t = x; break; } if (x.a < t.a) t = x; }
+    t.on = true; t.n = 0; t.w = width; t.limb = limb; t.a = alpha; t.world = false; t.ox = NaN;
+    t.r = ((hex >> 16) & 255) / 255; t.g = ((hex >> 8) & 255) / 255; t.b = (hex & 255) / 255;
+    return t;
+  }
+
+  // newest point (relative to the hero) at the head; older points shift down the ribbon.
+  // k (0..1) is how much ink this point gets; by default from the limb's speed since the last one
+  push(t, x, y, z, k = -1, dt = 1 / 60) {
+    const p = t.p;
+    if (k < 0) k = t.n ? Math.min(1, Math.max(0, (Math.hypot(x - p[0], y - p[1], z - p[2]) / Math.max(dt, 1e-3) - 2.2) / 3.5)) : 0;
+    p.copyWithin(3, 0, (this.P - 1) * 3);
+    t.k.copyWithin(1, 0, this.P - 1);
+    p[0] = x; p[1] = y; p[2] = z; t.k[0] = k;
+    t.n = Math.min(this.P, t.n + 1);
+  }
+
+  clear() { for (const t of this.list) { t.on = false; t.n = 0; t.a = 0; } this.mesh.visible = false; this.mesh.geometry.setDrawRange(0, 0); }
+
+  // ox, oy: the hero's position this frame (points are stored relative to it)
+  update(dt, dz, cam, ox = 0, oy = 0) {
+    const P = this.P, cx = cam.position.x - ox, cy = cam.position.y - oy, cz = cam.position.z;
+    let v = 0, quads = 0;
+    for (const t of this.list) {
+      if (t.n === 0 || t.a <= 0) continue;
+      const p = t.p;
+      for (let i = 3; i < t.n * 3; i += 3) p[i + 2] += dz * this.drift;
+      if (t.world && t.ox === t.ox) { // world-anchored (lane swoosh): old points stay where they were
+        const ddx = ox - t.ox, ddy = oy - t.oy;
+        for (let i = t.on ? 3 : 0; i < t.n * 3; i += 3) { p[i] -= ddx; p[i + 1] -= ddy; }
+      }
+      t.ox = ox; t.oy = oy;
+      if (!t.on) { // the tail catches up with the head, then the trail is gone
+        this.push(t, p[0], p[1], p[2] + dz * this.drift, t.k[0]);
+        t.a -= dt * 5;
+        if (t.a <= 0 || t.n < 2) { t.n = 0; continue; }
+      }
+      if (t.n < 2) continue;
+      for (let i = 0; i < P; i++) {
+        const j = Math.min(i, t.n - 1) * 3, j0 = Math.max(0, j - 3), j1 = Math.min((t.n - 1) * 3, j + 3);
+        const x = p[j], y = p[j + 1], z = p[j + 2];
+        const tx = p[j0] - p[j1], ty = p[j0 + 1] - p[j1 + 1], tz = p[j0 + 2] - p[j1 + 2];
+        const ex = cx - x, ey = cy - y, ez = cz - z;
+        let sx = ty * ez - tz * ey, sy = tz * ex - tx * ez, sz = tx * ey - ty * ex;
+        const L = Math.hypot(sx, sy, sz);
+        const k = i / (P - 1);
+        const ink = t.k[Math.min(i, t.n - 1)];
+        const half = i < t.n ? t.w * Math.pow(1 - k, 0.6) * Math.min(1, 0.45 + i * 0.4) * (0.35 + 0.65 * ink) : 0;
+        if (L > 1e-6) { sx *= half / L; sy *= half / L; sz *= half / L; } else { sx = half; sy = sz = 0; }
+        const a = t.a * ink * Math.min(1, Math.max(0, (3.2 - z) / 2.4));  // never big in front of the lens
+        this.pos.setXYZ(v, ox + x + sx, oy + y + sy, z + sz); this.uv.setXY(v, k, 1); this.col.setXYZW(v, t.r, t.g, t.b, a); v++;
+        this.pos.setXYZ(v, ox + x - sx, oy + y - sy, z - sz); this.uv.setXY(v, k, -1); this.col.setXYZW(v, t.r, t.g, t.b, a); v++;
+      }
+      quads += P - 1;
+    }
+    this.mesh.visible = quads > 0;
+    this.mesh.geometry.setDrawRange(0, quads * 6);
+    if (quads) this.pos.needsUpdate = this.uv.needsUpdate = this.col.needsUpdate = true;
+  }
+}
+
+// per hero: [hands, feet] smear colours (shape language: Gwen pink/teal, Miles red + venom yellow ...)
+export const HERO_INK = {
+  spider: [0xe0262c, 0x2b5cd6], mcu: [0xe0262c, 0x2b5cd6], raimi: [0xc8202f, 0x2448b8],
+  gwen: [0xff5fb0, 0x37d2e6], miles: [0xff2a3a, 0xffe14a], kitty: [0xff6fa8, 0xffd23a],
+  ironman: [0xd4202c, 0xffc83a], panther: [0x8c5cff, 0xc9ccd4], batman: [0x4a5266, 0xffd23a],
+  cap: [0x2f57b5, 0xe0262c], hulk: [0x4caf2e, 0x8b3fb8], iron: [0xffc83a, 0xe0262c],
+};
+// spider heroes land the superhero way (models/spiderman.js extras.acrobat)
+const ACROBATS = { spider: 1, gwen: 1, miles: 1, mcu: 1, raimi: 1 };
+
+// ---------- 18: comic mark sheet (one draw: road decals + small billboards) ----------
+export const MARK = { crack: 0, palm: 1, skid: 2, web: 3, star: 4, speed: 5, bracket: 6, glint: 7, paper: 8, photo: 9, burst: 10, ring: 11 };
+export function drawMarks(g, W, H) {
+  const C = 128, INKC = '#1c1016';
+  let seed = 41;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  g.clearRect(0, 0, W, H);
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  const cell = (i, fn) => { g.save(); g.translate((i % 4) * C + C / 2, Math.floor(i / 4) * C + C / 2); fn(); g.restore(); };
+  const poly = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
+  const inked = (w = 6) => { g.lineWidth = w; g.strokeStyle = INKC; g.stroke(); g.fillStyle = '#ffffff'; g.fill(); };
+  cell(MARK.crack, () => { // ground crack: jagged ink rays from a chipped hole, tapering, some branch
+    g.strokeStyle = INKC;
+    for (let i = 0; i < 9; i++) {
+      let a = (i / 9) * 6.283 + rand() * 0.45, r = 8, x = Math.cos(a) * r, y = Math.sin(a) * r;
+      const L = 30 + rand() * 26;
+      for (let k = 0; k < 4; k++) {
+        a += (rand() - 0.5) * 0.8; r += L / 4;
+        const nx = Math.cos(a) * r, ny = Math.sin(a) * r;
+        g.lineWidth = 4.2 - k * 0.9; g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke();
+        if (k === 1 && rand() < 0.6) {
+          const b = a + (rand() < 0.5 ? -0.7 : 0.7);
+          g.lineWidth = 2.4; g.beginPath(); g.moveTo(nx, ny); g.lineTo(nx + Math.cos(b) * 14, ny + Math.sin(b) * 14); g.stroke();
+        }
+        x = nx; y = ny;
+      }
+    }
+    poly(Array.from({ length: 9 }, (_, i) => { const a = (i / 9) * 6.283, r = 6 + rand() * 4; return [Math.cos(a) * r, Math.sin(a) * r]; }));
+    g.fillStyle = INKC; g.fill();
+  });
+  cell(MARK.palm, () => { // superhero palm smack: splayed glove print inside radial impact dashes
+    g.strokeStyle = INKC;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * 6.283 + 0.13, r0 = 44 + (i % 2) * 5, r1 = 60;
+      g.lineWidth = 4; g.beginPath(); g.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); g.lineTo(Math.cos(a) * r1, Math.sin(a) * r1); g.stroke();
+    }
+    g.beginPath(); g.ellipse(0, 8, 17, 19, 0, 0, 6.283);
+    for (const [a, l] of [[-2.55, 22], [-1.95, 30], [-1.57, 33], [-1.2, 30], [-0.65, 22]]) {
+      const x0 = Math.cos(a) * 14, y0 = 8 + Math.sin(a) * 16, x1 = Math.cos(a) * (14 + l), y1 = 8 + Math.sin(a) * (16 + l);
+      g.moveTo(x1 + 6, y1); g.arc(x1, y1, 6, 0, 6.283); g.moveTo(x0, y0);
+      g.lineTo(x1, y1);
+    }
+    g.lineWidth = 15; g.strokeStyle = INKC; g.stroke();
+    g.lineWidth = 8; g.strokeStyle = '#ffffff'; g.stroke();
+    g.beginPath(); g.ellipse(0, 8, 14, 16, 0, 0, 6.283); g.fillStyle = '#ffffff'; g.fill();
+  });
+  cell(MARK.skid, () => { // two tapered rubber streaks, along the cell's height (= along the track)
+    g.fillStyle = INKC;
+    for (const sx of [-20, 20]) {
+      poly([[sx - 7, -60], [sx + 7, -60], [sx + 2.5, 60], [sx - 2.5, 60]]); g.globalAlpha = 0.85; g.fill();
+    }
+    g.globalAlpha = 1;
+  });
+  cell(MARK.web, () => { // web splat: eight spokes and three sagging rings, white on ink
+    const N = 8, R = 56;
+    g.beginPath();
+    for (let i = 0; i < N; i++) { const a = (i / N) * 6.283; g.moveTo(0, 0); g.lineTo(Math.cos(a) * R, Math.sin(a) * R); }
+    for (let k = 1; k <= 3; k++) {
+      const r = (R * k) / 3.2;
+      for (let i = 0; i < N; i++) {
+        const a0 = (i / N) * 6.283, a1 = ((i + 1) / N) * 6.283, am = (a0 + a1) / 2;
+        g.moveTo(Math.cos(a0) * r, Math.sin(a0) * r);
+        g.quadraticCurveTo(Math.cos(am) * r * 0.78, Math.sin(am) * r * 0.78, Math.cos(a1) * r, Math.sin(a1) * r);
+      }
+    }
+    g.lineWidth = 7; g.strokeStyle = INKC; g.stroke();
+    g.lineWidth = 3.2; g.strokeStyle = '#ffffff'; g.stroke();
+  });
+  cell(MARK.star, () => { // dizzy star (tinted yellow at use)
+    poly(Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 22 : 54; return [Math.cos(a) * r, Math.sin(a) * r]; }));
+    inked(8);
+    g.beginPath(); g.ellipse(-12, -14, 8, 4, -0.6, 0, 6.283); g.fillStyle = 'rgba(28,16,22,.18)'; g.fill();
+  });
+  cell(MARK.speed, () => { // three motion lines, heavy at the right, tails to the left
+    for (const [y, l, w] of [[-26, 104, 8], [0, 116, 11], [26, 92, 7]]) {
+      poly([[60, y - w], [60, y + w], [60 - l, y + 1], [60 - l, y - 1]]); inked(5);
+    }
+  });
+  cell(MARK.bracket, () => { // emanata: three dashes fanning out to the right
+    g.beginPath();
+    for (const a of [-0.62, 0, 0.62]) { g.moveTo(-44 + Math.cos(a) * 34, Math.sin(a) * 34); g.lineTo(-44 + Math.cos(a) * 100, Math.sin(a) * 100); }
+    g.lineWidth = 13; g.strokeStyle = INKC; g.stroke();
+    g.lineWidth = 6; g.strokeStyle = '#ffffff'; g.stroke();
+  });
+  cell(MARK.glint, () => { // coin glint: soft core, concave 4-point star, thin ring
+    const grd = g.createRadialGradient(0, 0, 2, 0, 0, 40);
+    grd.addColorStop(0, 'rgba(255,255,255,.95)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(-40, -40, 80, 80);
+    g.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * 6.283, b = a + Math.PI / 4;
+      g.lineTo(Math.cos(a) * 60, Math.sin(a) * 60); g.lineTo(Math.cos(b) * 9, Math.sin(b) * 9);
+    }
+    g.closePath(); g.fillStyle = '#ffffff'; g.fill();
+    g.beginPath(); g.arc(0, 0, 30, 0, 6.283); g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.9)'; g.stroke();
+  });
+  cell(MARK.paper, () => { // a torn Bugle page: masthead band, two text columns, a photo box
+    g.rotate(-0.05);
+    poly([[-38, -52], [38, -52], [40, 50], [10, 46], [-6, 52], [-38, 49]]);
+    g.fillStyle = '#f4f1e6'; g.fill(); g.lineWidth = 4; g.strokeStyle = INKC; g.stroke();
+    g.fillStyle = INKC; g.fillRect(-32, -45, 64, 13);
+    g.fillStyle = '#e0262c'; g.fillRect(-32, -28, 30, 22);
+    g.fillStyle = 'rgba(28,16,22,.42)';
+    for (let i = 0; i < 7; i++) {
+      g.fillRect(2, -27 + i * 6, 29 - (i % 3) * 5, 2.6);
+      if (i > 3) g.fillRect(-32, -27 + i * 6, 30 - (i % 2) * 7, 2.6);
+    }
+    for (let i = 0; i < 4; i++) g.fillRect(-32 + (i % 2) * 34, 22 + (i >> 1) * 7, 26, 2.6);
+  });
+  cell(MARK.photo, () => { // instant photo: white frame, dusk sky over the skyline, a red-blue swinger
+    g.rotate(0.06);
+    g.fillStyle = '#ffffff'; g.fillRect(-44, -54, 88, 108); g.lineWidth = 4; g.strokeStyle = INKC; g.strokeRect(-44, -54, 88, 108);
+    const sky = g.createLinearGradient(0, -46, 0, 22);
+    sky.addColorStop(0, '#3b6fd6'); sky.addColorStop(1, '#ffb36b');
+    g.fillStyle = sky; g.fillRect(-36, -46, 72, 68);
+    g.fillStyle = '#2a2440';
+    for (const [x, w, h] of [[-36, 12, 30], [-24, 10, 44], [-14, 14, 24], [0, 9, 52], [9, 13, 34], [22, 14, 40]]) g.fillRect(x, 22 - h, w, h);
+    g.strokeStyle = '#ffffff'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(14, -46); g.lineTo(2, -18); g.stroke();
+    g.fillStyle = '#e0262c'; g.beginPath(); g.arc(1, -16, 5, 0, 6.283); g.fill();
+    g.fillStyle = '#2b5cd6'; g.fillRect(-3, -12, 7, 9);
+    g.strokeStyle = INKC; g.lineWidth = 3; g.strokeRect(-36, -46, 72, 68);
+  });
+  cell(MARK.burst, () => { // comic impact star
+    poly(Array.from({ length: 28 }, (_, i) => { const a = (i / 28) * 6.283, r = i % 2 ? 26 + rand() * 6 : 50 + rand() * 10; return [Math.cos(a) * r, Math.sin(a) * r]; }));
+    inked(7);
+  });
+  cell(MARK.ring, () => {
+    g.beginPath(); g.arc(0, 0, 52, 0, 6.283);
+    g.lineWidth = 11; g.strokeStyle = INKC; g.stroke(); g.lineWidth = 5; g.strokeStyle = '#ffffff'; g.stroke();
+  });
 }
 
 // ---------- comic text sprites ----------
@@ -493,6 +757,33 @@ export function initFx(game) {
   scene.add(normal.points, glow.points);
   const systems = [normal, glow];
 
+  // 18: limb smears (1 draw) + comic mark sheet (1 draw), both built here and only refilled
+  const smears = new Smears(8, 12);
+  scene.add(smears.mesh);
+  const marksTex = canvasTex(512, 384, drawMarks);
+  const marks = new ComicMarks(scene, marksTex, 4, 3, 96);
+  marks.mesh.name = 'fx-marks';
+  // joints of every pre-built hero (rigOf walks the model once; never during a run)
+  const rigs = new Map();
+  for (const m of [...Object.values(game.skins || {}), game.iron && game.iron.ironModel]) if (m) rigs.set(m, rigOf(m));
+  const rigNow = () => {
+    const m = player().model;
+    if (!rigs.has(m)) rigs.set(m, rigOf(m));
+    return rigs.get(m);
+  };
+  const LIMB = { handR: 0, handL: 1, footR: 2, footL: 3, chest: 4 };
+  // world position of a limb (fist / boot / chest) of the shown hero; false without a rig
+  function limb(i, out) {
+    const r = rigNow();
+    if (!r) return false;
+    const o = i === 0 ? r.hand : i === 1 ? r.elbowL : i === 2 ? r.kneeR : i === 3 ? r.kneeL : r.spine;
+    o.updateWorldMatrix(true, false);
+    if (i === 0) out.set(0, 0, 0); else if (i === 1) out.set(0, -0.17, 0); else if (i < 4) out.set(0, -0.2, 0); else out.set(0, 0.18, 0);
+    o.localToWorld(out);
+    return true;
+  }
+  const heroInk = () => HERO_INK[game.state.ironTime > 0 ? 'iron' : game.skin] || HERO_INK.spider;
+
   // ----- text sprites -----
   const wordTex = {};
   const buildTextures = () => {
@@ -671,6 +962,11 @@ export function initFx(game) {
   // ----- event handlers -----
   let slideAcc = 0;
   let slideStreakAcc = 0;
+  let slideT = 0, slideMarkAcc = 0, slideKind = -1;   // 18: 0 crouch-skate, 1 web-surf, 2 belly dive
+  const slideTrails = [null, null];
+  let laneTrail = null, laneStopAt = -1;
+  const dizzy = [null, null, null];
+  let dizzyUntil = -1;
   let simTime = 0;
   let ironActive = false;
 
@@ -684,17 +980,6 @@ export function initFx(game) {
     if (d.type === 'gap') showText('hop', pl.x, pl.y + 2.1, -1, 0.22);
     else if (d.type === 'gate') eventSparks({ x: pl.x, y: 1.0, z: 0 }, { n: 5, speed: 5, colors: [0xff2d2d, 0xffffff], up: 0.1 });
     else if (d.type === 'girder') { edgeLines(0.8); rowLinesOff = simTime + 0.25; }
-  });
-  // 14 "KIL PAYI!": the word sits over the dodged obstacle beside the player's head, low on the
-  // screen where nothing is coming; a gap keeps its own HOP! (rowPass) and only adds the sting.
-  const NEAR_WORDS = ['fiuu', 'kil', 'vizz'];
-  let nearWord = 0;
-  on('nearMiss', (d) => {
-    if (d.type === 'gap') return;
-    const pl = player(), key = d.combo >= 4 ? 'usta' : d.combo >= 2 ? 'ustuste' : NEAR_WORDS[nearWord++ % NEAR_WORDS.length];
-    const side = d.side || (pl.x > 0.3 ? -1 : 1);
-    const s = showText(key, pl.x + side * 1.25, pl.y + 1.9, 0.2, d.combo >= 4 ? 0.26 : 0.22, 0.75, true);
-    s.calm = reduceMotion;
   });
   on('ghostPassed', () => {
     const pl = player();
@@ -752,10 +1037,53 @@ export function initFx(game) {
     }
   }
 
+  // 18 "TING": a white glint snaps open and turns a quarter, gold sparks spray up. Coins taken
+  // in a row build a chain: the glint grows a little each step, every 10th rings a gold halo.
+  let coinChain = 0, lastCoinT = -1;
   on('coin', (d) => {
     const p = posOf(d, 1);
-    sparkBurst(glow, p.x, p.y, p.z, 7, [0xffd23a, 0xffffff, 0xffb52e], 3.2, 0.34, 0.42);
-    glow.spawn(p.x, p.y, p.z, 0, 0, 0, 0.18, 0.9, 1.3, SHAPE.star, 0xfff2a0, 0.9, 0, 0, true, 0, 3);
+    coinChain = simTime - lastCoinT < 0.45 ? coinChain + 1 : 1;
+    lastCoinT = simTime;
+    const step = Math.min(coinChain, 10) / 10;
+    sparkBurst(glow, p.x, p.y, p.z, 6, [0xffd23a, 0xffffff, 0xffb52e], 3.2 + step, 0.34, 0.42);
+    const m = marks.stamp(MARK.glint, p.x, p.y + 0.15, p.z + 0.05, 0.3 + step * 0.16, 0.3 + step * 0.16, 0.18);
+    m.growX = m.growY = 1.7; m.spin = (coinChain % 2 ? 1 : -1) * 4.5; m.scroll = true;
+    m.r = 1; m.g = 0.96; m.b = 0.72;
+    if (coinChain % 10 === 0) {
+      const r = marks.stamp(MARK.ring, p.x, p.y, p.z, 0.6, 0.6, 0.32);
+      r.growX = r.growY = 4.2; r.scroll = true; r.r = 1; r.g = 0.82; r.b = 0.23;
+      sparkBurst(glow, p.x, p.y, p.z, Math.round(10 * rm), [0xffd23a, 0xfff2a0, 0xffffff], 5.5, 0.42, 0.5);
+    }
+  });
+
+  // 14 "KIL PAYI!": the word sits over the dodged obstacle beside the player's head, low on the
+  // screen where nothing is coming; a gap keeps its own HOP! (rowPass) and only adds the sting.
+  // 18: the graze itself shows: emanata dashes fan out of the obstacle side, a white zip line
+  // races past along it; a combo turns them gold (2+) and adds a red impact star (4+).
+  const NEAR_WORDS = ['fiuu', 'kil', 'vizz'];
+  let nearWord = 0;
+  on('nearMiss', (d) => {
+    const pl = player(), side = d.side || (pl.x > 0.3 ? -1 : 1);
+    const gold = d.combo >= 2, top = d.combo >= 4;
+    for (let k = 0; k < (reduceMotion ? 1 : 2); k++) {
+      const m = marks.stamp(MARK.bracket, pl.x + side * (0.55 + k * 0.08), pl.y + 0.75 + k * 0.55, 0.15, 0.6, 0.6, 0.34);
+      m.angle = side > 0 ? (k ? 0.35 : -0.2) : Math.PI - (k ? 0.35 : -0.2);
+      m.growX = m.growY = 1.35; m.delay = k * 0.035;
+      if (gold) { m.r = 1; m.g = 0.83; m.b = 0.23; }
+      if (top) { m.r = 1; m.g = 0.35; m.b = 0.3; }
+    }
+    if (!reduceMotion) {
+      for (let k = 0; k < 3; k++) streak(pl.x + side * rnd(0.45, 0.8), pl.y + rnd(0.3, 1.6), rnd(-0.8, 0), 0, 16, rnd(1.6, 2.4), 0.2, 0.75, false);
+    }
+    if (top) {
+      const m = marks.stamp(MARK.burst, pl.x + side * 1.25, pl.y + 1.9, 0.1, 1.05, 1.05, 0.3);
+      m.r = 1; m.g = 0.24; m.b = 0.2; m.alpha = 0.85; m.growX = m.growY = 1.45; m.spin = side * 1.2;
+      glow.spawn(pl.x, pl.y + 1, 0.1, 0, 0, 0, 0.3, 0.6, 3.2, SHAPE.ring, 0xffd23a, 0.85, 0, 0, true);
+    }
+    if (d.type === 'gap') return;
+    const key = d.combo >= 4 ? 'usta' : d.combo >= 2 ? 'ustuste' : NEAR_WORDS[nearWord++ % NEAR_WORDS.length];
+    const s = showText(key, pl.x + side * 1.25, pl.y + 1.9, 0.2, d.combo >= 4 ? 0.26 : 0.22, 0.75, true);
+    s.calm = reduceMotion;
   });
 
   // ----- jump / land / slide -----
@@ -832,7 +1160,36 @@ export function initFx(game) {
       const side = pl.x > 0.3 ? -1 : 1;
       showText('hop', pl.x + side * 1.5, fy + 1.1, 0, 0.2, 0.5, true);
     }
+    startAir();
   });
+
+  // 18: air smears from both fists (hero colour) and both boots (second colour), from take-off
+  // until just after touch-down; whichever move the model plays, the ribbons draw its shape
+  const air = [null, null, null, null];
+  let airOn = false, airStopAt = -1, palmAt = -1;
+  const _lv = new THREE.Vector3();
+  function startAir() {
+    stopAir();
+    if (!rigNow()) return;
+    const [hand, foot] = heroInk();
+    for (let i = 0; i < 4; i++) {
+      air[i] = smears.start(i < 2 ? hand : foot, i < 2 ? 0.1 : 0.115, i, reduceMotion ? 0.6 : 1);
+      air[i].owner = 'air';
+    }
+    airOn = true;
+    airStopAt = -1;
+  }
+  function stopAir() {
+    for (const t of air) if (t && t.owner === 'air') { t.on = false; t.owner = null; }
+    airOn = false;
+  }
+  // a smear owned by `owner` still follows its limb this frame
+  function follow(t, owner, k = -1) {
+    if (!t || t.owner !== owner || !t.on) return;
+    const pl = player();
+    if (limb(t.limb, _lv)) smears.push(t, _lv.x - pl.x, _lv.y - pl.y, _lv.z, k, fxDt);
+  }
+  let fxDt = 1 / 60;
 
   // Iron Spider's arms catch a high barrier while he slides under it. The barrier is gone
   // ~0.1 s later, so everything stays at the catch point (no world scroll) for a moment.
@@ -880,7 +1237,23 @@ export function initFx(game) {
       }
     }
     if (k > 0.45) shake(0.025 + 0.05 * k, 0.1);
+    // 18: the deck cracks under him (bigger with the fall), the crack slides away with the street
+    if (drop > 2.3) { // only a real fall (spring shoes, a roof drop) cracks the deck
+      const c = marks.stamp(MARK.crack, pl.x, fy + 0.02, 0.15, 0.9 + 0.5 * k, 0.9 + 0.5 * k, 0.8);
+      c.ground = c.scroll = true; c.alpha = 0.55; c.angle = rnd(0, 6.28); c.growX = c.growY = 1.12;
+    }
+    airStopAt = simTime + 0.07;
+    // spider heroes touch the deck with their left fingertips: the print lands with the hand
+    palmAt = ACROBATS[game.skin] && game.state.ironTime <= 0 ? simTime + 0.085 : -1;
   });
+  function palmPrint() {
+    const fy = floorY();
+    if (!limb(LIMB.handL, _lv) || _lv.y > fy + 0.5) return;
+    const m = marks.stamp(MARK.palm, _lv.x, fy + 0.02, _lv.z, 0.62, 0.62, 0.75);
+    m.ground = m.scroll = true; m.angle = 0.25; m.alpha = 0.9; m.growX = m.growY = 1.1;
+    sparkBurst(normal, _lv.x, fy + 0.1, _lv.z, Math.round(5 * rm), [0xffffff, heroInk()[0], 0xffd23a], 3, 0.22, 0.28);
+    normal.spawn(_lv.x, fy + 0.05, _lv.z, 0, 0, 0, 0.22, 0.3, 1.5, SHAPE.flat, 0xffffff, 0.85, 0, 0, true);
+  }
 
   on('slide', () => {
     if (game.halted) return;
@@ -888,6 +1261,9 @@ export function initFx(game) {
     const fy = floorY();
     slideAcc = 0;
     slideStreakAcc = 0;
+    slideT = slideMarkAcc = 0;
+    slideKind = -1;
+    stopAir();
     // short whoosh: horizontal lines racing past at the start
     if (!reduceMotion) {
       for (const dx of [-0.7, 0.7, 0]) {
@@ -897,6 +1273,22 @@ export function initFx(game) {
       }
     }
     puffBurst(pl.x, fy + 0.12, 0.35, Math.round(5 * rm), dustCol, 2.4, 0.9, 0.35, 0.8, 0.35);
+  });
+
+  // 18 lane change: motion lines left hanging on the side he came from, a hero-colour swoosh
+  // off his chest, a kick of dust from the push-off foot
+  on('lane', (d) => {
+    if (game.halted || game.state.mode !== 'running' || game.state.intro) return;
+    const pl = player(), dir = d.dir < 0 ? -1 : 1;
+    const m = marks.stamp(MARK.speed, pl.x - dir * 0.45, pl.y + 0.95, 0.2, 0.85, 0.5, 0.2);
+    m.angle = dir > 0 ? 0 : Math.PI; m.vx = dir * 3; m.growX = 1.3; m.alpha = 0.95;
+    if (pl.grounded) puffBurst(pl.x - dir * 0.15, floorY() + 0.1, 0.3, Math.round(3 * rm), dustCol, 1.8, 0.6, 0.3, 0.7, 0.3);
+    if (laneTrail && laneTrail.owner === 'lane') laneTrail.on = false;
+    if (rigNow()) {
+      laneTrail = smears.start(heroInk()[0], 0.22, LIMB.chest, reduceMotion ? 0.5 : 0.85);
+      laneTrail.owner = 'lane'; laneTrail.world = true;
+      laneStopAt = simTime + 0.14;
+    }
   });
 
   // Catch cam: crash / 2nd stumble emit their event first and the chaser halts the world
@@ -920,6 +1312,12 @@ export function initFx(game) {
       sparkBurst(glow, x, y, 0.2, 6, [0xffd23a, 0xffffff], 4.2, 0.36, 0.35);
       showText('pat', x, y + 1.1, 0, 0.3, 0.6, true);
       shake(0.08, 0.22);
+      // 18: three cartoon stars circle his head for a moment (drawn in the frame loop)
+      for (let k = 0; k < 3; k++) {
+        const m = dizzy[k] = marks.stamp(MARK.star, x, y + 1, 0, 0.32, 0.32, 1.0);
+        m.r = 1; m.g = 0.88; m.b = 0.29; m.delay = k * 0.04;
+      }
+      dizzyUntil = simTime + 1.0;
     });
   });
 
@@ -935,6 +1333,10 @@ export function initFx(game) {
       debris(p.x, p.y, p.z, 12, 0);
       const key = ['gum', 'cat', 'bam'][(Math.random() * 3) | 0];
       showText(key, p.x, p.y + 2.0, p.z, 0.46, 0.85, true);
+      const b = marks.stamp(MARK.burst, p.x, p.y, p.z + 0.1, 1.7, 1.7, 0.34);
+      b.r = 1; b.g = 0.84; b.b = 0.36; b.growX = b.growY = 1.35; b.scroll = true;
+      const c = marks.stamp(MARK.crack, p.x, p.y, p.z + 0.15, 1.5, 1.5, 0.5);
+      c.angle = rnd(0, 6.28); c.scroll = true;
       shake(0.4, 0.55);
       flash('white', 0.45, 220);
     });
@@ -1175,7 +1577,7 @@ export function initFx(game) {
 
   // ----- Bugle Manşeti: gazete sayfası dönerek girer, sonra altın parıltı kuyruğu -----
   let bugleActive = false;
-  let bugleAcc = 0;
+  let bugleAcc = 0, paperAcc = 0;
   on('bugleOn', () => {
     const pl = player();
     bugleActive = true;
@@ -1185,13 +1587,36 @@ export function initFx(game) {
     showText('manset', pl.x, pl.y + 2.4, 0, 0.46, 1.15, true, false, true);
     sparkBurst(glow, pl.x, pl.y + 1.2, 0.2, Math.round(14 * rm), [0xffd23a, 0xfff2a0, 0xffffff], 6, 0.46, 0.5);
     shake(0.05, 0.2);
+    // 18: the edition bursts open: torn pages fly out of the hero and tumble in the wind
+    for (let i = 0; i < (reduceMotion ? 3 : 6); i++) {
+      const a = (i / 6) * 6.283 + rnd(-0.3, 0.3);
+      const m = marks.stamp(MARK.paper, pl.x + Math.cos(a) * 0.3, pl.y + 1.3 + Math.sin(a) * 0.3, 0.3, 0.75, 0.75, rnd(0.9, 1.3));
+      m.vx = Math.cos(a) * rnd(2.2, 3.6); m.vy = Math.sin(a) * rnd(1.5, 3) + 1.5; m.vz = rnd(0.5, 2.5);
+      m.grav = 2.5; m.spin = rnd(-5, 5); m.angle = rnd(0, 6.28); m.delay = i * 0.02;
+    }
+    paperAcc = 0.5;
   });
-  on('bugleOff', () => { bugleActive = false; });
+  on('bugleOff', (d) => {
+    bugleActive = false;
+    if (d.reset || game.state.mode !== 'running') return;
+    const pl = player();   // the last page of the edition sways down past him
+    const m = marks.stamp(MARK.paper, pl.x + (pl.x > 0.3 ? -0.9 : 0.9), pl.y + 2.6, -0.6, 0.5, 0.5, 1.7);
+    m.vy = -1.5; m.spin = 1.3; m.angle = 0.4; m.scroll = true;
+  });
 
   // ----- Flaş Fotoğraf: tam ekran beyaz flaş + diyafon "xN" sticker'ı (banner zaten ui.js'te) -----
+  let lastFlashT = -9;
   on('flashBoost', (d) => {
     const pl = player();
-    flash('white', 1, 300);
+    // three taps can come fast: one bright flash per 0.35 s at most (photosensitivity)
+    if (simTime - lastFlashT > 0.35) { flash('white', 0.7, 280); lastFlashT = simTime; }
+    // 18: Peter's camera: a lens star at the hero, then the instant photo pops out and flutters up
+    const side = pl.x > 0.3 ? -1 : 1;
+    const star = marks.stamp(MARK.glint, pl.x, pl.y + 1.2, 0.5, 1.2, 1.2, 0.26);
+    star.growX = star.growY = 2.6; star.spin = 2;
+    const ph = marks.stamp(MARK.photo, pl.x - side * 0.9, pl.y + 1.5, 0.2, 0.8, 0.95, 1.15);
+    ph.delay = 0.06; ph.vy = 1.4; ph.vx = -side * 0.5; ph.spin = -side * (reduceMotion ? 0.3 : 1.1);
+    ph.growX = ph.growY = 1.15; ph.scroll = false;
     const key = 'x' + (d.bonus || 5);
     if (wordTex[key]) showText(key, pl.x + (pl.x > 0.3 ? -1.5 : 1.5), pl.y + 2, 0, 0.26, 0.95, true, false, true);
     sparkBurst(glow, pl.x, pl.y + 1.3, 0.2, Math.round(12 * rm), [0xffffff, 0xffd23a], 8, 0.5, 0.42);
@@ -1463,6 +1888,9 @@ export function initFx(game) {
     if (rowLinesOff >= 0) edgeLines(0);
     rowLinesOff = goblinHahaAt = blastAt = -1; blastZ = Infinity;
     for (const s of systems) s.clear();
+    smears.clear(); marks.clear();
+    airOn = false; airStopAt = palmAt = laneStopAt = dizzyUntil = -1; slideKind = -1;
+    coinChain = 0; lastCoinT = -1; paperAcc = speedDashAcc = 0;
     for (const t of texts) { t.active = false; t.sprite.visible = false; }
     ring.visible = false;
     ringT = -1;
@@ -1487,6 +1915,49 @@ export function initFx(game) {
     for (const s of soles) { s.sprite.visible = false; s.sprite.material.opacity = 0; }
   });
 
+  // 18: which slide the model plays, read off its spin group (models/spiderman.js SLIDE_MOVES):
+  // the belly dive pitches flat (flip ~ -1.3), the web-surf rides turned (twist ~ +-0.8)
+  function slideMoves(dt, fy, speed) {
+    slideT += dt;
+    const r = rigNow();
+    if (!r || slideT < 0.14) return;
+    const spin = r.pelvis.parent && r.pelvis.parent.parent;
+    const kind = !spin ? 0 : spin.rotation.x < -0.8 ? 2 : Math.abs(spin.rotation.y) > 0.5 ? 1 : 0;
+    if (kind !== slideKind) {
+      for (const t of slideTrails) if (t && t.owner === 'slide') { t.on = false; t.owner = null; }
+      slideKind = kind;
+      if (kind > 0) for (let i = 0; i < 2; i++) {
+        const t = slideTrails[i] = kind === 1
+          ? smears.start(0xf7fbff, 0.07, i ? LIMB.footL : LIMB.footR, 0.9)     // web-surf: silk off the boots
+          : smears.start(heroInk()[0], 0.065, i ? LIMB.handL : LIMB.handR, 1); // dive: fists cut ahead
+        t.owner = 'slide'; t.world = true;
+      }
+    }
+    for (const t of slideTrails) follow(t, 'slide', 0.9);
+    slideMarkAcc -= dt;
+    if (slideMarkAcc > 0) return;
+    if (kind === 0) { // crouch-skate: rubber streaks behind both boots, long enough to join up
+      slideMarkAcc = 0.045;
+      for (const i of [LIMB.footR, LIMB.footL]) {
+        if (!limb(i, _lv) || _lv.y > fy + 0.3) continue;
+        const m = marks.stamp(MARK.skid, _lv.x, fy + 0.02, _lv.z + 0.1, 0.22, 0.12 + speed * 0.05, 0.7);
+        m.ground = m.scroll = true; m.alpha = 0.45;
+      }
+    } else if (kind === 1) { // web-surf: the board leaves web prints on the deck
+      slideMarkAcc = 0.09;
+      const m = marks.stamp(MARK.web, player().x, fy + 0.02, 0.2, 0.85, 0.85, 0.8);
+      m.ground = m.scroll = true; m.angle = rnd(0, 6.28); m.alpha = 0.85;
+    } else { // belly dive: a V of spray off both fists, like a hull through water
+      slideMarkAcc = 0.05;
+      for (const i of [LIMB.handR, LIMB.handL]) {
+        if (!limb(i, _lv)) continue;
+        const side = i === LIMB.handR ? 1 : -1;
+        normal.spawn(_lv.x, fy + 0.1, _lv.z, side * rnd(1.8, 3), rnd(0.6, 1.4), rnd(2, 4),
+          rnd(0.25, 0.4), 0.22, 0.55, SHAPE.puff, dustCol, 0.85, -0.3, 2.5, true);
+      }
+    }
+  }
+
   // ----- per-frame -----
   let last = performance.now();
   let speedO = -1;
@@ -1502,7 +1973,14 @@ export function initFx(game) {
     if (dt <= 0) return;
     dt = Math.min(dt, 1 / 20) * dbg.timeScale;
     if (document.hidden) return;
+    frame(dt);
+  }
+  let speedDashAcc = 0;
+  const _sp = new THREE.Vector3();
+  // one FX frame (also stepped by hand from the console: fx._debug.step(dt))
+  function frame(dt) {
     const st = game.state;
+    fxDt = dt;
     // game.toMenu() emits no event: clear the ink splash, nano swirl, vignette etc. here
     if (st.mode === 'menu' && prevMode !== 'menu') clearAll();
     prevMode = st.mode;
@@ -1515,6 +1993,28 @@ export function initFx(game) {
 
     // track the highest point of the current air time (fall height for the landing effect)
     if (!pl.grounded && pl.y > airMaxY) airMaxY = pl.y;
+
+    // 18: smears follow their limbs; the palm print lands with the hand
+    const live = running && !game.halted;
+    if (airOn) {
+      if (!live || pl.sliding || (airStopAt >= 0 && simTime >= airStopAt)) stopAir();
+      else for (const t of air) follow(t, 'air');
+    }
+    if (palmAt >= 0 && simTime >= palmAt) { palmAt = -1; if (live) palmPrint(); }
+    if (laneTrail && laneTrail.owner === 'lane') {
+      if (!live || simTime >= laneStopAt) { laneTrail.on = false; laneTrail.owner = null; }
+      else follow(laneTrail, 'lane', 1);
+    }
+    if (dizzyUntil >= 0) { // three stars orbit his head, tilted like a halo
+      const hy = headY() + 0.42;
+      for (let k = 0; k < 3; k++) {
+        const m = dizzy[k];
+        if (!m || m.cell !== MARK.star || m.life <= 0) continue;
+        const a = simTime * 7 + k * 2.094;
+        m.x = pl.x + Math.cos(a) * 0.5; m.y = hy + Math.sin(a) * 0.12; m.z = Math.sin(a) * 0.3;
+      }
+      if (simTime >= dizzyUntil) dizzyUntil = -1;
+    }
 
     // slide: spark spray under him + dust + ground streaks for as long as the slide lasts
     if (running && !game.halted && pl.sliding && pl.grounded) {
@@ -1540,6 +2040,10 @@ export function initFx(game) {
           streak(pl.x + (Math.random() < 0.5 ? -1 : 1) * rnd(0.25, 0.5), fy + 0.05, 0.9, 0, 5, 1.1, 0.22, 0.55, false);
         }
       }
+      slideMoves(dt, fy, st.speed);
+    } else if (slideKind >= 0) {
+      slideKind = -1;
+      for (const t of slideTrails) if (t && t.owner === 'slide') { t.on = false; t.owner = null; }
     }
 
     // power-up auras
@@ -1564,6 +2068,13 @@ export function initFx(game) {
             rnd(-0.6, 0.6), rnd(0.6, 1.8), rnd(-0.5, 0.6),
             rnd(0.35, 0.6), 0.24, 0.02, SHAPE.star, [0xffd23a, 0xfff2a0, 0xffb52e][(Math.random() * 3) | 0],
             0.9, -0.4, 1.2, true, 0, rnd(-7, 7));
+        }
+        paperAcc -= dt;
+        if (paperAcc <= 0 && !reduceMotion) { // a page caught by the wind flies past him
+          paperAcc = rnd(0.4, 0.7);
+          const side = Math.random() < 0.5 ? -1 : 1;
+          const m = marks.stamp(MARK.paper, side * rnd(1.4, 2.6), pl.y + rnd(1.6, 3), -rnd(5, 8), 0.65, 0.65, 1.1);
+          m.vx = -side * rnd(0.6, 1.6); m.vy = -rnd(0.2, 0.8); m.vz = rnd(5, 8); m.spin = rnd(-6, 6); m.angle = rnd(0, 6.28);
         }
       }
       if (st.swingTime > 0) { // ağ kuyruğu: arkada kıvrılan beyaz şerit + uçuşan ağ parıltısı
@@ -1628,6 +2139,26 @@ export function initFx(game) {
       }
     }
 
+    // 18 speed: past ~30 % of the speed range, long white dashes whip along the deck either
+    // side of him (more and longer the faster he goes), drawn along their screen direction
+    if (live && !reduceMotion && !st.intro) {
+      const k = THREE.MathUtils.clamp((st.speed - CONFIG.startSpeed) / Math.max(1, CONFIG.maxSpeed - CONFIG.startSpeed), 0, 1);
+      if (k > 0.3) {
+        speedDashAcc -= dt;
+        while (speedDashAcc <= 0) {
+          speedDashAcc += 0.16 - 0.1 * k;
+          let x = rnd(-3.4, 3.4);
+          if (Math.abs(x - pl.x) < 0.7) x += x < pl.x ? -0.7 : 0.7;
+          const y = floorY() + rnd(0.05, 0.6), z = -rnd(3, 14), vz = st.speed * 0.8;
+          _v.set(x, y, z).project(camera);
+          _sp.set(x, y, z + 1).project(camera);
+          const h = normal.spawn(x, y, z, 0, 0, vz, 0.24, 1.4 + 1.6 * k, 1.2 + 1.4 * k, SHAPE.streak, 0xf6fbff, 0.35 + 0.3 * k, 0, 0, true);
+          normal.rot[h] = Math.atan2(-(_sp.x - _v.x) * camera.aspect, -(_sp.y - _v.y));
+          normal.spin[h] = 0;
+        }
+      }
+    }
+
     // Örümcek Yayı: taban parıltısı ayakların üstünde durur, sıçrayışta alevlenir
     if (springActive) {
       soleBoost = Math.max(0, soleBoost - dt * 3);
@@ -1647,6 +2178,8 @@ export function initFx(game) {
       s.material.uniforms.uScale.value = scale;
       s.update(dt, dz, pl.x, pl.y, simTime);
     }
+    smears.update(dt, dz, camera, pl.x, pl.y);
+    marks.update(dt, dz, camera);
 
     // text sprites
     for (const s of texts) {
@@ -1712,16 +2245,17 @@ export function initFx(game) {
   }
   raf = requestAnimationFrame(tick);
 
-  return {
+  // console handle (game.fx._debug.step(dt) drives a hidden / stepped page)
+  return game.fx = {
     dispose() {
       cancelAnimationFrame(raf);
-      scene.remove(normal.points, glow.points, ring, ...soles.map((s) => s.sprite));
+      scene.remove(normal.points, glow.points, ring, smears.mesh, marks.mesh, ...soles.map((s) => s.sprite));
       for (const t of texts) scene.remove(t.sprite);
       dom.root.remove();
     },
     // all word textures, for the start-up warm-up (src/warmup.js)
-    textures: [...Object.values(wordTex), soleTex],
+    textures: [...Object.values(wordTex), soleTex, marksTex],
     // for console testing
-    _debug: { dbg, normal, glow, texts, dom, get ironActive() { return ironActive; }, get venomOn() { return venomOn; } },
+    _debug: { dbg, normal, glow, texts, dom, smears, marks, step: (dt) => frame(dt), get ironActive() { return ironActive; }, get venomOn() { return venomOn; } },
   };
 }

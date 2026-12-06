@@ -114,8 +114,22 @@ function addExtras(parts) {
   attach(parts.torso, [{ geo: xf(ball(14, 10), [0, 0.02, 0.17], [0, 0, 0], 0.05), color: WHITE }], 'top');
 }
 
+const TWIRL_T = 0.6;
+
 export function createHelloKitty() {
-  const m = createSpiderCharacter(KITTY_LOOK, { build: addExtras });
+  // fx.twirl: seconds since the Flying Heart landing (skillHelloKitty.js sets it to 0)
+  const fx = { twirl: 9 };
+  let root = null;
+  const m = createSpiderCharacter(KITTY_LOOK, {
+    build: addExtras,
+    apply(pose, ctx) {
+      if (!root || fx.twirl >= TWIRL_T + 1) return;
+      fx.twirl += ctx.dt;
+      const u = Math.min(1, fx.twirl / TWIRL_T);
+      root.rotation.y = u < 1 ? -Math.PI * 2 * (1 - (1 - u) * (1 - u) * (1 - u)) : 0; // one full turn, ends where it began
+    },
+  });
+  root = m.root;
   m.root.name = 'hellokitty';
-  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
+  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR, fx };
 }

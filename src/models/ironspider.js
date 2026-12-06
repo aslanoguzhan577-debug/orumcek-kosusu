@@ -193,12 +193,15 @@ const SEG = 0.235;          // segment length
 const ARM_COUNT = 4;       // 0,1 = upper pair, 2,3 = lower pair
 const ARM_SIDE = [-1, 1, -1, 1];
 const ARM_TIER = [0, 0, 1, 1];
+const quietDeploy = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
 function mechGeometries() {
   const seg = new THREE.CylinderGeometry(0.027, 0.034, SEG, 8, 1, true);
   seg.translate(0, SEG / 2, 0);
   const knuckle = new THREE.SphereGeometry(0.046, 10, 7);
-  const segGeo = mergeGeos([seg, knuckle]);
+  // A wider locking collar breaks up each piston in silhouette, in the same instanced mesh.
+  const collar = new THREE.CylinderGeometry(0.042, 0.039, SEG * 0.26, 8).translate(0, SEG * 0.24, 0);
+  const segGeo = mergeGeos([seg, knuckle, collar]);
 
   // curved claw blade (curls toward local -X), with a knuckle at its root
   const tube = new TubeShape(7, 6);
@@ -411,22 +414,25 @@ const _flip = new THREE.Matrix4().makeRotationY(Math.PI);
 // Pose-driven arms (T: out from vertical, B: swung back, K1/K2: knee bends, C: claw curl),
 // blended per arm toward ik[i]: aimed straight at a target and telescoped (segments
 // stretched by k) so the claw lands on it.
-function applyMech(mech, pose, { t }, ik) {
+function applyMech(mech, pose, { t }, ik, deployTime) {
   for (let i = 0; i < ARM_COUNT; i++) {
     const s = ARM_SIDE[i];
     const upper = ARM_TIER[i] === 0;
     const sway = pose.mSway * Math.sin(t * 5.5 + i * 1.7);
     const flail = pose.mFlail * Math.sin(t * 17 + i * 2.1);
-    const T = (upper ? pose.mUpT : pose.mLoT) + sway + flail;
+    const progress = Math.max(0, Math.min(1, (deployTime - i * 0.045) / 0.32));
+    const folded = 1 - progress * progress * (3 - 2 * progress);
+    const lock = Math.sin(Math.PI * progress) * progress;
+    const T = (upper ? pose.mUpT : pose.mLoT) + sway + flail - folded * 0.85 + lock * 0.65;
     const B = (upper ? pose.mUpB : pose.mLoB) + sway * 0.6;
-    let K1 = (upper ? pose.mUpK1 : pose.mLoK1) + sway * 1.2 - flail;
-    let K2 = (upper ? pose.mUpK2 : pose.mLoK2) + sway + flail * 0.8;
+    let K1 = (upper ? pose.mUpK1 : pose.mLoK1) + sway * 1.2 - flail + folded * 1.55;
+    let K2 = (upper ? pose.mUpK2 : pose.mLoK2) + sway + flail * 0.8 + folded * 1.35;
     let C = (upper ? pose.mUpC : pose.mLoC) + sway * 0.8;
 
     armBase(i, _p);
     _q.setFromEuler(_e.set(0, -s * B, -s * T, 'YZX'));
     if (pose.mPitch) _q.premultiply(_qp.setFromAxisAngle(_X, pose.mPitch));
-    let k = pose.mReach;
+    let k = pose.mReach * (1 - folded * 0.78 + lock * 0.32);
     const a = ik[i];
     if (a.w > 0) {
       _d.subVectors(a.target, _p);
@@ -455,6 +461,7 @@ function applyMech(mech, pose, { t }, ik) {
 
 export function createIronSpider() {
   let mech = null, root = null;
+  let deployTime = 1;
   const ik = Array.from({ length: ARM_COUNT }, () => ({ w: 0, target: new THREE.Vector3(), curl: 0, maxK: 1 }));
   // barrier to grab (world point, copied: the caller reuses its vector)
   const grab = { has: false, pos: new THREE.Vector3(), t: 0, fling: 9 };
@@ -463,8 +470,9 @@ export function createIronSpider() {
     build(parts) { mech = addMechArms(parts); root = parts.root; },
     pose(state, P, ctx) { mechPose(state, P, ctx); grabPose(state, P, grab); },
     apply(pose, ctx, state) {
+      deployTime = Math.min(1, deployTime + ctx.dt);
       aimArms(state, ctx, root, mech, grab, ik);
-      applyMech(mech, pose, ctx, ik);
+      applyMech(mech, pose, ctx, ik, deployTime);
     },
   });
   m.root.name = 'ironspider';
@@ -477,5 +485,6 @@ export function createIronSpider() {
       grab.fling = 0;
     }
   }
-  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR, setGrabTarget };
+  function deploy() { deployTime = quietDeploy?.matches ? 1 : 0; }
+  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR, setGrabTarget, deploy };
 }

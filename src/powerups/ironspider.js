@@ -116,6 +116,7 @@ export class IronSpiderPowerup {
     this.active = true;
     const dur = I.duration + getUpgradeBonus('ironSpider');
     st.ironTime = dur;
+    this.ironModel.deploy?.();
     this.player.useModel(this.ironModel);
     emit('ironOn');
     return true;

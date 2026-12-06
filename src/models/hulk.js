@@ -144,12 +144,20 @@ function addExtras(parts) {
   for (const l of [parts.legL.hip, parts.legR.hip]) l.scale.set(1.2, 1, 1.2);
 }
 
+// Gamma Smash poses (hero-specials.js sets fx 0..1): wind = both fists raised overhead in the
+// power hop, slam = fists driven into the deck from a deep squat
+const WIND = { armLX: 2.75, armRX: 2.75, armLZ: 0.22, armRZ: -0.22, armLY: 0, armRY: 0, elbowL: 0.55, elbowR: 0.55, spineRX: 0.22, spineRY: 0, headRX: -0.25, kneeL: -1.1, kneeR: -1.1, legLX: 0.75, legRX: 0.75 };
+const SLAM = { armLX: 0.85, armRX: 0.85, armLZ: 0.12, armRZ: -0.12, armLY: 0, armRY: 0, elbowL: 0.15, elbowR: 0.15, spineRX: -0.75, spineRY: 0, headRX: 0.45, kneeL: -1.5, kneeR: -1.5, legLX: 1.05, legRX: 1.05, pelvisY: -0.14 };
+const mix = (P, K, w) => { for (const k in K) P[k] += (K[k] - P[k]) * w; };
+
 export function createHulk() {
   let P;
+  const fx = { wind: 0, slam: 0 };
   const m = createSpiderCharacter(HULK_LOOK, {
     build: (parts) => { P = parts; addExtras(parts); },
+    pose(state, Q) { if (fx.wind > 0.001) mix(Q, WIND, fx.wind); if (fx.slam > 0.001) mix(Q, SLAM, fx.slam); },
     apply() { P.shoulderR.position.x += 0.05; P.shoulderL.position.x -= 0.05; }, // wider shoulders
   });
   m.root.name = 'hulk';
-  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
+  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR, fx };
 }

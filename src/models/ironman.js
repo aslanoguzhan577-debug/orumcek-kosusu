@@ -146,8 +146,26 @@ const IRON_LOOK = {
   lazy: true,
 };
 
+// Unibeam stance (skillIronMan.js drives root.userData.fx): chest thrown out, chin up, fists
+// swept back and down; recoil kicks the chest back. Added on top of whatever he is doing.
+function unibeamPose(P, fx) {
+  const w = fx.beam, r = fx.recoil;
+  if (w <= 0 && r <= 0) return;
+  const k = 1 - w;
+  P.spineRX += 0.5 * w + 0.35 * r;
+  P.pelvisRX += 0.12 * w;
+  P.headRX -= 0.4 * w + 0.2 * r;
+  P.armLX = P.armLX * k - 0.7 * w; P.armRX = P.armRX * k - 0.7 * w;
+  P.armLZ = P.armLZ * k - 0.5 * w; P.armRZ = P.armRZ * k + 0.5 * w;
+  P.armLY *= k; P.armRY *= k;
+  P.elbowL = P.elbowL * k + 0.3 * w; P.elbowR = P.elbowR * k + 0.3 * w;
+  P.pelvisZ += 0.07 * r;
+}
+
 export function createIronMan() {
-  const m = createSpiderCharacter(IRON_LOOK);
+  const fx = { beam: 0, recoil: 0 };
+  const m = createSpiderCharacter(IRON_LOOK, { pose: (state, P) => unibeamPose(P, fx) });
   m.root.name = 'ironman';
+  m.root.userData.fx = fx;
   return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
 }

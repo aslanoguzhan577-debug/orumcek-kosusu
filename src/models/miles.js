@@ -116,8 +116,15 @@ const MILES_LOOK = {
   lazy: true,
 };
 
+// Venom Strike block (hero-specials.js sets fx.zap 0..1): open palm thrust into the ZZAP!
+const ZAP = { armRX: 1.6, armRY: 0, armRZ: 0.05, elbowR: 0, armLX: -0.6, armLZ: -0.6, spineRY: -0.3, headRY: 0.15 };
+
 export function createMiles() {
-  const m = createSpiderCharacter(MILES_LOOK, { acrobat: true });
+  const fx = { zap: 0 };
+  const m = createSpiderCharacter(MILES_LOOK, {
+    acrobat: true,
+    pose(state, P) { if (fx.zap > 0.001) for (const k in ZAP) P[k] += (ZAP[k] - P[k]) * fx.zap; },
+  });
   m.root.name = 'miles';
-  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
+  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR, fx };
 }

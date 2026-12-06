@@ -5,20 +5,25 @@
 // removed, 0.8 s grace); a soft landing gives 1.5 s grace.
 // Look ("comic + vinyl", vfxCore.js; built at load, pooled, no lights):
 //   * a chubby glossy vinyl heart with a white inlay, Kitty's red bow and two puffy cartoon wings
-//     (merged feather lobes, ink-outlined) that flap; it pops in with a squash and banks into
-//     lane changes;
-//   * tumbling outlined mini hearts, pink cloud puffs and sparkles stream behind her;
-//   * take-off: YAY!, a heart pop behind her, a cloud ring; a hit: freeze frame, pink comic
-//     panel, BOING!, a heart burst, the heart squashes; the landing: the heart pops away in a
-//     puff of clouds and hearts.
+//     (merged feather lobes, ink-outlined) that flap; it springs in with a squash-stretch wobble
+//     and a sparkle burst (stars, sparks, YAY!, hearts, a cloud ring) and banks into lane changes;
+//   * two pastel ribbons (pink -> white, lilac -> white) trail from its sides and wave, glitter
+//     twinkles off them; tumbling mini hearts and pink cloud puffs stream behind; every wing
+//     beat sheds a soft feather that flips and drifts away;
+//   * a hit: freeze frame, pink comic panel, a bubble wraps her, wobbles and pops into hearts,
+//     BOING!, the heart squashes;
+//   * the landing: the heart pops away, she twirls into her run (models/hellokitty.js) in a
+//     confetti puff of hearts and paper.
+// prefers-reduced-motion: no camera kicks or shakes, no twirl, fewer particles.
 
 import * as THREE from 'three';
 import { emit } from '../events.js';
 import { game } from '../game.js';
 import { toonMaterial, addOutline, mergeGeos } from '../models/toon.js';
 import {
-  INK, ToonPool, chunkBurst, puffBurst, sparkBurst, burst, sticker, impactFrame, hitStop, kick, sfx,
+  INK, ToonPool, canvasTex, chunkBurst, puffBurst, sparkBurst, spark, burst, sticker, impactFrame, hitStop, kick, sfx,
 } from '../vfxCore.js';
+import { TrailRibbons, REDUCED_MOTION } from './skillBatman.js';
 
 export const HEART_SVG_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%">
   <path d="M 50,84 C 50,84 15,62 15,36 C 15,22 25,12 38,12 C 45,12 50,17 50,21 C 50,17 55,12 62,12 C 75,12 85,22 85,36 C 85,62 50,84 50,84 Z"
@@ -33,10 +38,42 @@ export const HEART_SVG_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="
 
 const PINK = 0xff8fb8, DEEP = 0xe0457b, RED = 0xe0263f, CREAM = 0xfff2f6;
 const CLOUDS = [0xffe3ee, 0xffffff, 0xffd0e2];
+const CONFETTI = [0xff8fb8, 0xffd23a, 0x8fd3ff, 0xb9f2a1, 0xc9b6ff, 0xffffff, RED];
+const FEATHERS = [0xffffff, 0xfff2f6, 0xffe3ee];
+const _w = new THREE.Vector3();
+
+// soap bubble: pink-tinted film, a darker rim, two white highlights
+function drawBubble(g, W) {
+  const c = W / 2, r = W * 0.46;
+  g.clearRect(0, 0, W, W);
+  const film = g.createRadialGradient(c, c, r * 0.55, c, c, r);
+  film.addColorStop(0, 'rgba(255,214,232,0.10)');
+  film.addColorStop(0.8, 'rgba(255,170,210,0.28)');
+  film.addColorStop(1, 'rgba(224,69,123,0.6)');
+  g.fillStyle = film;
+  g.beginPath(); g.arc(c, c, r, 0, 6.283); g.fill();
+  g.lineWidth = W * 0.03;
+  g.strokeStyle = 'rgba(224,69,123,0.85)';
+  g.beginPath(); g.arc(c, c, r, 0, 6.283); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.95)';
+  g.lineCap = 'round';
+  g.lineWidth = W * 0.045;
+  g.beginPath(); g.arc(c, c, r * 0.78, 3.6, 4.4); g.stroke();
+  g.lineWidth = W * 0.03;
+  g.beginPath(); g.arc(c, c, r * 0.78, 4.6, 4.75); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.9)';
+  g.beginPath(); g.arc(c + r * 0.5, c + r * 0.45, W * 0.025, 0, 6.283); g.fill();
+}
 
 function smoothstep(t) {
   const c = Math.max(0, Math.min(1, t));
   return c * c * (3 - 2 * c);
+}
+
+// 0 -> 1 with a springy overshoot
+function snapIn(x) {
+  const a = Math.min(1, Math.max(0, x)) - 1;
+  return 1 + 2.7 * a * a * a + 1.7 * a * a;
 }
 
 /** Chubby symmetric heart contour (bezier). */
@@ -53,9 +90,9 @@ export function createHeartShape(scale = 1.0) {
   return shape;
 }
 
-function heartGeo(scale, depth, bevel) {
+function heartGeo(scale, depth, bevel, curveSegments = 14, bevelSegments = 4) {
   const g = new THREE.ExtrudeGeometry(createHeartShape(scale), {
-    depth, bevelEnabled: true, bevelSegments: 4, bevelThickness: bevel, bevelSize: bevel, steps: 1, curveSegments: 14,
+    depth, bevelEnabled: true, bevelSegments, bevelThickness: bevel, bevelSize: bevel, steps: 1, curveSegments,
   });
   g.center();
   return g;
@@ -114,6 +151,7 @@ function createHeartPlatform() {
   return {
     root,
     body,
+    wings,
     update(time) {
       const flap = Math.sin(time * 9);
       for (const w of wings) {
@@ -161,9 +199,33 @@ export class HelloKittySkill {
     player.root.add(this.heartPlatform.root);
 
     // tumbling outlined mini hearts (2 draw calls); a scaled-up twin is the ink hull
-    const mini = heartGeo(0.16, 0.05, 0.02);
+    const mini = heartGeo(0.16, 0.05, 0.02, 5, 2); // ~1/5 of the full-detail triangles: 40 x 2 of them, a few cm on screen
     this.hearts = new ToonPool(scene, mini, 40, toonMaterial(0xffffff, { gloss: { color: 0xffffff, threshold: 0.9, strength: 0.8 } }), 0.002, mini.clone().scale(1.22, 1.22, 1.5));
+
+    // soft feathers and landing confetti share one flat, slightly cupped flake (1 draw call)
+    const flake = new THREE.SphereGeometry(1, 8, 4).scale(0.11, 0.012, 0.042);
+    this.flakes = new ToonPool(scene, flake, 48, toonMaterial(0xffffff, { side: THREE.DoubleSide, emissive: 0x3a2a30 }), 0);
+
+    // two pastel ribbons from the heart's sides (1 draw call)
+    this.trail = new TrailRibbons(scene, 2, 16, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      0.085, [[PINK, 0xffffff], [0xc9b6ff, 0xfff2f6]]);
+    this.trail.whip = 0.16;
+    this.trail.whipFreq = 8;
+    this._heads = [new THREE.Vector3(), new THREE.Vector3()];
+    this._flapPrev = 0;
+    this._glit = 0;
+    this._landPending = false;
+
+    // the bubble that absorbs a hit (sprite on the player, 1 draw call while it shows)
+    this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 128, drawBubble), transparent: true, depthWrite: false }));
+    this.bubble.position.set(0, 0.85, 0);
+    this.bubble.visible = false;
+    this.bubble.renderOrder = 12;
+    this._bubT = -1;
+    player.root.add(this.bubble);
   }
+
+  _fx() { return this.player && this.player.model && this.player.model.fx; }
 
   get heartSvgIcon() {
     return HEART_SVG_ICON;
@@ -192,6 +254,10 @@ export class HelloKittySkill {
     this._lastHitTime = -Infinity;
     this._pop = 0;
     this._out = -1;
+    this._sq = 0.5; // springs in: squash, stretch, settle
+    this._sqV = 0;
+    this._landPending = false;
+    this.trail.reset();
 
     this.heartPlatform.root.visible = true;
     this.player.clearOverride();
@@ -199,11 +265,15 @@ export class HelloKittySkill {
 
     const p = this.player;
     puffBurst({ x: p.x, y: p.floorY + 0.05, z: 0 }, { n: 8, ring: true, radius: 0.6, speed: 3.2, size: 0.6, rise: 0.6, colors: CLOUDS, scroll: false });
-    this._heartBurst(p.x, p.y + 0.4, 0, 10, 3.5, false);
-    burst('heart', new THREE.Vector3(p.x, p.y + 1.0, -0.5), { color: PINK, size: 0.8, grow: 2.6, life: 0.4, follow: p.root });
-    sticker('yay', new THREE.Vector3(p.x + (p.x > 0.5 ? -1.2 : 1.2), p.y + 2.3, -1.4), { follow: p.root, life: 0.8 });
-    kick(0.2);
-    this.cameraRig.shake(0.06, 0.2);
+    this._heartBurst(p.x, p.y + 0.4, 0, REDUCED_MOTION ? 6 : 10, 3.5, false);
+    burst('heart', new THREE.Vector3(0, 1.0, -0.5), { color: PINK, size: 0.8, grow: 2.6, life: 0.4, follow: p.root });
+    burst('star', new THREE.Vector3(0, 0.5, -0.3), { color: 0xfff3a0, size: 0.5, grow: 2.4, life: 0.32, spin: 3, follow: p.root });
+    sparkBurst({ x: p.x, y: p.y + 0.4, z: 0 }, { n: REDUCED_MOTION ? 6 : 14, speed: 6, up: 0.2, flat: 0.5, colors: [0xffffff, PINK, 0xfff3a0], life: 0.3, scroll: false });
+    sticker('yay', new THREE.Vector3(p.x > 0.5 ? -1.2 : 1.2, 2.3, -1.4), { follow: p.root, life: 0.8 });
+    if (!REDUCED_MOTION) {
+      kick(0.2);
+      this.cameraRig.shake(0.06, 0.2);
+    }
 
     emit('kittyFlyStart', { duration: this.duration });
     emit('specialOn', { mode: 'kitty', duration: this.duration, label: 'FLYING HEART' });
@@ -238,13 +308,18 @@ export class HelloKittySkill {
     const dt = typeof arg2 === 'number' ? arg2 : (typeof arg1 === 'number' ? arg1 : 0.016);
     this.timeAlive += dt;
     const running = game.state.mode === 'running' && !game.halted;
-    this.hearts.update(dt, running ? game.state.speed * dt : 0);
+    const dz = running ? game.state.speed * dt : 0;
+    this.hearts.update(dt, dz);
+    this.flakes.update(dt, dz);
     this._animatePlatform(dt);
-    if (!this.active || game.halted) return;
+    this._updateBubble(dt);
+    if (this._landPending && this.currentFlyOffset <= 0) this._land();
+    if (!this.active || game.halted) { if (!this.active) this.trail.reset(); return; }
 
     this.elapsed += dt;
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     this.heartPlatform.update(this.timeAlive);
+    this._updateTrail(dt, dz);
 
     // trail: mini hearts, pink clouds, a few sparkles
     const p = this.player;
@@ -257,12 +332,73 @@ export class HelloKittySkill {
         0.75, 0.8 + Math.random() * 0.5, 1, cols[(Math.random() * 4) | 0], { grav: 2, drag: 0.8, spin: 7 });
       if (Math.random() < 0.5) sparkBurst({ x, y: p.y - 0.05, z: 0.3 }, { n: 1, speed: 2, colors: [0xffffff, PINK], life: 0.25, width: 0.05, scroll: false });
     }
+    // a feather comes loose on each downbeat of the wings
+    const flap = Math.sin(this.timeAlive * 9);
+    if (this._flapPrev > 0 && flap <= 0 && Math.random() < (REDUCED_MOTION ? 0.3 : 0.75)) {
+      for (const w of this.heartPlatform.wings) {
+        w.pivot.localToWorld(_w.set(w.side * 0.55, 0.05, 0.1));
+        this.flakes.spawn(_w.x, _w.y, _w.z, w.side * (0.6 + Math.random()), 0.4 + Math.random() * 0.6, 1 + Math.random(),
+          1.4 + Math.random() * 0.5, 1.7, 1.9, FEATHERS[(Math.random() * 3) | 0], { grav: 0.9, drag: 2.2, spin: 5 });
+      }
+    }
+    this._flapPrev = flap;
     this._puff -= dt;
     if (this._puff <= 0 && this.currentFlyOffset > 0.5) {
       this._puff = 0.11;
       puffBurst({ x: p.x + (Math.random() - 0.5) * 1.1, y: p.y - 0.35, z: 0.35 }, { n: 1, size: 0.5, speed: 0.6, rise: -0.3, life: 0.6, colors: CLOUDS, vz: 2 });
     }
     if (this.timeRemaining <= 0) this.deactivate(true);
+  }
+
+  // ribbons from both sides of the heart, glitter twinkling off them
+  _updateTrail(dt, dz) {
+    const b = this.heartPlatform.body, cam = this.cameraRig && this.cameraRig.camera;
+    if (!cam) return;
+    b.updateWorldMatrix(true, false);
+    b.localToWorld(this._heads[0].set(-0.72, 0.04, 0.12));
+    b.localToWorld(this._heads[1].set(0.72, 0.04, 0.12));
+    this.trail.step(dt, dz, this._heads, cam.position);
+    this._glit -= dt;
+    if (this._glit <= 0) {
+      this._glit = REDUCED_MOTION ? 0.12 : 0.045;
+      const h = this._heads[Math.random() < 0.5 ? 0 : 1];
+      spark(h.x + (Math.random() - 0.5) * 0.3, h.y + (Math.random() - 0.5) * 0.3, h.z + 0.2, (Math.random() - 0.5) * 0.6, 0.3 + Math.random() * 0.5, 0.5,
+        0.35, 0.05, Math.random() < 0.5 ? 0xffffff : 0xfff3a0, true);
+    }
+  }
+
+  // the bubble: pops up around her with an overshoot, wobbles like jelly, then bursts
+  _updateBubble(dt) {
+    if (this._bubT < 0) return;
+    this._bubT += dt;
+    const t = this._bubT, B = this.bubble;
+    if (t > 0.42) {
+      B.visible = false;
+      this._bubT = -1;
+      const p = this.player;
+      burst('ring', new THREE.Vector3(p.x, p.y + 0.85, 0), { color: 0xffb3cf, size: 2.2, grow: 1.5, life: 0.22 });
+      this._heartBurst(p.x, p.y + 0.85, 0, REDUCED_MOTION ? 4 : 8, 4.5, false);
+      sparkBurst({ x: p.x, y: p.y + 0.85, z: 0 }, { n: 10, speed: 5, colors: [0xffffff, 0xffd0e2], life: 0.25, scroll: false });
+      return;
+    }
+    const grow = t < 0.09 ? snapIn(t / 0.09) : 1;
+    const wob = Math.exp(-t * 7) * 0.14 * Math.sin(t * 46);
+    B.scale.set(2.5 * grow * (1 + wob), 2.5 * grow * (1 - wob), 1);
+    B.material.opacity = t > 0.36 ? 1 - (t - 0.36) / 0.06 : 1;
+  }
+
+  // touchdown: confetti puff and a twirl into the run
+  _land() {
+    this._landPending = false;
+    const p = this.player;
+    for (let i = 0; i < (REDUCED_MOTION ? 8 : 20); i++) {
+      const a = Math.random() * Math.PI * 2, v = 1.5 + Math.random() * 2.5;
+      this.flakes.spawn(p.x + Math.cos(a) * 0.3, p.floorY + 0.4, Math.sin(a) * 0.3, Math.cos(a) * v, 3.5 + Math.random() * 2.5, Math.sin(a) * v * 0.6,
+        1.1 + Math.random() * 0.5, 0.8, 0.95, CONFETTI[i % CONFETTI.length], { grav: 5, drag: 2, spin: 14, scroll: false });
+    }
+    burst('star', new THREE.Vector3(p.x, p.floorY + 0.8, -0.3), { color: 0xfff3a0, size: 0.4, grow: 2.2, life: 0.3, spin: 3 });
+    const fx = this._fx();
+    if (fx && !REDUCED_MOTION) fx.twirl = 0;
   }
 
   // pop in / pop away, squash spring, bank into lane changes
@@ -314,11 +450,17 @@ export class HelloKittySkill {
     burst('heart', hitPos, { color: PINK, size: 0.6, grow: 3.2, life: 0.4, spin: 1.5 });
     this._heartBurst(hitPos.x, hitPos.y, hitPos.z, 14, 6);
     chunkBurst(hitPos, { n: 8, force: 8, size: 0.22, colors: [0xffd0e2, 0xffffff, 0xc9c3d6] });
-    sticker('boing', new THREE.Vector3(p.x + (p.x > 0.5 ? -1.2 : 1.2), p.y + 2.3, -1.4), { follow: p.root, life: 0.8 });
+    sticker('boing', new THREE.Vector3(p.x > 0.5 ? -1.2 : 1.2, 2.3, -1.4), { follow: p.root, life: 0.8 });
     this._sq = 0.6;
     this._sqV = 0;
-    kick(0.35);
-    this.cameraRig.shake(0.2, 0.3);
+    this._bubT = 0;
+    this.bubble.visible = true;
+    this.bubble.material.opacity = 1;
+    this.bubble.scale.set(0.01, 0.01, 1);
+    if (!REDUCED_MOTION) {
+      kick(0.35);
+      this.cameraRig.shake(0.2, 0.3);
+    }
     sfx('crash', { position: hitPos.clone() });
     emit('kittyHeartBurst', { position: hitPos.clone() });
     this.obstacles.grace(0.8);
@@ -334,6 +476,9 @@ export class HelloKittySkill {
     this._pop = -1;
     puffBurst({ x: p.x, y: p.y - 0.2, z: 0 }, { n: 7, ring: true, radius: 0.5, speed: 3, size: 0.55, rise: 0.4, colors: CLOUDS, scroll: false });
     this._heartBurst(p.x, p.y, 0, 8, 3.5, false);
+    sparkBurst({ x: p.x, y: p.y, z: 0 }, { n: 8, speed: 4, colors: [0xffffff, PINK], life: 0.25, scroll: false });
+    this._landPending = true;
+    this.trail.reset();
     this.obstacles.grace(1.5);
     emit('kittyFlyEnd');
     emit('specialOff');
@@ -351,6 +496,13 @@ export class HelloKittySkill {
     this._sqV = 0;
     this.heartPlatform.root.visible = false;
     this.hearts.clear();
+    this.flakes.clear();
+    this.trail.reset();
+    this._landPending = false;
+    this._bubT = -1;
+    this.bubble.visible = false;
+    const fx = this._fx();
+    if (fx) fx.twirl = 9;
   }
 
   dispose() {

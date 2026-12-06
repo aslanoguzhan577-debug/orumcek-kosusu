@@ -3,7 +3,7 @@
 // line has a bright top edge, a silver face and a dark shadow under it (head, torso, gloves,
 // boots). Silver-mirror lenses in heavy black frames; bold black chest spider with long legs;
 // big red spider outlined in black on the back; blue sides, blue under the arms, blue legs.
-//   createRaimi() -> { root, setState, update, setSpeed, hand }
+//   createRaimi() -> { root, setState, update, setSpeed, hand, fx } (fx: slingshot poses)
 // panelPath is shared with mcu.js.
 
 import * as THREE from 'three';
@@ -154,9 +154,50 @@ const RAIMI_LOOK = {
   lazy: true,
 };
 
+// Web Slingshot poses (skillSpiderman2002.js drives fx). DRAW: loaded like a stone in a
+// slingshot, both fists forward gripping the two lines, knees deep. LAUNCH: the classic comic
+// flight, right fist punching up ahead, left arm swept back, one knee tucked. BRACE: arms out,
+// legs reaching down for the cushioned landing.
+const DRAW = {
+  pelvisY: -0.2, rootSquash: 0.94, spineRX: -0.25, spineRY: 0, spineRZ: 0, headRX: 0.1, headRY: 0, headRZ: 0,
+  armLX: 1.45, armRX: 1.45, armLZ: -0.62, armRZ: 0.62, armLY: 0, armRY: 0, elbowL: 0.5, elbowR: 0.5,
+  legLX: 0.95, kneeL: -1.5, legRX: 0.3, kneeR: -1.15, legLZ: -0.16, legRZ: 0.16,
+};
+const LAUNCH = {
+  flip: 0, roll: 0, twist: 0, pelvisY: 0.04, rootSquash: 1.04, spineRX: -0.15, spineRZ: 0, headRX: -0.35, headRZ: 0,
+  armRX: 0.7, armRZ: 2.2, armRY: 0, elbowR: 0.05, armLX: -0.9, armLZ: -0.6, armLY: 0, elbowL: 0.6, // fist up-out ahead, clear of the big head from behind
+  legLX: -0.45, kneeL: -0.35, legRX: 0.95, kneeR: -1.7, legLZ: -0.08, legRZ: 0.1,
+};
+const BRACE = {
+  flip: 0, roll: 0, twist: 0, pelvisY: 0, rootSquash: 1, spineRX: -0.12, spineRZ: 0, headRX: 0.25, headRZ: 0,
+  armRX: 0.35, armRZ: 1.2, armRY: 0, elbowR: 0.35, armLX: 0.35, armLZ: -1.2, armLY: 0, elbowL: 0.35,
+  legLX: 0.45, kneeL: -0.7, legRX: 0.35, kneeR: -0.5, legLZ: -0.12, legRZ: 0.12,
+};
+
 export function createRaimi() {
-  const m = createSpiderCharacter(RAIMI_LOOK, { acrobat: true });
+  // fx.mode: 0 off, 1 draw (state 'web'), 2 flight (state 'jump'); tension / brace 0..1
+  const fx = { mode: 0, tension: 0, brace: 0, handL: null };
+  const m = createSpiderCharacter(RAIMI_LOOK, {
+    acrobat: true,
+    build(parts) { // a left fist marker, the twin of handR (the slingshot holds a line in each hand)
+      fx.handL = new THREE.Object3D();
+      fx.handL.position.copy(parts.handR.position);
+      parts.armL.elbow.add(fx.handL);
+    },
+    pose(state, P, ctx) {
+      if (fx.mode === 1 && state === 'web') {
+        const k = fx.tension, q = Math.sin(ctx.t * 70) * 0.04 * k; // arms tremble under the pull
+        for (const key in DRAW) P[key] = DRAW[key];
+        P.kneeL -= 0.35 * k; P.kneeR -= 0.35 * k; P.pelvisY -= 0.08 * k; P.spineRX -= 0.1 * k;
+        P.armLX += q; P.armRX -= q;
+      } else if (fx.mode === 2 && state === 'jump') {
+        const b = fx.brace, f = Math.sin(ctx.t * 23) * (1 - b); // wind flutter on the trailing limbs
+        for (const key in LAUNCH) P[key] = LAUNCH[key] + (BRACE[key] - LAUNCH[key]) * b;
+        P.armLZ += 0.06 * f; P.legLX += 0.08 * f; P.elbowL += 0.05 * f;
+      }
+    },
+  });
   m.root.name = 'raimi';
-  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
+  return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR, fx };
 }
 

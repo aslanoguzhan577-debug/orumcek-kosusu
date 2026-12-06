@@ -682,7 +682,7 @@ Defaults: shop starts with 250 coins and 10 upgrade levels at 0 (`shop.js:32-40`
 | intro | 397-429 | 3 swings, phase times, swing geometry, Venom lag, reverse camera, fog |
 | seed | 432 | null = random run, number = same track |
 | patterns | 513-570 | safe start 60, block times, difficulty curve, endless knobs, train start, reaction limits; 540 `escapeLook` (13 T2); 545 `ramp` distance difficulty 500->3000 m (zigzag, forceSwitch, chain, sideFill, sideSecond, train, pack); `rows` schedule |
-| city | 471 onwards | 6000m loop, six districts,60m announcements, no building dots, `facade: { pal, crown, light }` (594, stage 15: A/A/A until the owner picks), bridge rail/clamp/towerTop32.8, single150/250000/60000000 budget (481), birds12/steam39/weather160/sparks120 and exact life/weather/celebration constants (485-499); obstacleGlow 0.18 / phase.nightBlend (no rim controls) |
+| city | 471 onwards | 6000m loop, six districts,60m announcements, no building dots, `facade: { pal, crown, light }` (594, stage 15: A/A/A until the owner picks), bridge rail/clamp/towerTop32.8, single CONFIG.city.budget (iPhone 13: 200 calls / 400000 tris / 80 MB since 2026-12-06) (481), birds12/steam39/weather160/sparks120 and exact life/weather/celebration constants (485-499); obstacleGlow 0.18 / phase.nightBlend (no rim controls) |
 
 ## 15 Tools and tests
 

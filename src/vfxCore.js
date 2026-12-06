@@ -74,6 +74,93 @@ export function canvasTex(w, h, draw) {
   return tex;
 }
 
+/**
+ * One draw for a sheet of transparent comic marks. A stamp can face the lens or lie on the road.
+ * stamp() returns the slot: set vx/vy/vz, grav, spin, growX/growY, alpha, r/g/b (tint), delay, ground,
+ * scroll on it. Built at load; update(dt, dz, camera) once per frame.
+ */
+export class ComicMarks {
+  constructor(scene, texture, columns, rows, capacity) {
+    this.columns = columns;
+    this.rows = rows;
+    this.head = 0;
+    this.slots = Array.from({ length: capacity }, () => ({ life: 0 }));
+    const geo = new THREE.BufferGeometry();
+    const dyn = (size) => new THREE.BufferAttribute(new Float32Array(capacity * 4 * size), size).setUsage(THREE.DynamicDrawUsage);
+    this.position = dyn(3);
+    this.uv = dyn(2);
+    this.color = dyn(4);
+    geo.setAttribute('position', this.position);
+    geo.setAttribute('uv', this.uv);
+    geo.setAttribute('color', this.color);
+    const indices = [];
+    for (let v = 0; v < capacity * 4; v += 4) indices.push(v, v + 1, v + 2, v, v + 2, v + 3);
+    geo.setIndex(indices);
+    geo.setDrawRange(0, 0);
+    this.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      map: texture, transparent: true, vertexColors: true, depthWrite: false,
+      side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false, fog: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, // road decals never z-fight
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.mesh.renderOrder = 7;
+    scene.add(this.mesh);
+  }
+
+  stamp(cell, x, y, z, width, height, life) {
+    const s = this.slots[this.head];
+    this.head = (this.head + 1) % this.slots.length;
+    s.cell = cell; s.x = x; s.y = y; s.z = z;
+    s.width = width; s.height = height; s.life = s.max = life;
+    s.vx = s.vy = s.vz = s.angle = s.spin = s.delay = s.grav = 0;
+    s.growX = s.growY = s.alpha = s.r = s.g = s.b = 1;
+    s.ground = s.scroll = false;
+    return s;
+  }
+
+  clear() {
+    for (const s of this.slots) s.life = 0;
+    this.mesh.visible = false;
+    this.mesh.geometry.setDrawRange(0, 0);
+  }
+
+  update(dt, dz, camera) {
+    const m = camera.matrixWorld.elements;
+    let v = 0;
+    // Oldest first so overlapping transparent marks keep their ink in registration.
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[(this.head + i) % this.slots.length];
+      if (s.life <= 0) continue;
+      if (s.scroll) s.z += dz;
+      const step = Math.max(0, dt - s.delay);
+      s.delay = Math.max(0, s.delay - dt);
+      if (s.delay > 0 || (s.life -= step) <= 0) continue;
+      s.vy -= s.grav * step;
+      s.x += s.vx * step; s.y += s.vy * step; s.z += s.vz * step;
+      s.angle += s.spin * step;
+      const t = 1 - s.life / s.max, ease = t * (2 - t);
+      const w = s.width * (1 + (s.growX - 1) * ease) * 0.5;
+      const h = s.height * (1 + (s.growY - 1) * ease) * 0.5;
+      const a = s.alpha * Math.min(1, (1 - t) * 2.8);
+      const cs = Math.cos(s.angle), sn = Math.sin(s.angle);
+      const col = s.cell % this.columns, row = Math.floor(s.cell / this.columns);
+      for (let j = 0; j < 4; j++, v++) {
+        const right = j === 1 || j === 2, top = j >= 2;
+        const dx = right ? w : -w, dy = top ? h : -h;
+        const u = dx * cs - dy * sn, b = dx * sn + dy * cs;
+        if (s.ground) this.position.setXYZ(v, s.x + u, s.y, s.z - b);
+        else this.position.setXYZ(v, s.x + m[0] * u + m[4] * b, s.y + m[1] * u + m[5] * b, s.z + m[2] * u + m[6] * b);
+        this.uv.setXY(v, (col + Number(right)) / this.columns, 1 - (row + Number(!top)) / this.rows);
+        this.color.setXYZW(v, s.r, s.g, s.b, a);
+      }
+    }
+    this.mesh.visible = v !== 0;
+    this.mesh.geometry.setDrawRange(0, v / 4 * 6);
+    if (v) this.position.needsUpdate = this.uv.needsUpdate = this.color.needsUpdate = true;
+  }
+}
+
 function seeded(seed) {
   let s = seed;
   return () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
@@ -621,16 +708,16 @@ function takeSprite(sticker) {
   return best;
 }
 
-/** Onomatopoeia sticker. opts: { width (screen fraction), life, scroll, follow (Object3D), tilt } */
+/** Onomatopoeia sticker. pos: world position, or with opts.follow an offset from follow.position. opts: { width (screen fraction), life, scroll, follow (Object3D), tilt } */
 export function sticker(key, pos, o = {}) {
   if (!V || !V.stickers[key]) return;
   const s = takeSprite(true);
   s.sp.material.map = V.stickers[key];
   s.sp.material.opacity = 1;
-  s.sp.position.copy(pos);
   s.follow = o.follow || null;
-  if (s.follow) s.off.copy(pos);
-  s.s = sizeAt(pos.x, pos.y, pos.z, o.width ?? 0.36);
+  s.sp.position.copy(pos);
+  if (s.follow) { s.off.copy(pos); s.sp.position.add(s.follow.position); } // with follow, pos is an OFFSET from follow.position (hero-relative)
+  s.s = sizeAt(s.sp.position.x, s.sp.position.y, s.sp.position.z, o.width ?? 0.36);
   s.rot = o.tilt ?? rnd(-0.22, 0.22);
   s.life = s.max = o.life ?? 0.8;
   s.scroll = false; // screen-stable: a sticker never slides toward the lens
@@ -648,9 +735,9 @@ export function burst(kind, pos, o = {}) {
   m.blending = o.additive ? THREE.AdditiveBlending : THREE.NormalBlending;
   m.depthTest = o.depthTest !== false;
   s.sp.renderOrder = o.depthTest === false ? 28 : 12;
-  s.sp.position.copy(pos);
   s.follow = o.follow || null;
-  if (s.follow) s.off.copy(pos);
+  s.sp.position.copy(pos);
+  if (s.follow) { s.off.copy(pos); s.sp.position.add(s.follow.position); } // with follow, pos is an OFFSET from follow.position (hero-relative)
   s.s = o.size ?? 1.5;
   s.s1 = o.grow ?? 2.2;
   s.a = o.alpha ?? 1;

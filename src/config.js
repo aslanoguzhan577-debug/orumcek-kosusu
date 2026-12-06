@@ -589,7 +589,7 @@ export const CONFIG = {
     facade: { pal: 'A', crown: 'A', light: 'A' },
     obstacleGlow: 0.18,
     bridge: { railX: 5, railTop: 1, clamp: 0.08, towerTop: 32.8 },
-    budget: { calls: 150, triangles: 250000, textureBytes: 60000000 },
+    budget: { calls: 200, triangles: 400000, textureBytes: 80000000 }, // iPhone 13 and newer (owner 2026-12-06; was iPhone 11: 150 / 250k / 60 MB)
     chinatown: { bannerHeight: 0.9, sway: 3, hz: 0.7, ropeSag: 0.25, ropeColor: 0x3a2a1a },
     dragon: { rings: 12, sideOffset: 1.0, spacing: 0.75, waveY: 0.35, waveX: 0.2, jaw: 25, jawSwing: 10, jawHz: 0.6, ahead: 60, behind: 15 },
     boards: { tabela: 32, ads: 40, bugle: 24 },

@@ -3219,9 +3219,9 @@ let goblinResourceBound;
     triangles: cityResourceBound.triangles + Math.max(eventArtResourceBound.venomTriangles, eventArtResourceBound.goblinTriangles + goblinResourceBound.triangles),
     textureBytes: cityResourceBound.textureBytes + eventArtResourceBound.textureBytes + goblinResourceBound.textureBytes + 3 * 256 * 128 * 4 * 4 / 3,
   };
-  ok(bound.calls <= CONFIG.city.budget.calls, 'full event art and city within 150 calls');
-  ok(bound.triangles <= CONFIG.city.budget.triangles, 'full event art and city within 250k triangles');
-  ok(bound.textureBytes <= CONFIG.city.budget.textureBytes, 'full event textures and city within 60MB');
+  ok(bound.calls <= CONFIG.city.budget.calls, 'full event art and city within the call budget');
+  ok(bound.triangles <= CONFIG.city.budget.triangles, 'full event art and city within the triangle budget');
+  ok(bound.textureBytes <= CONFIG.city.budget.textureBytes, 'full event textures and city within the texture budget');
   console.log('11.5 full computed bound (not phone measurements):', json(bound));
 }
 {

@@ -11,7 +11,11 @@ import { game } from '../game.js';
 import { CONFIG } from '../config.js';
 import { createIronMan } from '../models/ironman.js';
 import { getJetStartCount, useJetStart } from '../shop.js';
-import { puffBurst, sparkBurst, spark, burst, sticker, impactFrame, hitStop, kick, edgeLines } from '../vfxCore.js';
+import { puffBurst, sparkBurst, spark, burst, sticker, impactFrame, hitStop, kick, edgeLines, createGlowTexture } from '../vfxCore.js';
+
+// Look: four toon repulsor flames (white-hot core with shock diamonds, cyan, blue rim), a pooled
+// billboard set of nozzle glows + heat-haze sprites (1 draw call), twin palm blasts on the grab
+// and the sonic boom, and two clean cyan speed trails off the boots in flight (1 draw call).
 
 const FLY_HEIGHT = 4.8;             // altitude during horizontal flight
 const ARRIVE_TIME = 0.40;           // swoop in from behind camera
@@ -20,6 +24,14 @@ const MAX_FLY_DURATION = 3.2;       // max flight time to cover the distance
 const DESCEND_TIME = 0.50;          // descent and level out back to track
 const DEPART_TIME = 0.60;           // Iron Man rockets up into the clouds
 const WINDOW_SECONDS = 7;           // skill window from run start
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _c = new THREE.Color();
+const _w = new THREE.Vector3();
+const _w2 = new THREE.Vector3();
+const _ws = new THREE.Vector3();
+const _Z = new THREE.Vector3(0, 0, 1);
 
 function smoothstep(t) {
   const c = Math.max(0, Math.min(1, t));
@@ -40,19 +52,43 @@ void main() {
   gl_Position = projectionMatrix * mv;
 }`;
 const FLAME_FRAG = /* glsl */`
+uniform float uTime;
 varying vec3 vN;
 varying vec3 vV;
 varying float vT;
 void main() {
   float f = abs(dot(normalize(vN), normalize(vV))) * (1.0 - vT * 0.6);
+  // shock diamonds: standing bright knots down the core, shimmering
+  float dia = step(0.72, abs(sin(vT * 15.0 + 0.6 + sin(uTime * 41.0) * 0.25))) * step(vT, 0.8);
+  f += dia * 0.3 * step(0.18, f);
   vec3 col = f > 0.5 ? vec3(1.0) : f > 0.22 ? vec3(0.5, 0.91, 1.0) : vec3(0.18, 0.48, 1.0);
   gl_FragColor = vec4(col, 1.0);
+}`;
+
+// boot speed trails: two crossed quads per boot along the flame axis (local -y), stripes
+// streaming back, fading toward the end
+const TRAIL_VERT = /* glsl */`
+varying vec2 vU;
+void main() {
+  vU = uv;
+  gl_Position = projectionMatrix * viewMatrix * curveWorld(modelMatrix * vec4(position, 1.0));
+}`;
+const TRAIL_FRAG = /* glsl */`
+uniform float uTime;
+uniform float uA;
+varying vec2 vU;
+void main() {
+  float x = abs(vU.x - 0.5) * 2.0;
+  float core = 1.0 - smoothstep(0.15, 1.0, x);
+  float stripe = 0.65 + 0.35 * step(0.5, fract(vU.y * 9.0 - uTime * 14.0));
+  float a = core * (1.0 - vU.y) * (1.0 - vU.y) * stripe * uA;
+  gl_FragColor = vec4(mix(vec3(0.35, 0.85, 1.0), vec3(1.0), core * core) * a, 1.0);
 }`;
 const flameGeo = new THREE.ConeGeometry(1, 1, 12, 1, true).rotateX(Math.PI).translate(0, -0.5, 0); // base at 0, tip at -1
 let flameMat = null;
 
 function createThrusterAssembly() {
-  flameMat = flameMat || new THREE.ShaderMaterial({ vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG, side: THREE.DoubleSide, fog: false });
+  flameMat = flameMat || new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG, side: THREE.DoubleSide, fog: false });
   const group = new THREE.Group();
   const flame = new THREE.Mesh(flameGeo, flameMat);
   flame.frustumCulled = false;
@@ -65,6 +101,7 @@ function createThrusterAssembly() {
       if (!group.visible) return;
       const flick = 1 + Math.sin(time * 60) * 0.08 + Math.sin(time * 37) * 0.06;
       flame.scale.set(0.13 * power, 1.25 * power * flick, 0.13 * power);
+      flameMat.uniforms.uTime.value = time;
     },
   };
 }
@@ -101,6 +138,82 @@ export class RepulsorBoost {
       th.group.position.set(def.x, def.y, def.z);
       this.ironRoot.add(th.group);
       this.thrusters.push(th);
+    }
+
+    // nozzle glows (4) + heat haze (4): one instanced additive billboard set
+    this.glows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+      map: createGlowTexture('#ffffff', '#ffffff', 64), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false,
+    }), 8);
+    this.glows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.glows.frustumCulled = false;
+    this.glows.renderOrder = 13;
+    this.glows.visible = false;
+    for (let i = 0; i < 8; i++) { this.glows.setMatrixAt(i, _m.makeScale(0, 0, 0)); this.glows.setColorAt(i, _c.set(0)); }
+    scene.add(this.glows);
+
+    // boot speed trails (flight only)
+    const P = [], UV = [], I = [];
+    for (const bx of [-0.12, 0.12]) {
+      for (let q = 0; q < 2; q++) {
+        const b = P.length / 3, w = 0.09;
+        const ax = q ? [w, 0, 0] : [0, 0, w];
+        for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+          const sx = (u * 2 - 1);
+          P.push(bx + ax[0] * sx * (1 - v * 0.6), 0.02 - v * 4.2, ax[2] * sx * (1 - v * 0.6));
+          UV.push(u, v);
+        }
+        I.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      }
+    }
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    tg.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+    tg.setIndex(I);
+    this.trailMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uA: { value: 0 } }, vertexShader: TRAIL_VERT, fragmentShader: TRAIL_FRAG,
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    });
+    this.trail = new THREE.Mesh(tg, this.trailMat);
+    this.trail.frustumCulled = false;
+    this.trail.renderOrder = 12;
+    this.trail.visible = false;
+    this.trail.position.y = -0.2; // starts past the boot flames
+    this.ironRoot.add(this.trail);
+    this.trailA = 0;
+  }
+
+  // nozzle glows + heat haze billboards at the four thrusters (world positions, no allocation)
+  _updateGlows(power, time) {
+    const cam = game.cameraRig && game.cameraRig.camera;
+    this.glows.visible = power > 0.01 && !!cam && this.ironRoot.visible;
+    if (!this.glows.visible) return;
+    this.ironRoot.updateMatrixWorld();
+    for (let i = 0; i < 4; i++) {
+      const g = this.thrusters[i].group;
+      _w.set(0, 0, 0).applyMatrix4(g.matrixWorld);
+      const boot = i < 2;
+      const fl = 1 + 0.15 * Math.sin(time * 53 + i * 1.7);
+      const s = (boot ? 0.42 : 0.32) * power * fl;
+      this.glows.setMatrixAt(i, _m.compose(_w, cam.quaternion, _ws.set(s, s, s)));
+      this.glows.setColorAt(i, _c.setRGB(0.55 * power, 0.9 * power, power));
+      // heat haze: a faint wobbling smear a flame-length behind the nozzle
+      _w2.set(0, -1.1 * power, 0).applyMatrix4(g.matrixWorld);
+      const h = (boot ? 0.6 : 0.4) * power * (1 + 0.2 * Math.sin(time * 23 + i * 2.3));
+      _q.setFromAxisAngle(_Z, Math.sin(time * 9 + i) * 0.6).premultiply(cam.quaternion);
+      this.glows.setMatrixAt(4 + i, _m.compose(_w2, _q, _ws.set(h * (1 + 0.15 * Math.sin(time * 31 + i)), h * 0.75, h)));
+      this.glows.setColorAt(4 + i, _c.setRGB(0.05, 0.07, 0.09).multiplyScalar(Math.min(1, power)));
+    }
+    this.glows.instanceMatrix.needsUpdate = true;
+    this.glows.instanceColor.needsUpdate = true;
+  }
+
+  // twin palm blasts: flash + sparks out of both hand thrusters
+  _palmBlast(size) {
+    this.ironRoot.updateMatrixWorld();
+    for (let i = 2; i < 4; i++) {
+      _w.set(0, -0.1, 0).applyMatrix4(this.thrusters[i].group.matrixWorld);
+      burst('glow', _w, { color: 0x9ff3ff, size: 0.3 * size, grow: 1.6 * size, life: 0.22, additive: true });
+      sparkBurst(_w, { n: 6, speed: 6, up: -0.6, colors: [0xffffff, 0x7fe9ff], scroll: false, life: 0.25 });
     }
   }
 
@@ -149,6 +262,7 @@ export class RepulsorBoost {
 
   _setThrusterPower(p, time) {
     for (const th of this.thrusters) th.setPower(p, time);
+    this._updateGlows(p, time);
   }
 
   // repulsor exhaust: short white / cyan streaks off the boots (player frame)
@@ -206,7 +320,8 @@ export class RepulsorBoost {
           // the grab: a blast of smoke off the track, FWOOSH!
           const p = this.player;
           puffBurst({ x: p.x, y: p.floorY + 0.05, z: 0 }, { n: 10, ring: true, radius: 0.6, speed: 4.5, size: 0.75, rise: 0.8, colors: [0xeeeef2, 0xd6d8e0], scroll: false });
-          sticker('fwoosh', new THREE.Vector3(p.x + (p.x > 0.5 ? -1.2 : 1.2), p.y + 2.4, -1.4), { follow: p.root, life: 0.8 });
+          sticker('fwoosh', new THREE.Vector3(p.x > 0.5 ? -1.2 : 1.2, 2.4, -1.4), { follow: p.root, life: 0.8 });
+          this._palmBlast(1);
           kick(0.3);
         }
         break;
@@ -245,6 +360,7 @@ export class RepulsorBoost {
           impactFrame({ at, bg: 0xe8f7ff, dot: 0xbfe6ff, line: 0xc8202f });
           sparkBurst(at, { n: 14, speed: 7, colors: [0xffffff, 0x7fe9ff, 0xffd23a], scroll: false });
           edgeLines(0.85);
+          this._palmBlast(1.6);
           kick(-0.5);
         }
         break;
@@ -275,6 +391,7 @@ export class RepulsorBoost {
 
         // Arc-reactor linear thrusters at full power with subtle reactor pulse
         this._setThrusterPower(1.0, this.elapsed);
+        this._trail(dt, 1);
         this._exhaust(2, 14);
 
         // Continuous subtle rocket rumble
@@ -314,6 +431,7 @@ export class RepulsorBoost {
         this.ironRoot.position.set(px, this.player.y + 0.22, pz + 0.38);
 
         this._setThrusterPower(1.0 - sk * 0.4, this.elapsed);
+        this._trail(dt, 0);
 
         if (k >= 1) {
           this.phase = 'depart';
@@ -369,6 +487,14 @@ export class RepulsorBoost {
     this.ironModel.update(dt);
   }
 
+  // boot speed trails fade in over the flight, out on the descent
+  _trail(dt, target) {
+    this.trailA += (target - this.trailA) * Math.min(1, dt * (target ? 6 : 9));
+    this.trail.visible = this.trailA > 0.02;
+    this.trailMat.uniforms.uA.value = this.trailA;
+    this.trailMat.uniforms.uTime.value += dt;
+  }
+
   update(dt) {
     // nothing needed after player update
   }
@@ -391,5 +517,7 @@ export class RepulsorBoost {
     this.ironRoot.visible = false;
     this.ironRoot.rotation.set(0, 0, 0);
     this._setThrusterPower(0, 0);
+    this.trailA = 0;
+    this.trail.visible = false;
   }
 }

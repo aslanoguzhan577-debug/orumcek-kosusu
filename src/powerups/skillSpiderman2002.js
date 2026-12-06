@@ -3,18 +3,25 @@
 // Gameplay (unchanged): 2 charges (1 per use); 0.30 s anticipation, then a launch (vy 20,
 // gravity x0.58, +18 m/s) over everything, a cushioned landing, hits absorbed all the way.
 // Look (vfxCore.js, all built at load):
-//   * two clean web lines (white core, dark rim — the web.js style) shoot to the buildings on
-//     both sides and splat there; he leans back and stretches like a drawn slingshot;
-//   * release: the lines snap away toward the walls, squash -> stretch, a dust ring at his feet,
-//     thin speed lines at the screen edges, the camera eases back and follows him up so he
-//     never leaves the frame;
-//   * landing: a toon web pattern pops onto the ground, dust ring, THWIP!.
+//   * two web lines (white core, dark rim — the web.js style) shoot to the buildings on both
+//     sides and splat there with a spray of web flecks;
+//   * the draw: he sinks into a loaded slingshot crouch, both fists gripping a line
+//     (models/raimi.js); the lines thin in the middle like stretched rubber and hum as a
+//     standing wave that grows with the tension, his arms tremble, flecks snap off his fists;
+//   * release: the lines whip back to the walls, a double sonic ring, a 2-frame comic panel,
+//     squash -> stretch, a dust ring, a speed tunnel at the screen edges that eases off; the
+//     camera eases back and follows him up so he never leaves the frame;
+//   * flight: the classic comic pose (fist up ahead, arm swept back, knee tucked), two web
+//     strands whipping from his fists in the wind; he braces as he comes down;
+//   * landing: a toon web pattern pops onto the ground, dust ring, ground ring, THWIP!.
+// prefers-reduced-motion: no camera kick or shake, no panel, no edge speed lines.
 
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { emit } from '../events.js';
 import { game } from '../game.js';
-import { VFX_TEXTURES, puffBurst, sticker, edgeLines, kick, sfx, chunkBurst, sparkBurst, triggerCameraShake } from '../vfxCore.js';
+import { VFX_TEXTURES, puffBurst, sticker, edgeLines, kick, sfx, chunkBurst, sparkBurst, spark, burst, groundRing, impactFrame, triggerCameraShake } from '../vfxCore.js';
+import { TrailRibbons, REDUCED_MOTION } from './skillBatman.js';
 
 export const SLINGSHOT_SVG_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
   <path d="M2.5 4.5 L12 14.5 L21.5 4.5" />
@@ -31,7 +38,8 @@ const ANTICIPATION_TIME = 0.30;
 const LAUNCH_VY = 20.0;
 const FLIGHT_GRAVITY_SCALE = 0.58;
 const SHOOT = 0.08;   // web lines reach the walls
-const SNAP = 0.12;    // web lines whip away after the release
+const SNAP = 0.14;    // web lines whip away after the release
+const RINGS = 8;      // height segments of a web line tube (standing wave)
 // measured anticipation + flight + cushioned landing at 60 fps, not the old label's 3 s
 export const SLINGSHOT_BASE_DURATION = 2.6;
 
@@ -74,11 +82,12 @@ function webTexture() {
 }
 
 function getHandPositions(player, leftOut, rightOut) {
-  const hand = player.model?.hand;
+  const hand = player.model?.hand, handL = player.model?.fx?.handL;
   player.root.updateMatrixWorld();
   if (hand && typeof hand.getWorldPosition === 'function') hand.getWorldPosition(rightOut);
   else player.root.localToWorld(rightOut.set(0.38, 0.76, -0.2));
-  // the left hand mirrors the right one around the body's centre line
+  if (handL) { handL.getWorldPosition(leftOut); return; }
+  // no left fist marker: the left hand mirrors the right one around the body's centre line
   leftOut.copy(rightOut);
   leftOut.x = player.root.position.x * 2 - rightOut.x;
 }
@@ -95,15 +104,20 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
 
   // web lines, exactly the web.js look
   const lineR = CONFIG.web.lineRadius;
-  const geo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0);
+  // own tube per mesh: the vertices bend into a standing wave and thin in the middle (bendLine)
+  const tube = () => new THREE.CylinderGeometry(1, 1, 1, 6, RINGS, true).translate(0, 0.5, 0);
+  const tubeBase = tube().attributes.position.array.slice();
   const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
   const rimMat = new THREE.MeshBasicMaterial({ color: 0x1d2433, side: THREE.BackSide, fog: false });
   const lines = [0, 1].map(() => {
     const g = new THREE.Group();
-    const core = new THREE.Mesh(geo, coreMat);
+    const core = new THREE.Mesh(tube(), coreMat);
     core.scale.set(lineR, 1, lineR);
-    const rim = new THREE.Mesh(geo, rimMat);
+    const rim = new THREE.Mesh(tube(), rimMat);
     rim.scale.set(lineR * 1.9, 1, lineR * 1.9);
+    core.geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
+    rim.geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
+    g.userData.tubes = [[core, lineR], [rim, lineR * 1.9]];
     g.add(core, rim);
     g.visible = false;
     g.frustumCulled = core.frustumCulled = rim.frustumCulled = false;
@@ -124,6 +138,30 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
   rootGroup.add(decal);
   let decalT = -1;
 
+  // two web strands whipping from his fists in flight (1 draw call)
+  const strands = new TrailRibbons(actualScene, 2, 14, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, fog: false }), 0.045);
+  strands.whip = 0.2;
+  strands.whipFreq = 17;
+  let edgeA = 0;  // speed-tunnel strength, eases off after the release
+  let splatted = false;
+  let fleck = 0;
+
+  // bend a line: amp (m) standing wave across the line's local x, thin (0..1) pinch in the middle
+  function bendLine(i, amp, ph, thin) {
+    for (const [mesh, r] of lines[i].userData.tubes) {
+      const a = mesh.geometry.attributes.position, arr = a.array;
+      for (let k = 0; k < arr.length; k += 3) {
+        const y = tubeBase[k + 1], s1 = Math.sin(Math.PI * y);
+        const d = amp * (s1 * Math.sin(ph) + 0.35 * Math.sin(2 * Math.PI * y) * Math.sin(ph * 2.3 + 1)) / r;
+        const pinch = 1 - thin * s1;
+        arr[k] = tubeBase[k] * pinch + d;
+        arr[k + 2] = tubeBase[k + 2] * pinch;
+      }
+      a.needsUpdate = true;
+    }
+  }
+
+  function poseFx() { return actualPlayer?.model?.fx; }
   function setLine(i, from, to) {
     _dir.subVectors(to, from);
     const len = _dir.length();
@@ -175,16 +213,24 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
     decal.visible = true;
     decalT = 0;
     puffBurst({ x: p.x, y: p.floorY + 0.05, z: 0 }, { n: 8, ring: true, radius: 0.5, speed: 3.4, size: 0.55, rise: 0.5, scroll: false });
+    groundRing({ x: p.x, y: p.floorY, z: 0 }, { r0: 0.3, r1: 2.8, width: 0.35, life: 0.38, color: 0xdfe8ff, edge: 0xffffff });
+    sparkBurst({ x: p.x, y: p.floorY + 0.2, z: 0 }, { n: 6, speed: 4, up: 0.1, colors: [0xffffff, 0xdfe8ff], life: 0.25, scroll: false });
     sticker('thwip', new THREE.Vector3(p.x + (p.x > 0.5 ? -1.2 : 1.2), p.y + 2.2, -1.3), { life: 0.75 });
-    kick(0.3);
-    triggerCameraShake(actualCameraRig, 0.12, 0.2);
+    if (!REDUCED_MOTION) {
+      kick(0.3);
+      triggerCameraShake(actualCameraRig, 0.12, 0.2);
+    }
     sq.to = 1;
     sq.v = 0.8;
     sq.vel = 0;
   }
 
   function lookOff() {
+    edgeA = 0;
     edgeLines(0);
+    strands.reset();
+    const fx = poseFx();
+    if (fx) fx.mode = 0;
     if (actualCameraRig?.setDolly) actualCameraRig.setDolly(0, 0);
     actualCameraRig?.setTilt?.(false);
   }
@@ -227,6 +273,9 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
       if (sq.model && sq.model !== actualPlayer.model) restoreScale();
       if (!sq.model) { sq.model = actualPlayer.model; sq.base = sq.model.root.scale.y; }
       sq.to = 1.12; // drawn back: stretched tall and thin
+      splatted = false;
+      const fx = poseFx();
+      if (fx) { fx.mode = 1; fx.tension = 0; fx.brace = 0; }
 
       sfx('web', { from: actualPlayer.x, to: 0 });
       emit('slingshotAnticipation', { charges });
@@ -299,6 +348,7 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
         for (let i = 0; i < 2; i++) {
           _from.lerpVectors(_hand[i], _anchor[i], k * k);
           setLine(i, _from, _anchor[i]);
+          bendLine(i, 0.45 * (1 - k), snapT * 120 + i, 0);
           splats[i].scale.setScalar(1.4 * (1 - k));
         }
         if (k >= 1) {
@@ -317,14 +367,27 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
         _anchor[0].set(-8.0, anchorY, -10.0);
         _anchor[1].set(8.0, anchorY, -10.0);
         const shoot = Math.min(1, anticipationTimer / SHOOT);
-        const tension = Math.min(1, anticipationTimer / ANTICIPATION_TIME);
+        const tension = Math.min(1, Math.max(0, (anticipationTimer - SHOOT) / (ANTICIPATION_TIME - SHOOT)));
+        const fx = poseFx();
+        if (fx) fx.tension = tension;
         for (let i = 0; i < 2; i++) {
           _to.lerpVectors(_hand[i], _anchor[i], shoot);
-          _to.y += Math.sin(anticipationTimer * 90 + i * 2) * 0.05 * tension; // humming tension
           setLine(i, _hand[i], _to);
+          // stretched rubber: thinner in the middle, humming faster and wider as he pulls
+          bendLine(i, shoot < 1 ? 0 : 0.03 + 0.09 * tension, anticipationTimer * (70 + 60 * tension) + i * 2, 0.5 * tension);
           splats[i].visible = shoot >= 1;
           splats[i].position.copy(_anchor[i]);
           splats[i].scale.setScalar(1.4 + (shoot >= 1 ? Math.max(0, 0.6 - (anticipationTimer - SHOOT) * 6) : 0));
+        }
+        if (shoot >= 1 && !splatted) { // the web lands on both walls
+          splatted = true;
+          for (let i = 0; i < 2; i++) sparkBurst(_anchor[i], { n: 7, speed: 5, colors: [0xffffff, 0xdfe8ff], life: 0.3, scroll: false });
+        }
+        fleck -= dt;
+        if (tension > 0.4 && fleck <= 0) { // flecks snap off his fists under the strain
+          fleck = 0.05;
+          const h = _hand[Math.random() < 0.5 ? 0 : 1];
+          spark(h.x, h.y, h.z, (Math.random() - 0.5) * 3, 1 + Math.random() * 2, 1 + Math.random() * 2, 0.2, 0.03, 0xffffff, false);
         }
 
         if (anticipationTimer >= ANTICIPATION_TIME) {
@@ -347,16 +410,38 @@ export function createSpiderman2002Skill({ scene, player, obstacles, cameraRig }
           sq.to = 1.14;
           puffBurst({ x: p.x, y: p.floorY + 0.05, z: 0.1 }, { n: 7, ring: true, radius: 0.45, speed: 3.6, size: 0.6, rise: 0.6, scroll: false });
           sparkBurst({ x: p.x, y: p.y + 0.9, z: 0 }, { n: 8, speed: 5, colors: [0xffffff, 0xdfe8ff], scroll: false });
-          kick(-0.5);
-          edgeLines(0.55);
+          // the sonic snap: two rings punch out around him
+          burst('ring', new THREE.Vector3(p.x, p.y + 0.9, -0.2), { color: 0xffffff, size: 0.7, grow: 4.2, life: 0.26 });
+          burst('ring', new THREE.Vector3(p.x, p.y + 0.9, -0.4), { color: 0xc8dcff, size: 0.35, grow: 3.4, life: 0.36 });
+          const fx = poseFx();
+          if (fx) { fx.mode = 2; fx.brace = 0; }
+          strands.reset();
+          if (!REDUCED_MOTION) {
+            impactFrame({ at: new THREE.Vector3(p.x, p.y + 0.9, 0), bg: 0xdfe8ff, dot: 0xa9c0f0, line: 0xc8202f });
+            kick(-0.5);
+            edgeA = 0.9;
+            edgeLines(edgeA);
+            triggerCameraShake(actualCameraRig, 0.14, 0.2);
+          }
           if (actualCameraRig?.setDolly) actualCameraRig.setDolly(2.2, 1);
           actualCameraRig?.setTilt?.(true); // look up with the arc
-          triggerCameraShake(actualCameraRig, 0.14, 0.2);
 
           emit('jump');
           emit('slingshotLaunch', { vy: LAUNCH_VY, speedBoost: game?.speedOverride });
         }
       } else if (phase === 'flight' || phase === 'landing') {
+        const p = actualPlayer;
+        const fx = poseFx();
+        if (fx) fx.brace += ((p.vy < 1 ? 1 : 0) - fx.brace) * Math.min(1, dt * 5);
+        if (edgeA > 0) { // the speed tunnel eases off toward the top of the arc
+          edgeA = Math.max(p.vy > 0 ? 0.45 : 0.2, edgeA - dt * 0.9);
+          edgeLines(edgeA);
+        }
+        const cam = actualCameraRig?.camera;
+        if (cam) {
+          getHandPositions(p, _hand[0], _hand[1]);
+          strands.step(dt, game.state.mode === 'running' && !game.halted ? game.state.speed * dt : 0, _hand, cam.position);
+        }
         if (flightTimer > 3.5 && (actualPlayer.grounded || flightTimer > 4.5)) this.deactivate();
       }
     },
