@@ -155,7 +155,7 @@ const RAIMI_LOOK = {
 };
 
 export function createRaimi() {
-  const m = createSpiderCharacter(RAIMI_LOOK);
+  const m = createSpiderCharacter(RAIMI_LOOK, { acrobat: true });
   m.root.name = 'raimi';
   return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
 }

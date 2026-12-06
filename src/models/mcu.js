@@ -78,7 +78,7 @@ const MCU_LOOK = {
 };
 
 export function createMcuSpidey() {
-  const m = createSpiderCharacter(MCU_LOOK);
+  const m = createSpiderCharacter(MCU_LOOK, { acrobat: true });
   m.root.name = 'mcu';
   return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
 }

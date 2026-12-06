@@ -125,7 +125,7 @@ export const CONFIG = {
 
   // --- Jump, gravity, slide ---
   gravity: 42,             // m/s^2
-  jumpHeight: 1.5,         // apex height of a normal jump
+  jumpHeight: 1.95,        // apex height of a normal jump; stays under the girder top (2.1) and event hitHeight (2.2)
   fastDropSpeed: 28,       // downward speed when "down" is pressed mid-air
   slideAfterDrop: true,    // a fast drop turns into a slide on landing
   jumpBufferHeight: 0.6,   // "up" pressed while falling this close to the floor = jump on landing
@@ -397,7 +397,7 @@ export const CONFIG = {
   // --- Örümcek Yayı (powerups/spring.js): web-spring shoes, a much higher jump ---
   spring: {
     duration: 10,          // seconds
-    jumpScale: 2.2,        // a normal jump reaches this times the usual apex
+    jumpScale: 1.7,        // a normal jump reaches this times the usual apex (~3.3 m, as before the higher jump)
     pickupChance: 0.15,
     pickupMinGap: 400,
     pickupY: 0.15,
@@ -475,7 +475,7 @@ export const CONFIG = {
     endMargin: 1.0,        // s: an event stops this long before its zone ends, whatever the clock says
     pickupClear: 9,        // s: no pickup this long before a zone is due (a flight would skip it)
     rowClear: 120,         // m after a zone before the next row obstacle
-    hitHeight: 2.2,        // feet below this are hit (a normal jump, apex 1.5, does not dodge)
+    hitHeight: 2.2,        // feet below this are hit (a normal jump, apex 1.95, does not dodge)
     laneHalf: 1.0,         // |player.x - laneX| below this = in that lane
     warnEasy: 1.3, warnHard: 0.9, warnEndless: 0.78,   // s of warning: start, difficultyMax, x at k = 1
     restEasy: 0.45, restHard: 0.15, restEndless: 0.6,  // s between a slam and the next warning

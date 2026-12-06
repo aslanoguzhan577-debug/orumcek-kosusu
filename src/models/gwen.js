@@ -179,7 +179,7 @@ function addHood(parts) {
 }
 
 export function createGwen() {
-  const m = createSpiderCharacter(GWEN_LOOK, { build: addHood });
+  const m = createSpiderCharacter(GWEN_LOOK, { build: addHood, acrobat: true });
   m.root.name = 'gwen';
   return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR };
 }

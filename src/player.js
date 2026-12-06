@@ -144,6 +144,8 @@ export class Player {
   jump(height = CONFIG.jumpHeight * jumpScale()) { // Örümcek Yayı raises the default jump only
     if (this.sliding) this._endSlide();
     this.vy = Math.sqrt(2 * CONFIG.gravity * height);
+    // a buffered jump fires on the landing frame, before the model ever saw 'run': restart its jump
+    if (this._modelState === 'jump') { this.model.setState('run'); this._modelState = 'run'; }
     this.grounded = false;
     this._coyote = 0;
     this._jumpQueued = false;

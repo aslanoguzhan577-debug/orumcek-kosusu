@@ -691,7 +691,7 @@ export function createSpiderCharacter(look, extras = {}) {
   // ---------------------------------------------------------------- animation
   const defaults = {
     pelvisX: 0, pelvisY: 0, pelvisZ: 0, pelvisRX: 0, pelvisRY: 0, pelvisRZ: 0,
-    spineRX: 0, spineRY: 0, spineRZ: 0, squash: 1, rootSquash: 1, flip: 0, twist: 0, lift: 0, pivot: 0,
+    spineRX: 0, spineRY: 0, spineRZ: 0, squash: 1, rootSquash: 1, flip: 0, twist: 0, roll: 0, lift: 0, pivot: 0,
     headRX: 0, headRY: 0, headRZ: 0, neckOut: 0, limbOut: 0,
     armLX: 0, armLY: 0, armLZ: -0.2, armRX: 0, armRY: 0, armRZ: 0.2, elbowL: 0.15, elbowR: 0.15,
     legLX: 0, legLZ: -0.06, legRX: 0, legRZ: 0.06, kneeL: 0, kneeR: 0,
@@ -699,15 +699,22 @@ export function createSpiderCharacter(look, extras = {}) {
   };
   const blend = new PoseBlend(defaults, 0.13);
   let state = 'idle';
-  const ctx = { t: 0, st: 0, phase: 0, dt: 0, speed: CONFIG.startSpeed, land: 9, pop: 9 };
+  // move: which jump this is (spider heroes rotate through JUMP_MOVES; others always flip)
+  const ctx = { t: 0, st: 0, phase: 0, dt: 0, speed: CONFIG.startSpeed, land: 9, pop: 9,
+    move: 0, jumps: 0, rollDir: 1, acrobat: !!extras.acrobat };
 
   function setState(name) {
     if (name === state) return;
     const prev = state;
     state = name;
     ctx.st = 0;
+    if (name === 'jump') {
+      ctx.move = ctx.acrobat ? JUMP_MOVES[ctx.jumps++ % JUMP_MOVES.length] : 0;
+      if (ctx.move === 1) ctx.rollDir = -ctx.rollDir; // cartwheels alternate sides
+    }
     // leaving a flip / roll past half a turn: finish it forward instead of unwinding it
     if (blend.out.flip < -Math.PI) blend.out.flip += Math.PI * 2;
+    if (Math.abs(blend.out.roll) > Math.PI) blend.out.roll -= Math.sign(blend.out.roll) * Math.PI * 2;
     let time = 0.13;
     if (name === 'jump') time = 0.06;          // the take-off squash must show at once
     else if (name === 'slide') time = 0.07;    // quick drop
@@ -747,6 +754,16 @@ export function createSpiderCharacter(look, extras = {}) {
       pose.spineRX -= 0.15 * e;
       pose.armLZ -= 0.45 * e;
       pose.armRZ += 0.45 * e;
+      if (ctx.acrobat) { // superhero touch-down: left fingertips to the deck, right arm flung back
+        pose.spineRX -= 0.2 * e;
+        pose.armLX += 0.7 * e;
+        pose.armLZ += 0.25 * e;
+        pose.elbowL -= 0.1 * e;
+        pose.armRX -= 0.6 * e;
+        pose.armRZ += 0.5 * e;
+        pose.kneeL -= 0.35 * e;
+        pose.headRX += 0.25 * e;   // eyes stay on the track
+      }
     }
     if (ctx.pop < POP_T) { // popping up out of the slide: a quick stretch
       const e = Math.sin(Math.PI * ctx.pop / POP_T);
@@ -761,7 +778,7 @@ export function createSpiderCharacter(look, extras = {}) {
     spine.rotation.set(pose.spineRX, pose.spineRY, pose.spineRZ);
     const base = CONFIG.playerHeight / DESIGN_H, rs = pose.rootSquash;
     scaler.scale.set(base / Math.sqrt(rs), base * rs, base / Math.sqrt(rs));
-    spin.rotation.set(pose.flip, pose.twist, 0);
+    spin.rotation.set(pose.flip, pose.twist, pose.roll);
     // a roll turns around the middle of the tucked ball (pivot) and lifts a little (lift)
     spin.position.y = SPIN_Y + pose.pivot + pose.lift;
     spinIn.position.y = -SPIN_Y - pose.pivot;
@@ -813,6 +830,28 @@ const JUMP_TUCK = {
   rootSquash: 0.95, pelvisY: 0.12, legLX: 1.9, legRX: 1.9, kneeL: -2.4, kneeR: -2.4, legLZ: -0.2, legRZ: 0.2,
   spineRX: -0.45, headRX: -0.4, armLX: 1.0, armRX: 1.0, armLZ: -0.35, armRZ: 0.35, elbowL: 2.0, elbowR: 2.0,
 };
+// Spider heroes (extras.acrobat) rotate: 2 spider leap, 0 front flip, 1 cartwheel.
+const JUMP_MOVES = [2, 0, 1];
+// cartwheel star: limbs wide (arms out past the big head so they read from behind)
+const JUMP_STAR = {
+  rootSquash: 1.05, pelvisY: 0.06, spineRX: 0, headRX: 0.15,
+  armLX: 0.1, armRX: 0.1, armLZ: -2.2, armRZ: 2.2, elbowL: 0.15, elbowR: 0.15,
+  legLX: 0.1, legRX: 0.1, legLZ: -0.75, legRZ: 0.75, kneeL: -0.25, kneeR: -0.25,
+};
+// spider leap, built to read from the chase camera: the web arm shoots up past the side of the
+// big head, the other arm swept low and back, right knee up, left leg trailing out to the side
+const JUMP_LEAP = {
+  rootSquash: 1.05, pelvisY: 0.08, spineRX: -0.12, spineRZ: 0.12, headRX: 0.35, headRZ: -0.2,
+  armRX: 0.45, armRZ: 2.35, armRY: 0, elbowR: 0.05, armLX: -0.45, armLZ: -1.05, elbowL: 0.3,
+  legRX: 1.45, kneeR: -1.8, legRZ: 0.3, legLX: -0.5, kneeL: -1.45, legLZ: -0.45,
+};
+// before touch-down: feet under him, knees soft, arms out for balance
+const JUMP_GATHER = {
+  rootSquash: 0.98, pelvisY: 0.04, spineRX: -0.25, headRX: 0.3,
+  armLX: 0.35, armRX: 0.35, armLZ: -1.15, armRZ: 1.15, elbowL: 0.5, elbowR: 0.5,
+  legLX: 0.7, legRX: 0.55, kneeL: -1.1, kneeR: -0.95, legLZ: -0.12, legRZ: 0.12,
+};
+
 // intro roll: tucked into a ball, then crouched
 const ROLL_TUCK = {
   rootSquash: 0.9, pelvisY: -0.06, squash: 0.95, spineRX: -0.5, headRX: -0.5,
@@ -880,7 +919,8 @@ export function keyframes(P, st, keys) {
 // Target pose for each state. Angles in radians. Arms hang down at 0; armZ moves an arm
 // out to its side (left negative, right positive); armX / legX swing forward; knees bend
 // with negative values.
-function spiderPose(state, P, { t, st, phase }) {
+function spiderPose(state, P, ctx) {
+  const { t, st, phase } = ctx;
   const s = Math.sin(phase), c = Math.cos(phase);
   switch (state) {
     case 'run': { // superhero sprint: big lean, fists pumping, high knees, bounding stride
@@ -912,11 +952,26 @@ function spiderPose(state, P, { t, st, phase }) {
       P.elbowR = 1.5 + 0.4 * s;
       break;
     }
-    case 'jump': { // squash -> stretch -> fast tucked front flip -> opens into the 5.png pose
-      keyframes(P, st, [[0, JUMP_SQUASH], [0.05, JUMP_STRETCH], [0.12, JUMP_TUCK], [0.22, JUMP_TUCK], [0.3, jumpPeak(t)]]);
-      if (st > 0.07 && st < 0.29) { // one full forward flip; ends at 0 (= 2 pi) so blending never unwinds it
-        const u = (st - 0.07) / 0.22;
-        P.flip = -Math.PI * 2 * u * u * (3 - 2 * u);
+    case 'jump': { // air time ~0.61 s (apex 1.95 m); every move ends in a pose that can land
+      const move = ctx.move;
+      if (move === 1) { // cartwheel: arms and legs thrown out in a star, one full sideways roll
+        keyframes(P, st, [[0, JUMP_SQUASH], [0.05, JUMP_STRETCH], [0.11, JUMP_STAR], [0.3, JUMP_STAR], [0.42, jumpPeak(t)]]);
+        if (st > 0.08 && st < 0.36) {
+          const u = (st - 0.08) / 0.28;
+          P.roll = ctx.rollDir * Math.PI * 2 * u * u * (3 - 2 * u);
+        }
+      } else if (move === 2) { // spider leap: dives forward reaching with the web hand, legs split
+        keyframes(P, st, [[0, JUMP_SQUASH], [0.06, JUMP_STRETCH], [0.15, JUMP_LEAP], [0.34, JUMP_LEAP], [0.47, JUMP_GATHER]]);
+        const u = Math.min(1, Math.max(0, (st - 0.06) / 0.46));
+        P.flip = -0.3 * Math.sin(Math.PI * u);          // pitch into the dive, level again to land
+        P.roll = -0.28 * Math.sin(Math.PI * u);         // bank away from the web arm, level to land
+        P.armRZ += 0.08 * Math.sin(t * 9) * (u > 0.15 && u < 0.7 ? 1 : 0); // web hand flicks
+      } else { // front flip: squash -> stretch -> fast tuck -> opens into the 5.png pose
+        keyframes(P, st, [[0, JUMP_SQUASH], [0.05, JUMP_STRETCH], [0.12, JUMP_TUCK], [0.26, JUMP_TUCK], [0.36, jumpPeak(t)]]);
+        if (st > 0.07 && st < 0.33) { // one full forward flip; ends at 0 (= 2 pi) so blending never unwinds it
+          const u = (st - 0.07) / 0.26;
+          P.flip = -Math.PI * 2 * u * u * (3 - 2 * u);
+        }
       }
       break;
     }
@@ -1224,7 +1279,7 @@ function spiderPose(state, P, { t, st, phase }) {
 }
 
 export function createSpiderman() {
-  const m = createSpiderCharacter(SPIDER_LOOK);
+  const m = createSpiderCharacter(SPIDER_LOOK, { acrobat: true });
   m.root.name = 'spiderman';
   return { root: m.root, setState: m.setState, update: m.update, setSpeed: m.setSpeed, hand: m.parts.handR, textures: m.textures };
 }

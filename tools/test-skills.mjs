@@ -716,6 +716,10 @@ eq(jumpScale(), CONFIG.spring.jumpScale, 'the spring raises the default jump');
 game.state.springTime = 0;
 eq(jumpScale(), 1, 'and drops it back');
 
+// a normal jump must never clear a girder or an event slam (those are lane-change dodges), nor the slide bar
+ok(CONFIG.jumpHeight <= CONFIG.obstacles.girder.top - 0.1, 'normal jump apex stays 0.1 m under the girder top');
+ok(CONFIG.jumpHeight < CONFIG.events.hitHeight, 'normal jump apex stays under the event hit height');
+ok(CONFIG.jumpHeight + CONFIG.playerHeight > CONFIG.obstacles.high.bottom && CONFIG.jumpHeight < CONFIG.obstacles.high.top, 'a jump still hits the slide bar');
 // ---------- Flaş Fotoğraf (market sarf: koşu başı çarpan takviyesi) ----------
 // a fat wallet: the market block below buys every six power-up upgrade to its maxLevel
 store.set('orumcek_kosusu_save', json({ totalCoins: 5000000, upgrades: { magnet: 0, spiderSense: 0, ironSpider: 0, heroSpecial: 0 }, bankedHeroCharge: 0, jetStarts: 0, flashBoosters: 0 }));
