@@ -26,7 +26,7 @@ export function lightTransitLenses(material) {
   return material;
 }
 
-class Panels {
+export class Panels {
   constructor() {
     this.positions = [];
     this.colors = [];

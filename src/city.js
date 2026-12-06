@@ -400,14 +400,88 @@ function makeBuilding(F, P, anchors, s, type, zA, zB, front, rng, ctx) {
 }
 
 // ---------- street level ----------
+function carPanel(P, points, color, outward) {
+  const a = new THREE.Vector3().fromArray(points[0]);
+  const ab = new THREE.Vector3().fromArray(points[1]).sub(a);
+  const ac = new THREE.Vector3().fromArray(points[2]).sub(a);
+  const reverse = ab.cross(ac).dot(new THREE.Vector3(...outward)) < 0;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(points.flat(), 3));
+  g.setIndex(reverse ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]);
+  g.computeVertexNormals();
+  finishPlain(P, g, color, 0, 0, 0);
+}
+
 function addCar(P, x, z, color) {
-  const y = SY;
-  pBox(P, x, y + 0.5, z, 1.9, 0.62, 4.3, color);
-  pBox(P, x, y + 1.08, z - 0.1, 1.7, 0.55, 2.3, 0x9fd2ea);
-  pBox(P, x, y + 1.4, z - 0.1, 1.72, 0.1, 2.05, color);
-  pBox(P, x, y + 0.28, z + 1.35, 2.05, 0.5, 0.7, 0x23242a);
-  pBox(P, x, y + 0.28, z - 1.35, 2.05, 0.5, 0.7, 0x23242a);
-  if (color === 0xf6c026) pBox(P, x, y + 1.55, z - 0.1, 0.5, 0.18, 0.25, 0xfff2b0);
+  // Reuse the existing colour draw: two palette entries per silhouette, no extra RNG.
+  const taxi = color === 0xf6c026;
+  const pickup = color === 0xf2f2f2 || color === 0x3a9a5b;
+  const roof = pickup ? 1.55 : taxi ? 1.46 : 1.28;
+  const rearRoof = pickup ? -0.18 : taxi ? -0.85 : -0.45;
+  const rearBase = pickup ? -0.18 : taxi ? -1.2 : -1.85;
+  const frontRoof = pickup ? 0.8 : taxi ? 0.65 : 0.4;
+  const frontBase = 1.15;
+  const halfCab = pickup ? 0.84 : 0.8;
+  const profile = [[rearBase, 0.81], [rearRoof, roof], [frontRoof, roof], [frontBase, 0.81]];
+  const glass = 0x345365, tire = 0x23242a;
+  const cut = 0.06 / (roof - 0.81);
+  const backGlassLow = rearBase + (rearRoof - rearBase) * cut;
+  const backGlassHigh = rearRoof + (rearBase - rearRoof) * cut;
+  const frontGlassLow = frontBase + (frontRoof - frontBase) * cut;
+  const frontGlassHigh = frontRoof + (frontBase - frontRoof) * cut;
+  pBox(P, x, SY + 0.5, z, 1.9, 0.62, 4.3, color);
+
+  // A painted four-sided cabin prism gives the taxi, fastback and pickup distinct roofs.
+  for (const side of [-1, 1]) {
+    const sideX = x + side * halfCab;
+    carPanel(P, profile.map(([f, y]) => [sideX, SY + y, z + f]), color, [side, 0, 0]);
+    carPanel(P, [
+      [sideX + side * 0.008, SY + 0.87, z + backGlassLow + 0.04],
+      [sideX + side * 0.008, SY + roof - 0.06, z + backGlassHigh + 0.04],
+      [sideX + side * 0.008, SY + roof - 0.06, z + frontGlassHigh - 0.04],
+      [sideX + side * 0.008, SY + 0.87, z + frontGlassLow - 0.04]
+    ], glass, [side, 0, 0]);
+    // Flat outside tyre faces are enough below the viaduct; no hidden axle boxes.
+    for (const f of [-1.35, 1.35]) {
+      const wheelX = x + side * 1.01;
+      carPanel(P, [
+        [wheelX, SY + 0.03, z + f - 0.35], [wheelX, SY + 0.53, z + f - 0.35],
+        [wheelX, SY + 0.53, z + f + 0.35], [wheelX, SY + 0.03, z + f + 0.35]
+      ], tire, [side, 0, 0]);
+    }
+  }
+  for (let i = 0; i < profile.length; i++) {
+    const [za, ya] = profile[i], [zb, yb] = profile[(i + 1) % profile.length];
+    carPanel(P, [
+      [x - halfCab, SY + ya, z + za], [x + halfCab, SY + ya, z + za],
+      [x + halfCab, SY + yb, z + zb], [x - halfCab, SY + yb, z + zb]
+    ], color, [0, zb - za, ya - yb]);
+  }
+  for (const [base, top, direction] of [[frontGlassLow, frontGlassHigh, 1], [backGlassLow, backGlassHigh, -1]]) {
+    carPanel(P, [
+      [x - halfCab + 0.09, SY + 0.87, z + base + direction * 0.009],
+      [x + halfCab - 0.09, SY + 0.87, z + base + direction * 0.009],
+      [x + halfCab - 0.09, SY + roof - 0.06, z + top + direction * 0.009],
+      [x - halfCab + 0.09, SY + roof - 0.06, z + top + direction * 0.009]
+    ], glass, [0, 0, direction]);
+  }
+  if (taxi) pBox(P, x, SY + roof + 0.12, z - 0.1, 0.5, 0.18, 0.25, 0xfff2b0);
+  if (pickup) {
+    carPanel(P, [[x - 0.8, SY + 0.825, z - 2.05], [x + 0.8, SY + 0.825, z - 2.05],
+      [x + 0.8, SY + 0.825, z - 0.25], [x - 0.8, SY + 0.825, z - 0.25]], 0x33423d, [0, 1, 0]);
+    for (const side of [-1, 1]) {
+      const wall = [
+        [x + side * 0.9, SY + 0.81, z - 2.1], [x + side * 0.9, SY + 1.12, z - 2.1],
+        [x + side * 0.9, SY + 1.12, z - 0.25], [x + side * 0.9, SY + 0.81, z - 0.25]
+      ];
+      carPanel(P, wall, color, [side, 0, 0]);
+      carPanel(P, wall, 0x485b51, [-side, 0, 0]);
+    }
+    const tailgate = [[x - 0.9, SY + 0.81, z - 2.1], [x + 0.9, SY + 0.81, z - 2.1],
+      [x + 0.9, SY + 1.12, z - 2.1], [x - 0.9, SY + 1.12, z - 2.1]];
+    carPanel(P, tailgate, color, [0, 0, -1]);
+    carPanel(P, tailgate, 0x485b51, [0, 0, 1]);
+  }
 }
 
 function addPortalFrame(P, z) {

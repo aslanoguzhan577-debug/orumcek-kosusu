@@ -155,7 +155,7 @@ export function girderOffset(tau, open) {
     : -s * G.amp * Math.cos((2 * Math.PI * (tau - G.lockTime)) / G.period);
 }
 
-const CAR_COLORS = 6;
+const CAR_STYLES = 6; // Keep the original seeded range for saved and daily runs.
 
 function pickWeighted(rng, table) {
   let total = 0;
@@ -548,7 +548,7 @@ export class PatternGenerator {
     if (kind === 'ramp' || kind === 'wagons') {
       desc = { type: 'wagons', lane, d, cars: 1 + Math.floor(rng() * 3), ramp: kind === 'ramp' };
     } else if (kind === 'car') {
-      desc = { type: 'car', lane, d, color: Math.floor(rng() * CAR_COLORS) };
+      desc = { type: 'car', lane, d, color: Math.floor(rng() * CAR_STYLES) };
     } else {
       desc = { type: kind, lane, d };
     }

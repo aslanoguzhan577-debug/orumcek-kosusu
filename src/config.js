@@ -149,27 +149,20 @@ export const CONFIG = {
     fov: 60,               // vertical FOV in landscape
     fovPortrait: 60,       // vertical FOV in tall portrait (narrower = flatter, bigger hero)
     portraitAspect: 0.46,  // aspect at which the portrait values fully apply
-    height: 3.4,           // above the player's floor
-    distance: 6.2,         // behind the player (+Z)
+    height: 8,             // above the player's floor
+    distance: 8,           // behind the player (+Z)
     lookAhead: 7,          // look at a point this far ahead (-Z)
     lookHeight: 0.9,
-    followX: 0.55,         // fraction of player x the camera follows (landscape)
-    followXPortrait: 0.3,  // ... in portrait
-    followBlocked: 0.7,    // ... while a tall obstacle (train, wagon) stands between the
-                           // camera and the player (side lane, train in the middle)
-    blockHeight: 2,        // obstacles at least this tall count
-    blockAhead: 6,         // ... from this far ahead of the player back to the camera
-    blockRate: 4,          // how fast the follow changes (damping rate)
     curveLook: 30,         // curved world: the camera yaws toward the road this far ahead ...
     curveYaw: 0.6,         // ... this much of the way
     curveRoll: 0.03,       // radians the camera banks at full curvature
-    sideMargin: 0.45,      // extra metres kept visible beyond the outer lane centre ...
+    sideMargin: 1.2,       // extra metres kept visible beyond the outer lane centre ...
     fitAhead: 4,           // ... this far ahead of the player (where obstacles come from)
-    playerMargin: 0.6,     // the player in an outer lane: this much beyond his lane centre
+    playerMargin: 1.1,     // the player in an outer lane: this much beyond his lane centre
                            // stays visible at his own depth
     maxScale: 2.2,         // max factor the offsets may grow to fit a narrow screen
     minScale: 0.9,         // ... and may shrink to on a wide one (bigger hero in landscape)
-    dampX: 8,              // follow speed (higher = snappier)
+    maxShake: 0.05,        // vertical-only impact shake keeps the centre lane stable
     dampY: 5,
     jumpFollow: 0.25,      // how much of a jump the camera follows
     zipLookUp: 2.2,        // web zip: look this much higher (G9)

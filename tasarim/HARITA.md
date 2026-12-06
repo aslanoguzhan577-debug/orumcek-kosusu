@@ -25,7 +25,8 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `src/player.js` | lanes, jump, gravity, slide, hitbox, model state | 39 class; 107-119 actions; 214-300 update |
 | `src/world.js` | endless track segments, shared track material, fence measurements and recycle callbacks | 24 `laneX`; 40-41 fence outer face/top; 100 class; 110 `trackMaterial`; 134 `onRecycle`; 150 `update`; 202 blob shadow |
 | `src/obstacles.js` | obstacle/coin/pickup system, shared hit object and source-aware event hits | 126 class; 149-160 hooks (154-157 cause-aware fallback); 183 reset reads daily course.seed (including0) before initial generation, otherwise existing fixedSeed/randomSeed; 264 pickups; 307-310 `eventHit(x,source)`; 411 floor; 437 collide; 457-460 pit-only surf/drop exemption; 488-506 shared hit/absorb/stumble/crash; 528 draw |
-| `src/obstacle-art.js` | Shared instancing and merged ink hulls for obstacles, coins and rows. Parked carriages show their flat vestibule, approaching trains show the streamlined cab. | `ShapeBuilder`, `InstancedKind`, `createObstacleArt` |
+| `src/obstacle-art.js` | Shared instancing for obstacles, coins and rows. Three car models share 24 slots. Parked carriages show their flat vestibule, approaching trains show the streamlined cab. | `ShapeBuilder`, `InstancedKind`, `createObstacleArt` |
+| `src/car-profile.js`, `src/car-art.js` | The taxi, fastback coupé and service pickup have separate longitudinal profiles. The renderer and standing/collision geometry use the same dimensions, including the pickup bed and taxi light. | `carModelFor`, `carShape`, `buildCarArt` |
 | `src/transit-art.js` | Hudson line rolling stock, truss bridge ramp, striped work barricade and overhead clearance board. The game and `tasarim/proto/hudson-hatti.html` share the geometry. | `buildTransitShape(kind)` |
 | `src/event-logic.js` | pure event row/timing/reward maths | 8 rAt; 9 floorW; 11 warnAt; 12 restAt; 13 doubleChance; 16 nextRow with optional pooled output; 35 nearestSafe; 44 rewardFor |
 | `src/patterns.js` | pure seeded track generator | 56 createRng; 73-140 speed/difficulty/ramp/length; 97 rampAt (13); 141 descLanes; 149 girderOffset; 172 reactionAt; 179 class; 188 reset(seed,course)/daily/serial; 214 `_admit` no-trap guard (13) + 245 `_guardScan`; 270 block (ramp knobs, `_zig` zigzag plan, refused-side fallback); 449 row; 474 placeRow; 503 eventZone; 521 `_train`; monotonic serial, no extra RNG draw |
@@ -38,7 +39,7 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `src/event-art.js` | load-time lane warnings, four outlined tendrils and eight pooled bombs/rings/columns; exact M4-M6 recipes | 8 createLaneWarnings; 57 controls; 76 createTendrils; 137 createBombs; 164 createBombMarkers; 187 createBombColumns |
 | `src/chaser.js` | Venom chase/hunt and source-preserving catch | 149 stumble: spare/absorb before cause; 173 seal; 174 installed closer bypasses old catch/lunge/caught entirely; 237 update guard; legacy finalizer only without closer for earlier callers/tests |
 | `src/intro.js` | start-of-run clip and its camera | 28 class; 37-47 phases; 67 `begin`; 80-134 update/emit |
-| `src/camera.js` | cached menu/armor bounds and chase rig ownership | 30 MenuView and51 cached local mesh union; 150 CameraRig; 153 owner=run; 177 initializes dolly interpolation endpoints for exact restore; 181-278 every public pose writer guards close ownership. Closer captures all numeric/boolean rig fields and four vectors |
+| `src/camera.js` | cached menu/armor bounds, raised centre-lane run camera and shot ownership | 30 MenuView and51 cached local mesh union; 150 CameraRig; 153 owner=run; 177 initializes dolly interpolation endpoints for exact restore; 181-278 every public pose writer guards close ownership. Closer captures all numeric/boolean rig fields and four vectors |
 | `src/input.js` | keyboard/swipe/tap/double-tap to actions | 19-29 `KEYMAP`; 37 `createInput`; 121-133 listeners |
 | `src/curve.js` | curved-world material patch and seeded daily bend state | 49-71 shader patch; 93 daily plan uses speedAt(plan start); 125 curve; 129 explicit reset(course), seed xor0x85ebca6b, normal Math.random; 137 update; 168 offsetAt; game.js:363 resets before world/systems |
 | `src/xray.js` | player silhouette through obstacles | 35 `createXray`; 14 render order |
@@ -597,7 +598,7 @@ Power-ups without a `SOUNDS` entry (bugle, spring, swing, decoy, wall, tracer, f
 | Debug city | `?gun=<metres>` rounds to a 20 m city-only shift; score, generator and world distance stay unchanged |
 | Lighting | hemisphere + one directional sun, no shadow maps (`lights.js:1-2, 7-15`) |
 | Curved world | every material's shader patched (48-70); bend samples 36 × 6 m (24-26); `curve.update` 126; `curve.offsetAt` 157 |
-| Camera | chase follow/portrait fit/shot blend plus cached menu hero framing (src/camera.js:24,30,150); main owns view selection (src/main.js:221) |
+| Camera | fixed centre lane, elevated view, portrait fit and shot blend plus cached menu hero framing (src/camera.js:24,30,150); main owns view selection (src/main.js:221) |
 | X-ray | shared shader, `GreaterDepth`, player render group 10 (`xray.js:6-14, 35-69`) |
 | Resolution | adaptive steps `[2,1.5,1.25,1]` (`config.js:115-134`); algorithm `quality.js:9-49` |
 | Warm-up | fonts before city paint (`main.js:181`); all chunk/facade/dress/portal geometries and board shader instances, sky and all explicit city textures, every life geometry and preallocated bird/weather/spark instanceColor (`warmup.js:13`, `city-life.js:31`) |
@@ -614,7 +615,7 @@ Power-ups without a `SOUNDS` entry (bugle, spring, swing, decoy, wall, tracer, f
 | vfx stickers | keys `smash,krak,bam,bzzt,zzap,whoom,thwip,gong,yay,boing,kapow,bwoom,fwoosh,slak,boom,haha` (86-103); M8 uses existing three sticker slots |
 | Ghost/shatter | `ghostLayer` 797, `ghostMaterial` 850, `shatterObstacle` 884, compatibility camera/light helpers 906-935 |
 | `pickup-art.js` | icon switch 811-840; builders: web 247, iron 251, sense 959, magnet 994, bugle 1121, spring 1156, swing 1238, decoy 1788, wall 1821, tracer 1854; props: dummy 1914, drone 1946, wall panel 1978, ribbon 2006 |
-| `obstacle-art.js` | one InstancedMesh per obstacle kind plus its merged ink hull; coins and obstacle rims both draw. ShapeBuilder40; createObstacleArt474; original capacities24/24/24/24/64/16/256; row caps3/3/3/3/3/3/3/6/3 |
+| `obstacle-art.js` | one InstancedMesh per model. Cars carry ink in their body mesh and share a total cap of 24. Trains, barriers and coins have separate merged ink hulls. Row caps 3/3/3/3/3/3/3/6/3 |
 | Obstacle art API | `begin/add(kind,x,y,z,colorIndex)/addRow(type,z,len,open,tau)/addPatch(z,len)/addCoin/end(time)` 504-552; gap/patch z scale, gate CONFIG smoothstep, girder high pivot + static pads/arrows; all built at load and included in warm-up's scene traversal |
 | `toon.js` | 3-step gradient 20-29, soft vinyl ramp 34-49, `toonMaterial` 58, outline shell 119-171, canvas texture 176, lathe/sphere grids 220-271, `flatPicture` 277, `smoothLathe` 349, `facePatch` 373, `roundCube`/`boxify` 414-438, `TubeShape` 477, `PoseBlend` 561 |
 | `heroKit.js` | merged sculpted extras with hidden swatch UVs 1-7, `attach` 89, `rangeToggle` 117, `headPoint`/`headRing` 143-168 |

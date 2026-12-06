@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { CONFIG } from '../src/config.js';
 import { createObstacleArt } from '../src/obstacle-art.js';
+import { CAR_CAPACITY, CAR_SECTIONS, carModelFor, carShape } from '../src/car-profile.js';
 
 const O = CONFIG.obstacles;
 const art = createObstacleArt(new THREE.Scene());
@@ -71,6 +72,61 @@ for (const x of [-.70, -.35, 0, .35, .70]) {
 }
 assert.ok(!seesBarrier('low', 0, .25), 'daylight between the two barrier supports');
 
+// Sample the top faces with back-face culling enabled, exactly as the runner sees them.
+const models = Object.keys(CAR_SECTIONS);
+const counts = [];
+for (const [style, model] of models.entries()) {
+  art.begin();
+  art.add('car', 0, 0, 0, style);
+  art.end(0);
+  const kind = art.kinds[model];
+  assert.equal(kind.mesh.material, art.obstacleMaterial);
+  assert.equal(kind.outline, null);
+  assert.equal(kind.mesh.count, 1);
+  const geometry = kind.mesh.geometry;
+  geometry.computeBoundingBox();
+  const {min, max} = geometry.boundingBox;
+  assert.ok(Math.abs(max.x - O.car.width / 2) < .001 && Math.abs(min.x + O.car.width / 2) < .001);
+  assert.ok(Math.abs(min.y) < .001 && max.y <= O.car.height + .001);
+  assert.ok(min.z >= -O.car.length - .015 && max.z <= .015, 'bumper detailing fits the obstacle');
+  const normals = geometry.attributes.normal;
+  for (let i = 0; i < normals.count; i += 3) {
+    assert.ok(new THREE.Vector3().fromBufferAttribute(normals, i).lengthSq() > .99, model + ' degenerate triangle');
+  }
+  counts.push(geometry.attributes.position.count / 3);
+  const {parts} = carShape(model);
+  const probes = [[0, .32], [.38, 1.1]];
+  for (let f = .012; f < O.car.length; f += .017) probes.push([0, f]);
+  if (model === 'pickupTruck') probes.push([-.70, .50], [.70, .50]);
+  for (const [x, f] of probes) {
+    ray.set(new THREE.Vector3(x, 3, -f), new THREE.Vector3(0, -1, 0));
+    const [hit] = ray.intersectObject(kind.mesh);
+    const top = Math.max(...parts.filter(p => p.f0 <= f && f <= p.f1 && p.x0 <= x && x <= p.x1).map(p => p.y1));
+    assert.ok(hit && Math.abs(hit.point.y - top) < .044, model + ' roof/collision disagree at ' + [x, f]);
+  }
+}
+assert.equal(carModelFor(undefined), 'taxi');
+assert.deepEqual([0,1,2,3,4,5].map(carModelFor), [...models, ...models]);
+for (const styles of [[0,1,2], [2]]) {
+  art.begin();
+  for (let i = 0; i < CAR_CAPACITY + 4; i++) art.add('car', i, 0, -i, styles[i % styles.length]);
+  art.end(0);
+  for (const [style, name] of models.entries()) {
+    const mesh = art.kinds[name].mesh;
+    const indices = Array.from({length: CAR_CAPACITY}, (_, i) => i).filter(i => styles[i % styles.length] === style);
+    assert.equal(mesh.count, indices.length);
+    assert.equal(mesh.visible, indices.length > 0);
+    for (const [index, position] of indices.entries()) {
+      mesh.getMatrixAt(index, m);
+      assert.equal(m.elements[12], position);
+      assert.equal(Math.abs(m.elements[14]), position);
+    }
+  }
+}
+// Original car: two boxes and two ink hulls, plus fifteen detail boxes, at 12 triangles each.
+const oldCarTriangles = (2 + 2 + 15) * 12;
+extraAtCapacity += Math.max(0, Math.max(...counts) - oldCarTriangles) * CAR_CAPACITY;
+console.log('Car profiles, upward surfaces, open bed, six seeded IDs and shared 24-car capacity passed:', counts);
 const preHudsonWorst = 204922; // Full stage-15 bound including death art, tools/test-skills.mjs.
 const bound = preHudsonWorst + extraAtCapacity;
 assert.ok(bound <= CONFIG.city.budget.triangles, 'worst-case full instance pools exceed the city budget');

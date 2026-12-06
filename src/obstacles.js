@@ -27,6 +27,7 @@ import { emit } from './events.js';
 import { game, deathCauseForHit } from './game.js';
 import { laneX } from './world.js';
 import { PatternGenerator, randomSeed, descLanes } from './patterns.js';
+import { carModelFor, carShape } from './car-profile.js';
 import { createObstacleArt } from './obstacle-art.js';
 
 const O = CONFIG.obstacles;
@@ -66,19 +67,6 @@ function girderShape() {
   return { parts: [{ x0: -w, x1: w, y0: g.bottom, y1: g.top, f0: 0, f1: g.depth }], visuals: [] };
 }
 
-function carShape() {
-  const c = O.car;
-  const w = c.width / 2;
-  return {
-    parts: [
-      { x0: -w, x1: w, y0: 0, y1: c.hoodHeight, f0: 0, f1: c.hood },
-      { x0: -w, x1: w, y0: 0, y1: c.height, f0: c.hood, f1: c.length - c.trunk },
-      { x0: -w, x1: w, y0: 0, y1: c.hoodHeight, f0: c.length - c.trunk, f1: c.length },
-    ],
-    visuals: [{ art: 'car', f: 0 }],
-  };
-}
-
 function wagonsShape(cars, ramp) {
   const w = O.wagon.width / 2;
   const parts = [];
@@ -100,12 +88,13 @@ function wagonsShape(cars, ramp) {
 // Shapes are shared between obstacles of the same kind (built once, never per frame).
 const shapeCache = new Map();
 function getShape(desc) {
-  const key = desc.type + '|' + (desc.cars || 0) + '|' + (desc.ramp ? 1 : 0) + '|' + (desc.type === 'gap' ? desc.len : 0);
+  const variant = desc.type === 'car' ? carModelFor(desc.color) : desc.type;
+  const key = variant + '|' + (desc.cars || 0) + '|' + (desc.ramp ? 1 : 0) + '|' + (desc.type === 'gap' ? desc.len : 0);
   let shape = shapeCache.get(key);
   if (!shape) {
     if (desc.type === 'low') shape = lowShape();
     else if (desc.type === 'high') shape = highShape();
-    else if (desc.type === 'car') shape = carShape();
+    else if (desc.type === 'car') shape = carShape(variant);
     else if (desc.type === 'gap') shape = gapShape(desc.len);
     else if (desc.type === 'gate') shape = gateShape();
     else if (desc.type === 'girder') shape = girderShape();

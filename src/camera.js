@@ -1,7 +1,6 @@
 // camera.js — chase camera: behind (+Z) and above the player, looking a little ahead.
-// Follows the player's lane x and floor height with damping. On resize it pulls back just
-// enough that all lanes fit a little ahead of the player in portrait (and moves a bit
-// closer on wide screens), so the hero stays as big as the lanes allow.
+// Stays over the centre lane and follows floor height with damping. On resize it pulls
+// back enough to keep all three lanes and the outer-lane hero in the portrait frame.
 // rig.shake(strength, seconds) gives a small decaying shake (for G11 effects).
 // rig.setTilt(on) lifts the view a little (G9 web zip).
 // rig.kick(m) punches the view m metres toward the hero (negative: away), springing back;
@@ -10,12 +9,10 @@
 // rig.setShot(position, lookAt) blends to a fixed shot (G8 catch cam); rig.clearShot()
 // blends back. snap() drops both instantly (run start / menu).
 // Curved world (curve.js): the view yaws toward the road ahead and banks a little.
-// A tall obstacle between the camera and a side-lane player raises the lateral follow.
 
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { curve } from './curve.js';
-import { game } from './game.js';
 
 const lerp = THREE.MathUtils.lerp;
 const clamp = THREE.MathUtils.clamp;
@@ -154,8 +151,6 @@ export class CameraRig {
     this.x = 0;
     this.refY = 0;          // damped floor/jump height the camera rides on
     this.scale = 1;         // offset multiplier from the portrait fit
-    this.follow = CONFIG.camera.followX;
-    this.block = 0;         // 0..1, eases toward followBlocked
     this._shakeTime = 0;
     this._shakeDuration = 0;
     this._shakeStrength = 0;
@@ -224,16 +219,12 @@ export class CameraRig {
     cam.aspect = aspect;
     cam.fov = lerp(c.fov, c.fovPortrait, t);
     cam.updateProjectionMatrix();
-    this.follow = lerp(c.followX, c.followXPortrait, t);
 
-    // Fit: with the player in an outer lane, the opposite outer lane must be visible
-    // fitAhead metres in front of the player (where the next obstacles come from), and
-    // the player himself must stay on screen at his own depth. Grow the offsets until
-    // both fit.
+    // Fit the full track ahead and the hero in either outer lane from the fixed centre.
     const tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * aspect;
     const outer = ((CONFIG.laneCount - 1) / 2) * CONFIG.laneWidth;
-    const needLanes = outer * (1 + this.follow) + c.sideMargin;
-    const needPlayer = outer * (1 - this.follow) + c.playerMargin;
+    const needLanes = outer + c.sideMargin;
+    const needPlayer = outer + c.playerMargin;
     const depthAt = (s, z) => {
       const camY = c.height * s;
       const camZ = c.distance * s;
@@ -255,8 +246,7 @@ export class CameraRig {
   // Jump straight to the target (run start).
   snap(player) {
     if (this.owner === 'close') return;
-    this.block = 0;
-    this.x = player.x * this.follow;
+    this.x = 0;
     this.refY = player.floorY;
     this.tilt = 0;
     this._tiltOn = false;
@@ -269,7 +259,7 @@ export class CameraRig {
 
   shake(strength = 0.15, seconds = 0.3) {
     if (this.owner === 'close') return;
-    this._shakeStrength = Math.max(this._shakeStrength, strength);
+    this._shakeStrength = Math.min(CONFIG.camera.maxShake, Math.max(this._shakeStrength, strength));
     this._shakeDuration = Math.max(seconds, 0.01);
     this._shakeTime = this._shakeDuration;
   }
@@ -277,10 +267,8 @@ export class CameraRig {
   update(dt, player) {
     if (this.owner === 'close') return;
     const c = CONFIG.camera;
-    const kx = 1 - Math.exp(-c.dampX * dt);
     const ky = 1 - Math.exp(-c.dampY * dt);
-    this.block += ((this._blocked(player) ? 1 : 0) - this.block) * (1 - Math.exp(-c.blockRate * dt));
-    this.x += (player.x * lerp(this.follow, Math.max(this.follow, c.followBlocked), this.block) - this.x) * kx;
+    this.x = 0;
     const kd = 1 - Math.exp(-4 * dt);
     if (this._dollyDuration) {
       this._dollyTime = Math.min(this._dollyDuration, this._dollyTime + dt);
@@ -303,36 +291,22 @@ export class CameraRig {
     if (this._shakeTime > 0) {
       this._shakeTime -= dt;
       const k = Math.max(0, this._shakeTime / this._shakeDuration) * this._shakeStrength;
-      this.camera.position.x += (Math.random() * 2 - 1) * k;
       this.camera.position.y += (Math.random() * 2 - 1) * k;
       if (this._shakeTime <= 0) this._shakeStrength = 0;
     }
   }
 
-  // a train / wagon in a lane between the camera and the player (he is in a side lane)
-  _blocked(player) {
-    const c = CONFIG.camera;
-    const ob = game.obstacles;
-    if (!ob || player.floorY > 1 || Math.abs(player.x) < 0.5) return false;
-    const camZ = this.camera.position.z;
-    for (const o of ob.active) {
-      if (Math.abs(o.x) > Math.abs(player.x) - 0.5) continue; // not between camera and player
-      if (o.z < -c.blockAhead || o.z - o.length > camZ) continue;
-      for (const p of o.parts) if (p.y1 >= c.blockHeight) return true;
-    }
-    return false;
-  }
-
   _place() {
     const c = CONFIG.camera;
     const s = this.scale;
-    this._pos.set(this.x, this.refY + c.height * s, c.distance * s);
-    this._look.set(this.x, this.refY + c.lookHeight + this.tilt * c.zipLookUp, -c.lookAhead);
+    this._pos.set(0, this.refY + c.height * s, c.distance * s);
+    this._look.set(0, this.refY + c.lookHeight + this.tilt * c.zipLookUp, -c.lookAhead);
     // yaw toward the bent road ahead (the bend fades out by itself in the catch cam)
     const camZ = this._pos.z;
     this._look.x += curve.offsetAt(-c.curveLook) * c.curveYaw * (c.lookAhead + camZ) / (c.curveLook + camZ);
     const back = this.dolly - this._kick;
     if (back) this._pos.addScaledVector(_d.subVectors(this._pos, this._look).normalize(), back);
+    this._pos.x = 0; // Dolly and impact kick stay over the track centre even on a bend.
     this._pos.y += this.raise;
     if (this.shotBlend > 0.001) {
       this._pos.lerp(this._shotPos, this.shotBlend);

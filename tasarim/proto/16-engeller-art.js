@@ -113,10 +113,13 @@ function high(P, sign) {
   return s.build();
 }
 
-// ---- LANE CHANGE: car details (body stays the instance-tinted game box). Mirrors, door seams, hubs, plate.
-function carDetail(P) {
+// ---- LANE CHANGE: the old box-car look, now one complete geometry per production vehicle kind.
+function car(P, color) {
   const O = CONFIG.obstacles.car, s = new Shape(), cabinLen = O.length - O.hood - O.trunk;
   const glass = 0x27384f, cabinH = O.height - O.hoodHeight, cy = O.hoodHeight + cabinH / 2;
+  const bodyBottom = 0.25;
+  s.box(O.width, O.hoodHeight - bodyBottom, O.length, 0, (O.hoodHeight + bodyBottom) / 2, -O.length / 2, color);
+  s.box(O.width - 0.16, cabinH, cabinLen, 0, cy, -(O.hood + cabinLen / 2), color);
   for (const sx of [-1, 1]) for (const f of [0.65, O.length - 0.65]) {
     s.box(0.26, 0.42, 0.62, sx * (O.width / 2 - 0.08), 0.21, -f, 0x1b1b1f, { hull: false });
     s.box(0.04, 0.2, 0.3, sx * (O.width / 2 + 0.06), 0.21, -f, P.bolt, { hull: false });   // hub
@@ -134,7 +137,18 @@ function carDetail(P) {
   s.box(0.34, 0.1, 0.03, 0, 0.42, 0.07, 0xf2efe4, { hull: false });                                       // plate
   s.box(O.width + 0.04, 0.14, 0.12, 0, 0.3, 0.0, 0x9aa1ad, { hull: false });
   s.box(O.width + 0.04, 0.14, 0.12, 0, 0.3, -O.length, 0x9aa1ad, { hull: false });
-  return s.build();
+  const built = s.build();
+  built.geometry.deleteAttribute('uv');
+  const shell = colorize(built.outline, INK), pos = shell.getAttribute('position');
+  // Reversed ink faces retain the old back-face outline inside one FrontSide mesh.
+  for (let i = 0; i < pos.count; i += 3) for (let axis = 0; axis < 3; axis++) {
+    const a = (i + 1) * 3 + axis, b = (i + 2) * 3 + axis, value = pos.array[a];
+    pos.array[a] = pos.array[b]; pos.array[b] = value;
+  }
+  shell.computeVertexNormals();
+  const geometry = mergeGeometries([built.geometry, shell]);
+  built.geometry.dispose(); shell.dispose();
+  return { geometry, outline: null };
 }
 
 // ---- RAMP onto the wagons: steel deck, side kerbs, yellow/black nose (the wedge itself is the game's).
@@ -256,11 +270,12 @@ function girderBeam(P, sign) {
 }
 
 // Every kind the kit swaps, by the game's kind name. Kinds not listed (gapHole, gapPatch, girderJib,
-// girderPad, girderGo, carBody, wagon, coin) keep the game's geometry: flat, far or the trains' stage.
+// girderPad, girderGo, wagon, coin) keep the game's geometry: flat, far or the trains' stage.
 export function buildAll(opts) {
   const P = STYLES[opts.style] || STYLES.A, sg = opts.sign || 'A';
   return {
-    low: low(P, sg), high: high(P, sg), carDetail: carDetail(P), ramp: ramp(P),
+    low: low(P, sg), high: high(P, sg),
+    taxi: car(P, 0xffc933), coupe: car(P, 0x3b7de0), pickupTruck: car(P, 0xe0453a), ramp: ramp(P),
     gapEnds: gapEnds(P, sg), gateFrame: gateFrame(P, sg), gateShutter: gateShutter(P, sg), girderBeam: girderBeam(P, sg),
   };
 }

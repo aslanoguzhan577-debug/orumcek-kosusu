@@ -12,13 +12,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from './config.js';
 import { toonMaterial } from './models/toon.js';
 import { buildTransitShape, lightTransitLenses } from './transit-art.js';
+import { buildCarArt } from './car-art.js';
+import { carModelFor, CAR_CAPACITY } from './car-profile.js';
 import { laneX } from './world.js';
 import { girderOffset } from './patterns.js';
 
 const OUTLINE_T = 0.045;
 const OUTLINE_COLOR = 0x15171c;
-
-export const CAR_COLORS = [0xffc933, 0xe8463a, 0x3fb6e8, 0x9a62e0, 0x4cc76a, 0xff8a3d];
 
 const _color = new THREE.Color();
 
@@ -72,48 +72,6 @@ class ShapeBuilder {
     for (const g of this.hulls) g.dispose();
     return { geometry, outline };
   }
-}
-
-// Car body: white so the instance colour tints it. Details are a separate mesh (not tinted).
-function buildCarBody() {
-  const O = CONFIG.obstacles.car;
-  const s = new ShapeBuilder();
-  const bodyBottom = 0.25;
-  s.box(O.width, O.hoodHeight - bodyBottom, O.length, 0, (O.hoodHeight + bodyBottom) / 2, -O.length / 2, 0xffffff);
-  const cabinLen = O.length - O.hood - O.trunk;
-  s.box(O.width - 0.16, O.height - O.hoodHeight, cabinLen, 0, (O.height + O.hoodHeight) / 2, -(O.hood + cabinLen / 2), 0xffffff);
-  return s.build();
-}
-
-function buildCarDetail() {
-  const O = CONFIG.obstacles.car;
-  const s = new ShapeBuilder();
-  const cabinLen = O.length - O.hood - O.trunk;
-  const glass = 0x27384f;
-  const cabinH = O.height - O.hoodHeight;
-  const cy = O.hoodHeight + cabinH / 2;
-  // wheels
-  for (const sx of [-1, 1]) {
-    for (const f of [0.65, O.length - 0.65]) {
-      s.box(0.26, 0.42, 0.62, sx * (O.width / 2 - 0.08), 0.21, -f, 0x1b1b1f, { hull: false });
-    }
-  }
-  // windscreen (front, toward the player) and rear window
-  s.box(O.width - 0.3, cabinH - 0.1, 0.04, 0, cy, -O.hood + 0.01, glass, { hull: false });
-  s.box(O.width - 0.3, cabinH - 0.1, 0.04, 0, cy, -(O.hood + cabinLen) - 0.01, glass, { hull: false });
-  // side windows
-  for (const sx of [-1, 1]) {
-    s.box(0.04, cabinH - 0.12, cabinLen - 0.3, sx * ((O.width - 0.16) / 2 + 0.01), cy, -(O.hood + cabinLen / 2), glass, { hull: false });
-  }
-  // headlights, grille, bumpers, tail lights
-  for (const sx of [-1, 1]) {
-    s.box(0.32, 0.16, 0.05, sx * 0.52, 0.6, 0.02, 0xfff3b0, { hull: false });
-    s.box(0.3, 0.14, 0.05, sx * 0.52, 0.6, -O.length - 0.02, 0xd8242c, { hull: false });
-  }
-  s.box(0.5, 0.12, 0.05, 0, 0.6, 0.02, 0x2a2c33, { hull: false });
-  s.box(O.width + 0.04, 0.14, 0.12, 0, 0.3, 0.0, 0x9aa1ad, { hull: false });
-  s.box(O.width + 0.04, 0.14, 0.12, 0, 0.3, -O.length, 0x9aa1ad, { hull: false });
-  return s.build();
 }
 
 const INK = 0x15171c, STEEL = 0x3a3d45, YEL = 0xffc93c, BLK = 0x22242a;
@@ -264,16 +222,13 @@ function buildCoin() {
 // ---------- instanced kinds ----------
 
 class InstancedKind {
-  constructor(scene, shape, material, outlineMaterial, capacity, withColor = false) {
+  constructor(scene, shape, material, outlineMaterial, capacity) {
     this.capacity = capacity;
     this.n = 0;
     this.mesh = new THREE.InstancedMesh(shape.geometry, material, capacity);
     this.mesh.frustumCulled = false; // instances move every frame; bounds would go stale
     this.mesh.count = 0;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    if (withColor) {
-      for (let i = 0; i < capacity; i++) this.mesh.setColorAt(i, _color.setHex(0xffffff));
-    }
     scene.add(this.mesh);
     this.outline = null;
     if (shape.outline) {
@@ -283,20 +238,15 @@ class InstancedKind {
       this.outline.count = 0;
       scene.add(this.outline);
     }
-    this._colorChanged = false;
   }
 
   begin() {
     this.n = 0;
   }
 
-  add(matrix, color) {
+  add(matrix) {
     if (this.n >= this.capacity) return;
     this.mesh.setMatrixAt(this.n, matrix);
-    if (color !== undefined && this.mesh.instanceColor) {
-      this.mesh.setColorAt(this.n, color);
-      this._colorChanged = true;
-    }
     this.n++;
   }
 
@@ -305,10 +255,6 @@ class InstancedKind {
     this.mesh.count = n;
     this.mesh.visible = n > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
-    if (this._colorChanged) {
-      this.mesh.instanceColor.needsUpdate = true;
-      this._colorChanged = false;
-    }
     if (this.outline) {
       this.outline.count = n;
       this.outline.visible = n > 0;
@@ -325,8 +271,9 @@ export function createObstacleArt(scene) {
   const kinds = {
     low: new InstancedKind(scene, buildTransitShape('low'), material, outlineMaterial, 24),
     high: new InstancedKind(scene, buildTransitShape('high'), material, outlineMaterial, 24),
-    carBody: new InstancedKind(scene, buildCarBody(), material, outlineMaterial, 24, true),
-    carDetail: new InstancedKind(scene, buildCarDetail(), material, null, 24),
+    taxi: new InstancedKind(scene, buildCarArt('taxi'), material, null, CAR_CAPACITY),
+    coupe: new InstancedKind(scene, buildCarArt('coupe'), material, null, CAR_CAPACITY),
+    pickupTruck: new InstancedKind(scene, buildCarArt('pickupTruck'), material, null, CAR_CAPACITY),
     wagon: new InstancedKind(scene, buildTransitShape('wagon'), material, outlineMaterial, 64),
     ramp: new InstancedKind(scene, buildTransitShape('ramp'), material, outlineMaterial, 16),
     coin: new InstancedKind(scene, buildCoin(), coinMaterial, coinOutline, 256),
@@ -340,7 +287,7 @@ export function createObstacleArt(scene) {
     girderPad: new InstancedKind(scene, buildGirderPad(), material, outlineMaterial, 6),
     girderGo: new InstancedKind(scene, buildGirderGo(), material, outlineMaterial, 3),
   };
-  const carColors = CAR_COLORS.map((hex) => new THREE.Color(hex));
+  let carCount = 0; // Shared across the three silhouettes, as in the original 24-car pool.
   const m = new THREE.Matrix4();
   const spin = new THREE.Matrix4();
 
@@ -375,6 +322,7 @@ export function createObstacleArt(scene) {
     },
 
     begin() {
+      carCount = 0;
       for (const k in kinds) kinds[k].begin();
     },
 
@@ -387,8 +335,9 @@ export function createObstacleArt(scene) {
         m.makeTranslation(x, y, z);
       }
       if (kind === 'car') {
-        kinds.carBody.add(m, carColors[colorIndex % carColors.length]);
-        kinds.carDetail.add(m);
+        if (carCount >= CAR_CAPACITY) return;
+        kinds[carModelFor(colorIndex)].add(m);
+        carCount++;
       } else {
         kinds[kind].add(m);
       }

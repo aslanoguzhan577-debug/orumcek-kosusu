@@ -2,7 +2,9 @@
 // prototype (no browser, no server). It does not claim layout, GPU or iPhone results.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import * as THREE from 'three';
+import { game } from '../../src/game.js';
+import * as kitRuntime from './16-engeller-kit.js';
 import { CONFIG } from '../../src/config.js';
 import { buildAll, STYLES, SIGNS } from './16-engeller-art.js';
 
@@ -55,7 +57,51 @@ for (const b of html.matchAll(/<button[^>]*>([^<]*)</g)) assert(b[1].trim().leng
 assert.doesNotMatch(kit + art, /new THREE\.(Mesh|InstancedMesh|Texture|DataTexture|CanvasTexture)\(|Material\(/, 'no mesh, material or texture added');
 for (const k of ['low', 'high', 'car', 'ramp', 'gap', 'gate', 'girder']) assert.match(html, new RegExp(`data-show="${k}"`), `showcase button ${k}`);
 
-// 4 the game is untouched by this stage (read-only git query)
-const dirty = execFileSync('git', ['status', '--porcelain', '--', 'src', 'index.html', 'tools'], { cwd: new URL('../../', import.meta.url) }).toString().trim();
-assert.equal(dirty, '', 'game files unchanged: ' + dirty);
-console.log(`OK 16-engeller: ${combos} style x sign builds, worst ${worstTris} triangles per set (one of each kind incl. outlines), slide gap clear, storage guard, 1 fetch, +0 meshes/materials/textures, game files unchanged. Browser/iPhone NOT measured here.`);
+// 4 the legacy prototype swaps complete cars into the three production vehicle meshes.
+const CAR_KINDS = ['taxi', 'coupe', 'pickupTruck'];
+const SWAPPED = [...OUTLINED, ...CAR_KINDS];
+const originals = new Map(), kinds = {}, draws = [];
+let originalDisposals = 0;
+for (const key of SWAPPED) {
+  const g = new THREE.BoxGeometry().toNonIndexed();
+  g.addEventListener('dispose', () => originalDisposals++);
+  const o = OUTLINED.includes(key) ? new THREE.BoxGeometry().toNonIndexed() : null;
+  if (o) o.addEventListener('dispose', () => originalDisposals++);
+  originals.set(key, {g, o});
+  kinds[key] = {mesh: {geometry: g}, outline: o ? {geometry: o} : null};
+}
+game.obstacles = {art: {
+  kinds, begin() {}, end() {}, add: (...args) => draws.push(args), addRow() {}
+}};
+game.city = {dayCycle: {update() {}}};
+game.update = () => {};
+kitRuntime.install();
+const carTriangles = {};
+for (const style of ['A', 'B', 'C']) {
+  kitRuntime.setOpt('style', style);
+  for (const key of CAR_KINDS) {
+    const geo = kinds[key].mesh.geometry;
+    assert.notEqual(geo, originals.get(key).g, key + ' legacy replacement');
+    assert.equal(kinds[key].outline, null, key + ' no additional outline mesh');
+    geo.computeBoundingBox();
+    assert(geo.boundingBox.max.y >= O.car.height, key + ' includes complete cabin');
+    assert(geo.boundingBox.min.z <= -O.car.length, key + ' includes complete body');
+    carTriangles[key] = geo.attributes.position.count / 3;
+  }
+  let disposed = 0;
+  for (const key of SWAPPED) {
+    kinds[key].mesh.geometry.addEventListener('dispose', () => disposed++);
+    if (kinds[key].outline) kinds[key].outline.geometry.addEventListener('dispose', () => disposed++);
+  }
+  kitRuntime.setOpt('style', 'OYUN');
+  for (const key of SWAPPED) {
+    assert.equal(kinds[key].mesh.geometry, originals.get(key).g, key + ' restores exact game geometry');
+    if (kinds[key].outline) assert.equal(kinds[key].outline.geometry, originals.get(key).o);
+  }
+  assert.equal(disposed, SWAPPED.length + OUTLINED.length, 'replacements disposed on OYUN');
+}
+assert.equal(originalDisposals, 0, 'original game geometry never disposed');
+kitRuntime.setShow('car');
+assert.equal(draws.at(-1)[0], 'car', 'legacy showroom uses production car dispatcher');
+assert.doesNotMatch(kit + art, /carBody|carDetail/, 'retired vehicle kinds removed');
+console.log(`OK 16-engeller: ${combos} style x sign builds, worst ${worstTris} triangles per set, complete legacy cars ${JSON.stringify(carTriangles)}, three-kind swap + exact OYUN restore, slide gap clear, storage guard, +0 meshes/materials/textures. Browser/iPhone NOT measured here.`);

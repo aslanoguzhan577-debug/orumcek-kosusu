@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/config.js';
+import { CAR_CAPACITY, carModelFor } from '../src/car-profile.js';
 import { PatternGenerator, createRng, speedAt, descLength, descLanes, girderOffset } from '../src/patterns.js';
 import { floorW, warnAt, restAt, doubleChance, nextRow, nearestSafe, rewardFor } from '../src/event-logic.js';
 import { districtAt, districtInfo, segCentre, phaseAt, discAt, tunnelAt, cityAt, mixHex, loopMetre, loopOf, dayPhaseAt, dressFor, districtEvent, createAnnouncer, ANCHOR_COUNTS, lanternLift, flockAt, cityHash, loopFlavor, weatherAt, celebrationKind } from '../src/city-logic.js';
@@ -2223,6 +2224,14 @@ for (const [district, material] of Object.entries(sharedFacade.facades)) {
     translate() { return this; } scale() { return this; }
     dispose() {}
     computeBoundingSphere() { this.boundsReady = true; }
+    computeVertexNormals() {
+      const geometry = new REAL_THREE.BufferGeometry();
+      const positions = this.attributes.position;
+      geometry.setAttribute('position', new REAL_THREE.BufferAttribute(positions.array, positions.itemSize));
+      if (this.index) geometry.setIndex(this.index);
+      geometry.computeVertexNormals();
+      this.setAttribute('normal', new PieceAttribute(geometry.getAttribute('normal').array, 3));
+    }
     deleteAttribute(k) { delete this.attributes[k]; } setAttribute(k, a) { this.attributes[k] = a; }
     getAttribute(k) { return this.attributes[k]; }
     setIndex(idx) { this.index = idx; this.triangles = idx.length / 3; }
@@ -2276,7 +2285,7 @@ for (const [district, material] of Object.entries(sharedFacade.facades)) {
   const pieces = buildPieces();
   const chunkContext = { CONFIG, TRACK: { deckBottom: -0.98 }, mergeGeometries: pieceContext.mergeGeometries,
     TYPES: cityTex.TYPES, SHAPE: cityTex.SHAPE, PALETTES: cityTex.PALETTES, chooseType: cityTex.chooseType, choosePalette: cityTex.choosePalette, hexToInt: cityTex.hexToInt,
-    THREE: { ...pieceContext.THREE, MathUtils: { ...pieceContext.THREE.MathUtils, lerp: (a, b, t) => a + (b - a) * t },
+    THREE: { ...pieceContext.THREE, Vector3: REAL_THREE.Vector3, MathUtils: { ...pieceContext.THREE.MathUtils, lerp: (a, b, t) => a + (b - a) * t },
       Color: class {
         constructor() { this.r = this.g = this.b = 0; }
         setHex() { return this; } multiplyScalar() { return this; } getHex() { return 0; }
@@ -2929,8 +2938,8 @@ const recipeArt = runInNewContext(
   {
     CONFIG, laneX, girderOffset, ShapeBuilder: RecipeShape, InstancedKind: RecipeKind,
     THREE: { Matrix4: RecipeMatrix, MeshBasicMaterial: class {} },
-    toonMaterial: () => ({}), OUTLINE_COLOR: 0x15171c, CAR_COLORS: [],
-    lightTransitLenses: m => m, buildTransitShape: emptyShape, buildCarBody: emptyShape, buildCarDetail: emptyShape, buildCoin: emptyShape,
+    toonMaterial: () => ({}), OUTLINE_COLOR: 0x15171c, CAR_CAPACITY, carModelFor,
+    lightTransitLenses: m => m, buildTransitShape: emptyShape, buildCarArt: emptyShape, buildCoin: emptyShape,
   },
 );
 const recipeExpected = {
@@ -2940,7 +2949,7 @@ const recipeExpected = {
 };
 for (const [name, kind] of Object.entries(recipeArt.kinds)) {
   if (name !== 'coin') eq(kind.material, recipeArt.obstacleMaterial, `R7: ${name} uses the existing shared body material`);
-  if (name !== 'coin' && name !== 'carDetail') eq(kind.outlineMaterial, recipeArt.rims[0].m, `D4: ${name} keeps the shared outline pass`);
+  if (!['coin','taxi','coupe','pickupTruck'].includes(name)) eq(kind.outlineMaterial, recipeArt.rims[0].m, `D4: ${name} keeps the shared outline pass`);
 }
 ok(recipeArt.obstacleMaterial !== recipeArt.coinMaterial, 'R7: obstacle emission never changes the coin material');
 for (const [name, [boxes, hulls, capacity]] of Object.entries(recipeExpected)) {

@@ -20,12 +20,14 @@
 // in at least two lanes.
 
 import { CONFIG } from '../src/config.js';
+import { CAR_SECTIONS, carModelFor, carShape } from '../src/car-profile.js';
 import { PatternGenerator, speedAt, difficultyAt, endlessK, descLanes, girderOffset, descLength, trainSpawnD, rampAt } from '../src/patterns.js';
 import { districtAt, ROW_HOME } from '../src/city-logic.js';
 import { dailySeed, planDailyRows } from '../src/daily-course.js';
 import { floorW } from '../src/event-logic.js';
 import { createTrapScan, descCells, CELL } from '../src/escape.js';
 
+const carProfiles = new Map(Object.keys(CAR_SECTIONS).map(model => [model, carShape(model).parts]));
 const P = CONFIG.patterns;
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -181,12 +183,17 @@ function checkSeed(seed, withMargin) {
     // At 20 FPS collision still tests the previous frame's tail position.
     const sweptTail = s.type === 'gap' ? speedAt(s.d + s.len) * CONFIG.dtCap : 0;
     mark(s.lane, s.d - hd, s.d + s.len + hd + sweptTail, kind);
-    // solid profile for the coin test
+    const car = s.type === 'car' && carProfiles.get(carModelFor(s.color));
+    // Solid height within each cell, including the raised taxi sign or pickup bed.
     for (let i = cell(s.d); i <= cell(s.d + s.len); i++) {
       const f = Math.min(s.len, (i + 1) * STEP - s.d); // far end of the cell (highest on a ramp)
       let top = 0;
       if (s.type === 'low') top = O.low.height;
-      else if (s.type === 'car') top = f < O.car.hood || f > O.car.length - O.car.trunk ? O.car.hoodHeight : O.car.height;
+      else if (car) {
+        for (const p of car) {
+          if (p.x0 <= 0 && p.x1 >= 0 && p.f0 <= f && p.f1 >= i * STEP - s.d) top = Math.max(top, p.y1);
+        }
+      }
       else if (s.type === 'high' || s.type === 'gate') highCell[s.lane][i] = s.type === 'gate' ? 2 : 1;
       else if (s.type === 'gap') top = 0;
       else if (s.type === 'girder') top = O.girder.top;

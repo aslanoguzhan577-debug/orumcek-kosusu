@@ -36,7 +36,15 @@ export function apply() {
 }
 export function restoreOriginal() {      // "OYUN" look: the game's own geometry, for side-by-side
   const ks = kinds();
-  for (const k in K.orig) { ks[k].mesh.geometry = K.orig[k].g; if (ks[k].outline) ks[k].outline.geometry = K.orig[k].o; }
+  for (const k in K.orig) {
+    const kind = ks[k], original = K.orig[k];
+    if (kind.mesh.geometry !== original.g) kind.mesh.geometry.dispose();
+    kind.mesh.geometry = original.g;
+    if (kind.outline) {
+      if (kind.outline.geometry !== original.o) kind.outline.geometry.dispose();
+      kind.outline.geometry = original.o;
+    }
+  }
 }
 
 // one obstacle, middle lane, ~10 m ahead; rows (gap/gate/girder) a little further so the whole row fits
@@ -54,7 +62,7 @@ export function install() {
   if (K.installed) return K;
   const ks = kinds();
   K.orig = {};
-  for (const k of ['low', 'high', 'carDetail', 'ramp', 'gapEnds', 'gateFrame', 'gateShutter', 'girderBeam']) K.orig[k] = { g: ks[k].mesh.geometry, o: ks[k].outline?.geometry };
+  for (const k of ['low', 'high', 'taxi', 'coupe', 'pickupTruck', 'ramp', 'gapEnds', 'gateFrame', 'gateShutter', 'girderBeam']) K.orig[k] = { g: ks[k].mesh.geometry, o: ks[k].outline?.geometry };
   const update = game.update.bind(game);
   game.update = (dt) => { if (!K.frozen) update(dt); else if (K.show) drawShow(); };
   for (const e of ['start', 'menu', 'gameover']) events.addEventListener(e, () => setTimeout(() => game.city?.dayCycle.update(PHASES[K.phase]), 0));
