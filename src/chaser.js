@@ -7,6 +7,7 @@
 //   catch  rushing in after a crash or a 2nd stumble (world is halted, catch cam blends in)
 //   lunge  grabbing, catch cam on his face for CONFIG.chaser.lungeTime s
 //   caught emits 'caught' (fx ink splash), game over after CONFIG.chaser.afterCaught s
+//   bait   powerups/decoy.js drives him with clipPose() while he bites the web doll
 // Catch cam: a front three-quarter shot from beside and ahead of the player, looking
 // back at Venom's face (his face is on his -Z side). Pausing freezes it; snap() on
 // restart / menu removes it.
@@ -235,6 +236,7 @@ export class Chaser {
 
   update(dt) {
     if (game.deathCloser && game.state.runClosing) return;
+    if (this.mode === 'bait') return; // powerups/decoy.js poses him (clipPose) while he bites the doll
     const near = this._nearGap();
     let target = C.farGap;
 

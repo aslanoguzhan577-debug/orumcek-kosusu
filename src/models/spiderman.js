@@ -867,6 +867,17 @@ const ROLL_CROUCH = {
   legLX: 1.0, legRX: 0.7, kneeL: -1.6, kneeR: -1.3, legLZ: -0.2, legRZ: 0.2,
   armLX: 0.7, armRX: 0.5, armLZ: -0.6, armRZ: 0.6, elbowL: 0.8, elbowR: 0.8,
 };
+// Ağ Kuklası bait: sitting on the deck (hips down to the floor) and the run-ready pose it pops up to
+const DAZED_SIT = {
+  rootSquash: 1, pelvisY: -0.31, pelvisRX: 0.1, squash: 1, spineRX: 0.22, spineRY: 0, headRY: 0,
+  legLX: 1.45, legRX: 1.3, kneeL: -0.12, kneeR: -0.35, legLZ: -0.24, legRZ: 0.26,
+  armLX: -0.6, armRX: -0.6, armLZ: -0.5, armRZ: 0.5, armLY: 0, armRY: 0, elbowL: 0.05, elbowR: 0.05,
+};
+const DAZED_STAND = {
+  rootSquash: 1, pelvisY: 0, pelvisRX: -0.15, squash: 1, spineRX: -0.2, headRX: 0.1, headRZ: 0,
+  legLX: 0.25, legRX: -0.2, kneeL: -0.4, kneeR: -0.3, legLZ: -0.08, legRZ: 0.08,
+  armLX: 0.4, armRX: -0.4, armLZ: -0.6, armRZ: 0.6, elbowL: 0.9, elbowR: 0.9,
+};
 // 5.png: arms up and out with bent elbows, knees tucked to the belly, crouched in the air
 const _peak = {};
 function jumpPeak(t) {
@@ -1298,6 +1309,21 @@ function spiderPose(state, P, ctx) {
       P.kneeR = -0.5;
       P.legLZ = -0.14;
       P.legRZ = 0.14;
+      break;
+    }
+    case 'dazed': { // Ağ Kuklası bait: sat down hard, legs out, palms on the deck, head lolling round
+      const bump = Math.exp(-st * 9) * Math.sin(st * 30);
+      const w = t * 5.5;
+      Object.assign(P, DAZED_SIT);
+      P.rootSquash = 1 - 0.1 * bump;
+      P.headRZ = 0.5 * Math.sin(w);
+      P.headRX = 0.25 + 0.3 * Math.cos(w);
+      P.spineRZ = 0.08 * Math.sin(w + 0.6);
+      break;
+    }
+    case 'dazedUp': { // shakes it off: up through a crouch, the head shaking "no no no"
+      keyframes(P, st, [[0, DAZED_SIT], [0.16, ROLL_CROUCH], [0.34, DAZED_STAND]]);
+      P.headRY = Math.sin(st * 40) * 0.6 * Math.max(0, 1 - st / 0.34);
       break;
     }
     case 'idle':

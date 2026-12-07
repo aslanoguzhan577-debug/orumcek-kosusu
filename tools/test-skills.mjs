@@ -1165,29 +1165,41 @@ pl.reset();
 decoy.start();
 eq(game.state.decoyTime, DG.duration, 'collecting fills the countdown');
 eq(decoy.spare, 1, 'exactly one stumble is forgiven');
-eq(decoy.dummy.root.visible, true, 'the doll is left on the track');
+eq(decoy.cocoon.root.visible, true, 'the cocoon is made and towed behind him');
 eq(venomDrops, 1, 'Venom turns to it and falls back');
 eq(decoyLog.join(','), 'on,lure', 'decoyOn and decoyLure announced');
 
+// 19: a plain stumble is the chaser's again; the cocoon waits for the hit that would END the run
 game.state.decoyTime = 5;
 dcObs.hooks.onSideStumble({});
-eq(toldVenom, 0, 'the forgiven stumble never reaches the chaser');
-eq(decoy.spare, 0, 'one stumble only');
+eq(toldVenom, 1, 'a plain stumble reaches the chaser (19: the cocoon saves the run-ending hit instead)');
+eq(decoy.spare, 1, 'and the bait is still ready');
+eq(game.state.decoyTime, 5, 'the countdown goes on');
+dcObs.active = []; dcObs.remove = () => {};
+eq(dcObs.hooks.onFrontHit({ kind: 'front', obstacle: null }), true, '19: a front crash is forgiven by the bait');
+eq(decoy.spare, 0, 'one bait only');
 eq(game.state.decoyTime, 0, 'the power is spent with it');
-eq(decoyLog.join(','), 'on,lure,use,off', 'the forgiven stumble announces decoyUse + decoyOff');
-dcObs.hooks.onSideStumble({});
-eq(toldVenom, 1, 'the next stumble is the chaser\'s own business again');
-let fell = 0;
-while (decoy.dummy.root.visible && fell < 200) { decoy.beforePlayer(DT); fell++; }
-ok(decoy.dummy.lean.rotation.x < -0.5, `the used doll topples over (${decoy.dummy.lean.rotation.x.toFixed(2)})`);
-eq(decoy.dummy.root.visible, false, 'and goes out of sight');
+eq(decoyLog.join(','), 'on,lure,use', 'the forgiven crash announces decoyUse');
+let baitFrames = 0;
+while ((decoy.bait || decoy._ramp >= 0) && baitFrames < 600) { decoy.update(DT); baitFrames++; }
+eq(decoyLog.join(','), 'on,lure,use,off', 'and decoyOff when the run goes on');
+eq(game.halted, false, 'the world moves again');
+eq(game.speedOverride, null, 'the speed is handed back');
+eq(dcObs.hooks.onFrontHit({ kind: 'front', obstacle: null }), false, 'the next crash is a crash again');
 
 pl.reset();
 decoy.start();
-const zStart = decoy.dummy.root.position.z;
-for (let i = 0; i < 30; i++) decoy.beforePlayer(DT);
-ok(decoy.dummy.root.position.z > zStart, 'the doll is left behind: it scrolls toward the camera');
-ok(decoy.dummy.root.position.z <= DG.behind, 'and is hidden as soon as it is far enough back');
+for (let i = 0; i < 60; i++) decoy.update(DT);
+game.state.decoyTime = DT / 2;
+decoy.update(DT);
+const zStart = decoy.cocoon.root.position.z;
+let fell = 0;
+for (let i = 0; i < 30; i++) { decoy.update(DT); fell++; }
+ok(decoy.cocoon.root.position.z > zStart, 'when the time is up the cocoon is left behind: it scrolls toward the camera');
+ok(decoy.cocoon.tilt.rotation.x < -0.5, `and topples over (${decoy.cocoon.tilt.rotation.x.toFixed(2)})`);
+while (decoy.cocoon.root.visible && fell < 400) { decoy.update(DT); fell++; }
+eq(decoy.cocoon.root.visible, false, 'and goes out of sight');
+ok(decoy.cocoon.root.position.z <= DG.behind, 'as soon as it is far enough back');
 decoy.reset();
 
 fakeChaser.isNear = false;
@@ -3659,9 +3671,11 @@ Object.assign(game, rowSaved);
   const pit = h.ob._addObstacle({ type: 'gap', lane: 1, len: 4 }, 2, 0);
   pit.dz = 0.1; h.player.lastY = 0.4; h.player.y = 0;
   h.ob._collide(); finish('gap');
-  reset(); chaser.mode = 'near'; decoy.spare = 1;
+  // 19: the doll forgives the catching hit through the absorbCatch chain (reset() above clears hooks)
+  reset(); chaser.mode = 'near'; decoy.active = true; decoy.spare = 1;
+  chaser.hooks.absorbCatch = () => decoy._bait(null);
   h.ob.eventHit(0, 'goblin');
-  eq(decoy.spare, 0, '11.4/1: real doll wrapper consumes its spare');
+  eq(decoy.spare, 0, '11.4/1: real doll consumes its bait on the catching hit');
   eq(game.state.deathCause, null, '11.4/1: doll forgiveness never reaches catch');
   reset(); h.ob.hooks.onFrontHit = () => true;
   h.ob._hit('front', { type: 'train' });

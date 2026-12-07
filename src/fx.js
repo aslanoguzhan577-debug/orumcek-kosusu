@@ -527,6 +527,7 @@ const WORDS = {
   gong:  { t: 'GONG!',  burst: '#38d5ff', fill: '#0e3a9c' },
   manset: { t: 'x2 MANŞET!', paper: true, fill: '#12161f' },
   plus1: { t: '+1', burst: '#16e0c6', fill: '#ffffff' },
+  ham:   { t: 'HAM!',   burst: '#ffffff', fill: '#1b1622' },  // 19 Ağ Kuklası: Venom bites the cocoon
   // 14 near-miss style (near-miss.js): calm blue/cream, no flashing colours
   fiuu:  { t: 'FİUU!',  burst: null,      fill: '#ffffff', stroke: '#1a3cb0' },
   kil:   { t: 'KIL PAYI!', burst: '#fdf7e6', fill: '#1a3cb0' },
@@ -1482,7 +1483,7 @@ export function initFx(game) {
   // (scroll = false). One per spawn; the pool is the normal system (ink outline).
   const headY = () => {
     const pl = player();
-    return pl.y + (pl.sliding ? CONFIG.slideHeight * 0.6 : CONFIG.playerHeight * 0.78);
+    return pl.y + (pl.sliding ? CONFIG.slideHeight * 0.6 : CONFIG.playerHeight * 0.78) - (game.decoy?.dazed ? 0.3 : 0);
   };
   function squiggle(rMin, rMax, size, life, a, outward, cy0) {
     const pl = player();
@@ -1731,14 +1732,49 @@ export function initFx(game) {
     shake(0.09, 0.2);
   });
 
-  // the forgiven stumble: the doll has taken the hit, its silk bursts off and it topples
+  // 19 the bait: he sits down dazed (stars circle his head), the road in front of him goes up in silk
   on('decoyUse', (d) => {
+    const pl = player(), fy = floorY();
+    puffBurst(pl.x, fy + 0.1, 0.1, Math.round(8 * rm), dustCol, 2.6, 0.9, 0.45, 1.0, 0.45);
+    sparkBurst(glow, pl.x, pl.y + 0.9, -0.3, Math.round(8 * rm), [0xffd23a, 0xffffff], 4, 0.34, 0.35);
+    showText('gum', pl.x, pl.y + 1.9, -0.2, 0.34, 0.36, true); // gone before the camera cuts round
+    for (const q of d.positions || []) cocoon(q.x, Math.max(fy, q.y - 0.6), q.z, 1.6);
+    const life = num(d.dazed, 2);
+    for (let k = 0; k < 3; k++) {
+      const m = dizzy[k] = marks.stamp(MARK.star, pl.x, pl.y + 1, 0, 0.32, 0.32, life);
+      m.r = 1; m.g = 0.88; m.b = 0.29; m.delay = k * 0.04;
+    }
+    dizzyUntil = simTime + life;
+    shake(0.08, 0.2);
+  });
+
+  // Venom sinks his teeth into the cocoon: HAM!, a burst of silk
+  on('decoyBite', (d) => {
+    const p = posOf(d, 1.2);
+    cocoon(p.x, p.y - 0.5, p.z, 0.9);
+    sparkBurst(glow, p.x, p.y + 0.2, p.z - 0.3, Math.round(10 * rm), [SILK, SILK_EDGE, 0xe0262c], 4.5, 0.4, 0.4);
+    showText('ham', p.x + num(d.side, 1) * 0.8, p.y + 2.1, p.z - 0.4, 0.22, 0.75, false); // above and outside his head
+    shake(0.05, 0.16);
+  });
+
+  // ...it is only silk: the cocoon goes flat with a sigh of fluff
+  on('decoyFake', (d) => {
+    const p = posOf(d, 1.3);
+    puffBurst(p.x, p.y - 1.0, p.z - 0.3, Math.round(6 * rm), SILK_EDGE, 1.6, 0.8, 0.35, 0.8, 0.5);
+  });
+
+  // the camera cuts to / from the front shot: a calm ink-blue comic panel behind him for 3 frames
+  // (reduced motion: the plain cut only)
+  on('decoyCut', (d) => {
+    if (d.calm || reduceMotion) return;
+    impactFrame({ bg: 0x2a3f66, dot: 0x3d5687, line: INK, frames: 3, ms: 60 });
+  });
+
+  // shot out: Venom and the chewed cocoon go up in a cloud of silk
+  on('decoyPoof', (d) => {
     const p = posOf(d, 0.9);
-    cocoon(p.x, floorY() + 0.4, p.z, 1);
-    chunks(p.x, p.y + 0.9, p.z, 7, 3.2, 2.4, 1.4);
-    showText('pat', p.x, p.y + 1.7, p.z, 0.26, 0.62, true);
-    flash('white', 0.2, 180);
-    shake(0.06, 0.18);
+    cocoon(p.x, p.y - 0.6, p.z, 1.8);
+    puffBurst(p.x, p.y, p.z, Math.round(8 * rm), 0x1b1622, 2.2, 1.1, 0.5, 1.2, 0.4);
   });
 
   on('wallOn', (d) => {

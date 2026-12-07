@@ -527,6 +527,10 @@ const SOUNDS = {
   tap() { closerSound(() => tone({ type: 'sine', f: 300, to: 160, dur: 0.08, vol: 0.08 })); },
   fall() { closerSound(() => tone({ type: 'sine', f: 400, to: 100, dur: 0.24, vol: 0.08 })); },
   ding() { closerSound(() => SOUNDS.land(), 0.5); }, // the bombLand/land recipe at half gain
+  // 19 Ağ Kuklası bait: a cartoon bonk as he sits down, the chomp, and a sad two-note "womp womp"
+  decoyUse() { tone({ type: 'sine', f: 520, to: 180, dur: 0.18, vol: 0.18 }); noise({ dur: 0.08, vol: 0.12, filter: 'lowpass', f1: 900, f2: 200 }); },
+  decoyBite() { noise({ dur: 0.07, vol: 0.4, attack: 0.002, filter: 'lowpass', f1: 3200, f2: 300 }); tone({ type: 'sine', f: 140, to: 40, dur: 0.1, vol: 0.4, attack: 0.002 }); },
+  decoyFake() { tone({ type: 'square', f: 330, to: 300, dur: 0.18, vol: 0.06, filter: 'lowpass', f1: 1200 }); tone({ type: 'square', f: 262, to: 220, dur: 0.32, vol: 0.06, at: 0.22, filter: 'lowpass', f1: 1200 }); },
   // ---- 11.4 last page ----
   lastPagePanel() { tone({ type: 'triangle', f: 660, to: 520, dur: 0.05, vol: 0.06 }); },
   burp() { tone({ type: 'sine', f: 95, to: 60, dur: 0.14, vol: 0.10 }); }, // R6

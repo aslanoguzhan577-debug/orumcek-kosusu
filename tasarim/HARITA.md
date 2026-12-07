@@ -86,7 +86,7 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
 | `src/powerups/bugle.js` | x2 score front page | 41-71 on/off |
 | `src/powerups/spring.js` | high-jump shoes | 42-72 on/off |
 | `src/powerups/swing.js` | 8 s web swinging + coin ribbon | 33 class; 50-58 register; 82 start; 108 place |
-| `src/powerups/decoy.js` | one forgiven stumble and lure | 85-102 events |
+| `src/powerups/decoy.js` | 19: towed web cocoon; the first run-ending hit (front crash, gap, Venom's catching stumble) becomes a scripted bait | 76-82 hook chains (onFrontHit, absorbCatch); 134 `_bait`; 235 `_baitStep` beats; 301 `_poseVenom`; 327 `_moveCocoon`; 426 `drawInk` |
 | `src/powerups/wall.js` | wall run | 107-136 on/off |
 | `src/powerups/tracer.js` | drone traces open lane, temp multiplier | 80-148 events |
 | `src/powerups/flash.js` | start-of-run flash score boost consumable | 48 `flashBoost` |
@@ -148,7 +148,7 @@ Owner decision 2026-11-14: see tasarim/ilerleme-11-2-kod.md section “Sahip kar
    bugle (144), spring (147), swing (150), decoy (154), wall (157), tracer (160), RoadEvents (163),
    flash (166), repulsor (169). Hero specials belong to web.
 7. Front/side absorb hooks (102-113), catch absorb (114-119), double action (120-126); decoy chains
-   the chaser's side-stumble hook and RoadEvents never replaces it.
+   onFrontHit and chaser.hooks.absorbCatch after them (19) and RoadEvents never replaces them.
 8. Skin switching (128-138); road event director is exposed as `game.roadEvents` (169).
    It receives load-time warnings/tendrils/bombs/rings/columns/Goblin/shadow and cameraRig (165-170); chained zone hook records the horizon descriptor (road-events.js:25), entry consumes it once with calm/away guards (:99).
 9. Scene/camera/rig assigned (176-179), intro (180), font readiness (181), city/fx (182-183), `window.game` (184). City registers the last system.
@@ -237,10 +237,14 @@ Audio auto-listens to **every** `SOUNDS` key except `start` and `i_*` (`audio.js
 | `swingOn` | swing.js:94 | `{duration}` | fx.js:1143; missions COUNTED (168) |
 | `swingOff` | swing.js:103 | `{}` / `{reset:true}` | fx.js:1172 |
 | `swingArc` | swing.js:151 | `{side}` | fx.js:1160 |
-| `decoyOn` | decoy.js:85 | `{duration, position}` | fx.js:1200; missions COUNTED (169) |
-| `decoyLure` | decoy.js:86 | `{position}` | fx.js:1209 |
-| `decoyUse` | decoy.js:94 | `{position}` | fx.js:1226 |
-| `decoyOff` | decoy.js:102 | `{}` / `{reset:true}` | fx.js? no handler; no listener found |
+| `decoyOn` | decoy.js:119 | `{duration, position}` | fx.js:1710; missions COUNTED (169) |
+| `decoyLure` | decoy.js:120 | `{position}` | fx.js:1719 |
+| `decoyUse` | decoy.js:187 (bait start) | `{position, positions, dazed}` | fx.js:1736 (GÜM!, silk on cleared obstacles, dizzy stars); audio bonk |
+| `decoyCut` | decoy.js:245 (in), 254 (out) | `{calm}` | fx.js:1768 3-frame ink-blue comic panel (impactFrame); none with reduced motion |
+| `decoyBite` | decoy.js:249 | `{position, side}` | fx.js:1752 HAM!; audio chomp |
+| `decoyFake` | decoy.js:252 | `{position}` | fx.js:1761; audio womp womp |
+| `decoyPoof` | decoy.js:263 | `{position}` | fx.js:1774 (Venom and cocoon vanish in silk) |
+| `decoyOff` | decoy.js:129, 279 (run resumes), 94 reset | `{}` / `{reset:true}` | no listener found |
 | `wallOn` | wall.js:107 | `{duration, side}` | fx.js:1235 |
 | `wallOff` | wall.js:136 | `{}` / `{reset:true}` | fx.js:1250 |
 | `tracerOn` | tracer.js:80 | `{duration}` | fx.js:1262 |
@@ -397,8 +401,7 @@ all old invariants and the unchanged route search/per-minute reaction margin.
 ## 7 Chaser / Venom and road events
 
 `Chaser` (chaser.js:43) owns the chase and catch camera; its original modes are away, intro,
-near, catch, lunge, caught. Constructor installs side-stumble/crash hooks (57-58); decoy wraps
-side-stumble later. RoadEvents uses `obstacles.eventHit` and leaves this chain intact.
+near, catch, lunge, caught, bait (19: decoy.js poses him with clipPose, update stands down). Constructor installs side-stumble/crash hooks (57-58); decoy chains absorbCatch later. RoadEvents uses `obstacles.eventHit` and leaves this chain intact.
 
 | Concern | Facts |
 |---|---|
@@ -483,7 +486,7 @@ Existing timed/ground and charge power-ups:
 | bugle | `powerups/bugle.js` | 286-293 | 10 s score factor 2 |
 | spring | `powerups/spring.js` | 295-303 | 10 s jump ×2.2 |
 | swing | `powerups/swing.js` | 305-321 | 8 s swinging + air coin ribbon |
-| decoy | `powerups/decoy.js` | 323-331 | 20 s, one forgiven stumble |
+| decoy | `powerups/decoy.js` | 421-443 | 20 s tow, one forgiven run-ending hit (2.75 s bait) |
 | wall | `powerups/wall.js` | 333-348 | 6 s wall run |
 | tracer | `powerups/tracer.js` | 350-365 | 10 s drone + temp multiplier up to +3 |
 
@@ -675,7 +678,7 @@ Defaults: shop starts with 250 coins and 10 upgrade levels at 0 (`shop.js:32-40`
 | bugle | 291-298 | 10 s, chance 0.15, gap 400 |
 | spring | 300-308 | 10 s, jump ×2.2, chance 0.15 |
 | swing | 310-326 | 8 s, height 6±1.2, arc 0.7, takeoff 0.5, landing 0.8, anchors, coin ribbon |
-| decoy | 328-336 | 20 s, chance 0.16, gap 600, behind 20 |
+| decoy | 421-443 | 20 s, chance 0.16, gap 600, behind 20; tow, bait beats, front shot, clearTime 2, grace 0.9, speed ramp |
 | wall | 338-353 | 6 s, height 3.2, x 3.5, lift/landing, camera back, coin row |
 | tracer | 355-370 | 10 s, step 3 s, max temp 3, drone/ribbon geometry |
 | events | 372-395 | 11.5 road events: firstAt 1200, zone gaps/tail/margins, warn/rest curves, `senseActTime` 0.45, bonus +3/+1 for 12 s, `venom`/`goblin` timings |
@@ -708,7 +711,7 @@ These are assertion scripts, not a test runner: they print `OK` / `FAIL` and set
 
 - The event bus is the only cross-system channel (`events.js:1-6`). UI reads `game.state` and calls the game API; it never writes state (`game.js:1-2`).
 - Systems implement optional `beforePlayer(dt)`, `update(dt)`, `reset()` and are run in registration order (`game.js:5-9, 215, 221, 255`).
-- Extension hooks are plain objects: player (45-48), obstacles (149-160), chaser (47). Plug in by assignment; reaction wrappers chain the previous hook (`obstacles.js:9-16`, decoy.js:56-63).
+- Extension hooks are plain objects: player (45-48), obstacles (149-160), chaser (47). Plug in by assignment; reaction wrappers chain the previous hook (`obstacles.js:9-16`, decoy.js:76-82).
 - All tunables live in `CONFIG`; section owners add keys there (`config.js:1`).
 - Pools are preallocated and reused: obstacles/coins/pickups (obstacles.js:136-143), fx particles/text (fx.js:6-12), vfxCore (vfxCore.js:451+), instanced art (obstacle-art.js:421-498).
 - The generator is one seeded stream; extras must consume their roll unconditionally to keep tracks deterministic (`patterns.js:32`, `magnet.js:62-65`).
@@ -801,3 +804,18 @@ Midtown/Dawn facades: five New York archetypes, base/shaft/crown, sky sheen. Des
 | `src/config.js:594` | `city.facade = { pal, crown, light }`: the owner's choice is a one-line change |
 | `tasarim/proto/15-binalar*.{html,js,mjs}` | phone prototype imports src/ (no copy); RENK/TAÇ repaint into the game's DataTextures and rebuild variants with `buildVariant`; ÖNCE/SONRA removed (the old Midtown painters are deleted) |
 | `tools/test-skills.mjs` | 15 block after the 12 chunks: fingerprint, RENK/TAÇ independence, neighbour rule, FRAG_MAP mirror over every facade quad, triangles <= 3430 + 400 (worst crown B 3784, +4602 for 13 segments), +6 990 507 texture bytes into the stage bound; Midtown hook uniforms/varyings; circles >= 6 px for all 27 choices |
+
+## 21 Stage 19 addendum (opus-19-ag-kuklasi, 2026-12-07)
+
+Ağ Kuklası rework. Progress and decisions: `tasarim/ilerleme-19-ag-kuklasi.md`.
+
+| Where | What |
+|---|---|
+| `src/powerups/decoy.js` | towed cocoon (spin -> tow -> left), bait on the first run-ending hit: `game.halted`, hero override `dazed`/`dazedUp`, road cleared + coins in the shot paid, `cameraRig.setShot` front shot (instant comic cuts in and out, never a blend), Venom via `chaser.clipPose` (mode `bait`), `obstacles.grace`, `game.speedOverride` ramp; SpiderInk tow line, silk wrap, shreds, dizzy spiders, Venom's "?" |
+| `src/chaser.js:239` | `mode === 'bait'`: update returns (decoy owns him) |
+| `src/models/venom.js` | poses `chomp` (bite + dog shake, model `.shake`) and `huh` |
+| `src/models/spiderman.js` | poses `dazed` (sitting, head lolling) and `dazedUp`; `DAZED_SIT`/`DAZED_STAND` |
+| `src/pickup-art.js` | `createDecoyCocoon()` replaces the box doll (`createDecoyDummy` and its geometries deleted) |
+| `src/fx.js` | WORDS `ham` (+0.79 MB canvas), decoy handlers, `headY` lowered while dazed |
+| `src/audio.js` | SOUNDS `decoyUse`, `decoyBite`, `decoyFake` |
+| `tools/test-decoy.mjs` | 52 checks: forgiven crash/gap/catch, beats, shot, clear + grace, ramp, second crash kills, pause/restart, reduced motion |

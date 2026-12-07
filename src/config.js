@@ -417,14 +417,25 @@ export const CONFIG = {
     coinStop: 1,           // and stops this many seconds before the end
   },
 
-  // --- Ağ Kuklası (powerups/decoy.js): a web dummy left on the track; Venom takes the bait ---
+  // --- Ağ Kuklası (powerups/decoy.js): a web cocoon towed behind him; Venom takes the bait ---
   decoy: {
-    duration: 20,          // seconds the first side stumble is forgiven (one stumble only)
+    duration: 20,          // seconds he tows the cocoon: the first hit that would end the run is forgiven
     pickupChance: 0.16,  // last in the extras order, so it only gets the blocks the others passed on: first one at ~3 km
     pickupMinGap: 600,
     pickupY: 0.15,
     pickupScale: 1.3,
-    behind: 20,            // the dummy is out of sight (and out of play) this far behind
+    behind: 20,            // a released cocoon is out of sight this far behind
+    // towing: metres behind him, sideways sway, how much of a jump it follows, its size; it lies
+    // low behind his feet, so in the chase camera it shows under him and never over the road ahead
+    tow: { back: 1.9, sway: 0.35, lift: 0.45, follow: 6, scale: 1.15, spin: 0.55 },
+    // the bait (s from the hit): cut to the front shot, Venom runs in, bites, finds out, cut back, run resumes
+    bait: { hitStop: 0.07, shotIn: 0.4, venomIn: 0.35, bite: 1.0, fake: 1.85, out: 2.4, resume: 2.75, calm: 0.75 },
+    // front shot: metres ahead of him (landscape .. tall portrait), to the side, above the floor
+    shot: { near: 3.6, far: 5.6, side: 1.3, height: 1.8 },
+    clearTime: 2,          // the road is cleared of everything reaching him within this many s ...
+    grace: 0.9,            // ... and nothing collides for this long after the run resumes
+    rampFrom: 0.45,        // the run picks up again from this share of its speed ...
+    rampTime: 0.8,         // ... over this many s
   },
 
   // --- Duvar Koşusu (powerups/wall.js): 6 s running sideways on the wall beside the track ---

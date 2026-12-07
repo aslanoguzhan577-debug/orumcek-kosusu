@@ -53,7 +53,8 @@ export const createSpringPickup = item;
 export const createDecoyPickup = item;
 export const createWallPickup = item;
 export const createTracerPickup = item;
-export const createDecoyDummy = () => ({ root: node(), lean: { rotation: vec() }, update() {} });
+const scale = () => ({ x: 1, y: 1, z: 1, setScalar(n) { this.x = this.y = this.z = n; }, set(x, y, z) { this.x = x; this.y = y; this.z = z; } });
+export const createDecoyCocoon = () => ({ root: { ...node(), scale: scale() }, tilt: { rotation: vec() }, glow: node(), update() {} });
 export const createTracerDrone = () => ({ root: node(), update() {} });
 export const createWallPanel = () => ({ root: node(), scrolled: 0, scroll(dz) { this.scrolled += dz; } });
 export const createTracerRibbon = (n) => ({

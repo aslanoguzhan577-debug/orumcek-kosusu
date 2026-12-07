@@ -555,6 +555,7 @@ export function createVenom() {
     phase += dt * 9.5;
     const P = blend.target();
     venomPose(state, P, t, st, phase);
+    api.shake = state === 'chomp' ? chompShake(st) : 0;
     const p = blend.finish(dt);
 
     pelvis.position.set(p.pelvisX, V.hipY + p.pelvisY, p.pelvisZ);
@@ -617,8 +618,9 @@ export function createVenom() {
     tongue.set(tonguePts, tongueR, 0.9);
   }
 
+  const api = { root, setState, update, shake: 0 };
   update(0);
-  return { root, setState, update };
+  return api;
 }
 
 // the full tongue, from its root inside the mouth (head space, metres)
@@ -632,6 +634,10 @@ const TONGUE_WHIP = new THREE.CatmullRomCurve3([
   [0, 0, 0], [0.05, -0.05, -0.12], [0.3, -0.12, -0.16], [0.62, -0.06, -0.05], [0.86, 0.08, 0.18],
   [0.98, 0.24, 0.42], [1.02, 0.42, 0.66],
 ].map((a) => new THREE.Vector3(...a)), false, 'centripetal');
+
+// The dog shake of the 'chomp' pose (-1..1, st = seconds in the pose); the model publishes it as
+// .shake so powerups/decoy.js swings the doll in his jaws with it.
+const chompShake = (st) => (st > 0.3 ? Math.sin((st - 0.3) * 21) * Math.min(1, (st - 0.3) * 5) : 0);
 
 function venomPose(state, P, t, st, phase) {
   const s = Math.sin(phase), c = Math.cos(phase);
@@ -724,6 +730,29 @@ function venomPose(state, P, t, st, phase) {
       P.kneeR = -0.35;
       P.tongueOut = 1;
       P.tongueWiggle = 2;
+      break;
+    }
+    case 'chomp': { // Ağ Kuklası: two bites into the doll, then shaking it like a dog shakes a toy
+      const bite = st < 0.34 ? Math.max(0, Math.sin(st / 0.34 * Math.PI * 2)) : 0;
+      const sh = chompShake(st);
+      P.pelvisY = -0.08; P.pelvisRX = -0.12; P.pelvisRY = 0.15 * sh; P.pelvisRZ = 0;
+      P.legLX = 0.4; P.legRX = -0.3; P.kneeL = -0.55; P.kneeR = -0.45; P.legLZ = -0.3; P.legRZ = 0.3;
+      P.spineRX = -0.3 + 0.2 * bite; P.spineRY = 0.3 * sh; P.spineRZ = -0.12 * sh;
+      P.headRX = 0.2 + 0.7 * bite; P.headRY = 0.55 * sh; P.headRZ = 0.3 * sh;
+      P.armLX = 1.25 + 0.15 * sh; P.armRX = 1.25 - 0.15 * sh; P.armLZ = -0.45; P.armRZ = 0.45;
+      P.armLY = 0.2; P.armRY = -0.2; P.elbowL = 1.0; P.elbowR = 1.0;
+      P.tongueOut = 1; P.tongueWiggle = 2.6; P.tongueSwing = 0.9; P.tongueFlick = 0;
+      break;
+    }
+    case 'huh': { // ...it was a fake: stands up, shrugs with the claws up, head tilted, tongue limp
+      const shrug = Math.max(0, Math.sin(Math.min(1, st / 0.3) * Math.PI)) * 0.15;
+      P.pelvisY = -0.02; P.pelvisRX = 0; P.pelvisRY = 0; P.pelvisRZ = 0;
+      P.legLX = 0.05; P.legRX = -0.05; P.kneeL = -0.15; P.kneeR = -0.15; P.legLZ = -0.16; P.legRZ = 0.16;
+      P.spineRX = 0.05; P.spineRY = 0; P.spineRZ = 0;
+      P.headRX = 0.15; P.headRY = 0; P.headRZ = 0.55 + 0.06 * Math.sin(t * 3);
+      P.armLX = 0.5; P.armRX = 0.5; P.armLZ = -1.15 - shrug; P.armRZ = 1.15 + shrug;
+      P.armLY = -0.3; P.armRY = 0.3; P.elbowL = 1.4; P.elbowR = 1.4;
+      P.tongueOut = 0.8; P.tongueWiggle = 0.4; P.tongueSwing = 0; P.tongueFlick = 0;
       break;
     }
     case 'run':

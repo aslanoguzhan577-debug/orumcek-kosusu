@@ -1287,7 +1287,7 @@ export function createSwingPickup() {
 // paints on the rails). Same pickup interface as above: { root, update(dt) }, ~1 m tall, spinning
 // and bobbing by itself.
 //
-//   createDecoyDummy()    -> { root, update(dt), lean }  the 1.5 m doll left standing on the track
+//   createDecoyCocoon()   -> { root, update(dt), tilt, glow } the ~1 m cocoon towed behind him
 //   createTracerDrone()   -> { root, update(dt) }        the drone, ~0.6 m wide, legs pedalling
 //   createWallPanel(side) -> { root, scroll(dz) }        one long facade strip, |x| = 3.65
 //   createTracerRibbon(n) -> { root, seg(i, x0, z0, x1, z1, w), show(n), update(dt) }
@@ -1661,28 +1661,6 @@ function buildCocoonBands(R, hh, sq) {
 }
 
 // the doll's vinyl body: head, torso, splayed arms and legs in one geometry, red mask head
-function buildDummyBody() {
-  const W = 0xf7fbff, Rd = 0xd0192b;
-  const parts = [];
-  const lump = (w, h, d, x, y, z, rot) => {
-    const g = new THREE.BoxGeometry(w, h, d);
-    if (rot) g.rotateZ(rot);
-    g.translate(x, y, z);
-    return g;
-  };
-  parts.push(lump(0.42, 0.5, 0.3, 0, 0.94, 0));                 // torso
-  parts.push(lump(0.36, 0.34, 0.26, 0, 1.36, 0));               // head (the mask)
-  parts.push(lump(0.13, 0.46, 0.13, -0.26, 0.98, 0.02, 0.45));  // arms out, a scarecrow
-  parts.push(lump(0.13, 0.46, 0.13, 0.26, 0.98, -0.02, -0.45));
-  parts.push(lump(0.15, 0.68, 0.16, -0.11, 0.35, 0));
-  parts.push(lump(0.15, 0.68, 0.16, 0.11, 0.35, 0.04));
-  const geo = mergeGeometries(parts);
-  for (const g of parts) g.dispose();
-  const per = geo.attributes.position.count / parts.length;
-  addColors(geo, (i) => (i >= per && i < per * 2 ? Rd : W));    // part 1 is the head
-  return geo;
-}
-
 function buildDroneBody() {
   const body = eggGeo(DR.R, DR.R * 0.86, 1.1, 16);
   const n0 = body.attributes.position.count;
@@ -1777,18 +1755,6 @@ function buildShared5() {
   const p = {};
   p.geo = new THREE.PlaneGeometry(WALL.len, WALL.h, Math.round(WALL.len / 3), 3).rotateY(-Math.PI / 2);
   p.brickTex = brickTex;
-  p.dummyBody = buildDummyBody();
-  p.dummyFace = twoSidedDisc(0.16, 0.13, 1.36);
-  p.dummyBands = (() => {
-    const parts = [];
-    for (const [y, r, tilt] of [[1.16, 0.25, 0.2], [0.88, 0.27, -0.25], [0.6, 0.17, 0.18], [0.32, 0.15, -0.2]]) {
-      parts.push(new THREE.TorusGeometry(r, 0.032, 5, 14).rotateX(Math.PI / 2 + tilt).translate(0, y, 0));
-    }
-    const geo = mergeGeometries(parts);
-    for (const g of parts) g.dispose();
-    return geo;
-  })();
-  p.dummyBase = new THREE.CircleGeometry(0.42, 18).rotateX(-Math.PI / 2).translate(0, 0.02, 0);
   return { d, w, t, p };
 }
 
@@ -1918,36 +1884,36 @@ function droneParts(s) {
 
 // ---------- world props ----------
 
-// The doll Venom takes for Spider-Man: a 1.5 m web cocoon with the mask face, arms stuck out,
-// standing on a puddle of web. update() only sways it; powerups/decoy.js tips lean over when used.
-export function createDecoyDummy() {
+// The web cocoon Venom takes for Spider-Man (the pickup's cocoon, doll sized, ~1 m): towed behind
+// him on a silk line, then bitten. powerups/decoy.js moves root and tips `tilt`; update() only
+// breathes the glow. Pivot: the cocoon's centre, so tilting it never lifts it off the line.
+export function createDecoyCocoon() {
   if (!shared5) shared5 = buildShared5();
-  const { d, p } = shared5;
+  const d = shared5.d;
   const root = new THREE.Group();
-  root.name = 'decoy-dummy';
-  const lean = new THREE.Group();                        // sways and topples around its base
-  const body = new THREE.Mesh(p.dummyBody, d.bodyMat);
-  addOutline(body, 0.05, INK);
-  const bands = new THREE.Mesh(p.dummyBands, d.bandMat);
-  const face = new THREE.Mesh(p.dummyFace, d.faceMat);
+  root.name = 'decoy-cocoon';
+  const tilt = new THREE.Group();
+  const egg = new THREE.Group();
+  egg.position.y = -DK_CY;                               // centre of the egg on the pivot
+  const body = new THREE.Mesh(d.bodyGeo, d.bodyMat);
+  addOutline(body, OUTLINE, INK);
+  const bands = new THREE.Mesh(d.bandGeo, d.bandMat);
+  const face = new THREE.Mesh(d.faceGeo, d.faceMat);
   face.renderOrder = 1;
-  const base = new THREE.Mesh(p.dummyBase, d.bandMat);
-  lean.add(body, bands, face, base);
-  root.add(lean);
+  egg.add(body, bands, face);
+  tilt.add(egg);
+  root.add(tilt);
   const glow = new THREE.Sprite(d.glowMat);
   glow.renderOrder = 2;
-  glow.position.set(0, 0.9, -0.4);
-  glow.scale.setScalar(2.2);
   root.add(glow);
 
   let t = Math.random() * 10;
   const update = (dt) => {
     t += dt;
-    lean.rotation.z = Math.sin(t * 1.3) * 0.05;
-    lean.rotation.x = Math.sin(t * 0.9 + 1) * 0.03;
+    glow.scale.setScalar(1.25 * (1 + 0.08 * Math.sin(t * 4.2)));
   };
   update(0);
-  return { root, update, lean };
+  return { root, update, tilt, glow };
 }
 
 // The drone that flies ahead of the player: the pickup's body with pedalling legs and a glow
